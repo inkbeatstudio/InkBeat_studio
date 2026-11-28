@@ -146,11 +146,9 @@ def load_edit(pid: str) -> dict:
 
 
 def save_edit(pid: str, doc: dict) -> None:
-    import json
-    f = edit_path(pid)
-    tmp = f.with_suffix(".tmp")
-    tmp.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(f)
+    from .jsonio import write_json
+
+    write_json(edit_path(pid), doc, indent=None)
 
 
 def save_media(pid: str, src: Path, name: str) -> dict:

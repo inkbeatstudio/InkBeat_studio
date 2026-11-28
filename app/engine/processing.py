@@ -199,6 +199,231 @@ def pitch_shift(y, sr, semitones=0.0, mode="voice", progress=None):
     return _per_channel(y, lambda c: librosa.effects.pitch_shift(c, sr=sr, n_steps=semitones)), {}
 
 
+def _hum_filter(y, sr, low):
+    import scipy.signal as ss
+
+    if low in ("hum50", "hum60"):
+        base = 50.0 if low == "hum50" else 60.0
+        for k in range(1, 5):
+            f0 = base * k
+            if f0 >= sr / 2 - 100:
+                break
+            b, a = ss.iirnotch(f0, 60.0 + 15 * k, sr)
+            y = ss.filtfilt(b, a, y, axis=-1)
+    elif low == "rumble":
+        sos = ss.butter(4, 70.0, "highpass", fs=sr, output="sos")
+        y = ss.sosfiltfilt(sos, y, axis=-1)
+    return np.ascontiguousarray(y, dtype=np.float32)
+
+
+def _noise_psd(P, sr, hop, region=None, prof=None):
+    if prof is not None:
+        return np.mean(prof, axis=1)
+    if region and region[1] > region[0]:
+        a, b = int(region[0] * sr / hop), int(region[1] * sr / hop)
+        return np.mean(P[:, max(0, a): max(a + 2, b)], axis=1)
+    e = 10 * np.log10(P.sum(axis=0) + 1e-12)
+    valid = e > e.max() - 90
+    if valid.sum() < 10:
+        valid = np.ones_like(e, bool)
+    thr = np.percentile(e[valid], 12)
+    quiet = valid & (e <= thr)
+    if quiet.sum() < 4:
+        quiet = valid
+    import scipy.ndimage
+
+    Ps = scipy.ndimage.uniform_filter1d(P[:, quiet], 3, axis=1)
+    return np.median(Ps, axis=1) * 1.15
+
+
+def denoise_studio(y, sr, amount_db=14.0, sensitivity=1.5, region=None, progress=None, profile_y=None, low="none", ref_y=None):
+    from scipy.special import exp1
+
+    y = np.atleast_2d(y).astype(np.float32)
+    n = y.shape[1]
+    hop = 512
+    if low and low != "none":
+        y = _hum_filter(y, sr, low)
+        if profile_y is not None:
+            profile_y = _hum_filter(np.atleast_2d(profile_y).astype(np.float32), sr, low)
+    Xs = [_stft(ch) for ch in y]
+    mono = np.mean(Xs, axis=0)
+    P = np.abs(mono) ** 2
+    prof = None
+    if profile_y is not None:
+        pm = np.atleast_2d(profile_y).mean(axis=0)
+        prof = np.abs(_stft(pm)) ** 2
+    if prof is None and not (region and region[1] > region[0]) and ref_y is not None:
+        rm = _hum_filter(np.atleast_2d(ref_y).astype(np.float32), sr, low) if low and low != "none" else np.atleast_2d(ref_y)
+        N = _noise_psd(np.abs(_stft(rm.mean(axis=0))) ** 2, sr, hop)
+    else:
+        N = _noise_psd(P, sr, hop, region, prof)
+    import scipy.ndimage
+
+    N = scipy.ndimage.uniform_filter1d(N, 3) + 1e-12
+    beta = float(np.clip(1.8 - 0.4 * (float(sensitivity) - 0.5), 0.6, 2.2))
+    Nb = (N * beta)[:, None]
+    gmin = 10 ** (-float(amount_db) / 20)
+    alpha, xi_min = 0.98, 10 ** (-25 / 10)
+    G = np.empty_like(P, dtype=np.float32)
+    g_prev = np.ones(P.shape[0], np.float32)
+    gam_prev = np.ones(P.shape[0], np.float32)
+    T = P.shape[1]
+    step = max(1, T // 20)
+    for t in range(T):
+        gam = np.minimum(P[:, t] / Nb[:, 0], 1e4)
+        xi = alpha * g_prev ** 2 * gam_prev + (1 - alpha) * np.maximum(gam - 1, 0)
+        xi = np.maximum(xi, xi_min)
+        v = np.maximum(xi * gam / (1 + xi), 1e-8)
+        g = xi / (1 + xi) * np.exp(0.5 * exp1(v))
+        g = np.clip(g, gmin, 1.0).astype(np.float32)
+        G[:, t] = g
+        g_prev, gam_prev = g, gam
+        if progress and t % step == 0:
+            progress(0.15 + 0.7 * t / T)
+    G = scipy.ndimage.uniform_filter(G, size=(3, 1), mode="nearest")
+    G = np.maximum(G, gmin)
+    out = np.stack([_istft(X * G, n) for X in Xs]).astype(np.float32)
+    E = 10 * np.log10(P.sum(axis=0) + 1e-12)
+    quiet = E <= np.percentile(E, 15)
+    before = float(P[:, quiet].sum() + 1e-12)
+    after = float((P[:, quiet] * G[:, quiet] ** 2).sum() + 1e-12)
+    if progress:
+        progress(1)
+    src = "виділений фрагмент" if (region or profile_y is not None) else "автоматично (найтихіші місця)"
+    return out, {"profile": src, "noise_reduced_db": round(float(10 * np.log10(before / after)), 1)}
+
+
+def _track_noise(P, hop, sr, win_s=1.6):
+    import scipy.ndimage
+
+    Ps = scipy.ndimage.uniform_filter1d(P, 5, axis=1)
+    w = max(9, int(win_s * sr / hop))
+    m = scipy.ndimage.minimum_filter1d(Ps, w, axis=1, mode="nearest")
+    m = scipy.ndimage.uniform_filter1d(m, w, axis=1, mode="nearest")
+    return m * 1.9
+
+
+def denoise_smart(y, sr, amount_db=16.0, sensitivity=1.5, region=None, progress=None, profile_y=None, low="none",
+                  ref_y=None, hiss=0.5, transients=0.6):
+    from scipy.special import exp1
+    import scipy.ndimage
+
+    y = np.atleast_2d(y).astype(np.float32)
+    n = y.shape[1]
+    hop, n_fft = 512, 2048
+    if low and low != "none":
+        y = _hum_filter(y, sr, low)
+        if profile_y is not None:
+            profile_y = _hum_filter(np.atleast_2d(profile_y).astype(np.float32), sr, low)
+    Xs = [_stft(ch) for ch in y]
+    mono = np.mean(Xs, axis=0)
+    P = (np.abs(mono) ** 2).astype(np.float64)
+    if progress:
+        progress(0.1)
+    if profile_y is not None:
+        N0 = np.mean(np.abs(_stft(np.atleast_2d(profile_y).mean(axis=0))) ** 2, axis=1)
+        fixed = True
+    elif region and region[1] > region[0]:
+        N0 = _noise_psd(P, sr, hop, region)
+        fixed = True
+    elif ref_y is not None:
+        rm = _hum_filter(np.atleast_2d(ref_y).astype(np.float32), sr, low) if low and low != "none" else np.atleast_2d(ref_y)
+        N0 = _noise_psd(np.abs(_stft(rm.mean(axis=0))) ** 2, sr, hop)
+        fixed = False
+    else:
+        N0 = _noise_psd(P, sr, hop)
+        fixed = False
+    N0 = scipy.ndimage.uniform_filter1d(N0, 5) + 1e-12
+    Nt = _track_noise(P, hop, sr)
+    N = np.maximum(N0[:, None], np.minimum(Nt, N0[:, None] * (2.5 if fixed else 6.0)))
+    N = scipy.ndimage.uniform_filter(N, size=(5, 3), mode="nearest") + 1e-12
+    freqs = np.linspace(0, sr / 2, P.shape[0])
+    hw = 1.0 + float(hiss) * 1.4 / (1.0 + np.exp(-(freqs - 5500.0) / 1200.0))
+    beta = float(np.clip(1.9 - 0.45 * (float(sensitivity) - 0.5), 0.6, 2.4))
+    Nb = N * beta * hw[:, None]
+    gmin_db = float(amount_db) * (1.0 + 0.35 * float(hiss) / (1.0 + np.exp(-(freqs - 6000.0) / 1500.0)))
+    gmin = (10 ** (-gmin_db / 20))[:, None].astype(np.float32)
+    alpha, xi_min = 0.985, 10 ** (-28 / 10)
+    T = P.shape[1]
+    G = np.empty(P.shape, np.float32)
+    g_prev = np.ones(P.shape[0])
+    gam_prev = np.ones(P.shape[0])
+    step = max(1, T // 25)
+    for t in range(T):
+        gam = np.minimum(P[:, t] / Nb[:, t], 1e4)
+        xi = alpha * g_prev ** 2 * gam_prev + (1 - alpha) * np.maximum(gam - 1, 0)
+        xi = np.maximum(xi, xi_min)
+        v = np.maximum(xi * gam / (1 + xi), 1e-8)
+        g = xi / (1 + xi) * np.exp(0.5 * exp1(v))
+        g = np.minimum(g, 1.0)
+        G[:, t] = g
+        g_prev, gam_prev = g, gam
+        if progress and t % step == 0:
+            progress(0.15 + 0.6 * t / T)
+    G = scipy.ndimage.median_filter(G, size=(5, 3), mode="nearest")
+    rel = float(np.exp(-hop / (sr * 0.06)))
+    Gr = G.copy()
+    for t in range(1, T):
+        Gr[:, t] = np.maximum(G[:, t], Gr[:, t - 1] * rel)
+    G = 0.65 * G + 0.35 * Gr
+    G = scipy.ndimage.gaussian_filter(G, sigma=(1.2, 0.7), mode="nearest")
+    if transients > 0:
+        flux = np.maximum(0, np.diff(np.log(P.sum(axis=0) + 1e-12), prepend=0))
+        thr = np.percentile(flux, 97) if T > 20 else np.inf
+        on = (flux > max(thr, 0.8)).astype(np.float32)
+        on = scipy.ndimage.maximum_filter1d(on, 3)
+        prot = on[None, :] * float(transients)
+        G = np.maximum(G, np.minimum(1.0, G + prot * (1 - G) * 0.85))
+    G = np.clip(G, gmin, 1.0).astype(np.float32)
+    if progress:
+        progress(0.85)
+    out = np.stack([_istft(X * G, n) for X in Xs]).astype(np.float32)
+    E = 10 * np.log10(P.sum(axis=0) + 1e-12)
+    quiet = E <= np.percentile(E, 15)
+    before = float(P[:, quiet].sum() + 1e-12)
+    after = float((P[:, quiet] * G[:, quiet] ** 2).sum() + 1e-12)
+    hi = freqs > 5000
+    hb = float(P[hi].sum() + 1e-12)
+    ha = float((P[hi] * G[hi] ** 2).sum() + 1e-12)
+    if progress:
+        progress(1)
+    src = "виділений фрагмент" if fixed else "автоматично, з відстеженням шуму в часі"
+    return out, {"profile": src, "noise_reduced_db": round(float(10 * np.log10(before / after)), 1),
+                 "hiss_reduced_db": round(float(10 * np.log10(hb / ha)), 1)}
+
+
+def denoise_neural(y, sr, keep=0.0, progress=None, log=None):
+    from importlib.util import find_spec
+
+    if find_spec("demucs") is None or find_spec("torch") is None:
+        raise ValueError("Нейро-очищення вокалу потребує модуля розбору пісні. Встановіть його: «Налаштування» → «Розбір пісні».")
+    from .separation import separate
+
+    y = np.atleast_2d(y).astype(np.float32)
+    res, msr = separate(y, sr, "4fast", progress=(lambda f: progress(0.05 + 0.85 * f)) if progress else None, log=log)
+    v = res.get("vocals")
+    if v is None:
+        raise ValueError("Модель не повернула вокал.")
+    if msr != sr:
+        import librosa
+
+        v = librosa.resample(v, orig_sr=msr, target_sr=sr, axis=-1)
+    if y.shape[0] == 1:
+        v = v.mean(axis=0, keepdims=True)
+    v = v[: y.shape[0], : y.shape[1]]
+    if v.shape[1] < y.shape[1]:
+        v = np.pad(v, ((0, 0), (0, y.shape[1] - v.shape[1])))
+    k = float(np.clip(keep, 0.0, 0.5))
+    out = (v * (1 - k) + y * k).astype(np.float32)
+    rest = y - v
+    before = float(np.mean(y ** 2) + 1e-12)
+    removed = float(np.mean(rest ** 2) + 1e-12)
+    if progress:
+        progress(1)
+    return out, {"profile": "нейромережа (вокал)", "noise_reduced_db": round(float(10 * np.log10(before / max(1e-12, before - removed * (1 - k)))), 1)}
+
+
 def denoise(y, sr, amount_db=14.0, sensitivity=1.5, region=None, progress=None, profile_y=None):
     y = np.atleast_2d(y).astype(np.float32)
     n = y.shape[1]
@@ -404,15 +629,30 @@ def apply_op(pdir: Path, project: dict, base: str, source: str | None, op: str, 
         p.update(scale=scale, tonic=tonic)
     elif op == "pitch":
         res, stats = pitch_shift(y, sr, float(p.get("semitones", 0)), p.get("mode", "voice"), progress)
-    elif op == "denoise":
+    elif op == "denoise" and p.get("method") == "neural":
+        res, stats = denoise_neural(y, sr, float(p.get("keep", 0.0)), progress)
+    elif op == "denoise" and p.get("method", "smart") == "smart":
         reg = p.get("region")
+        kw = {"low": p.get("low", "none"), "hiss": float(p.get("hiss", 0.5)), "transients": float(p.get("transients", 0.6))}
         if reg and window:
             prof = full[:, int(reg[0] * sr): max(int(reg[0] * sr) + 2048, int(reg[1] * sr))]
-            res, stats = denoise(y, sr, float(p.get("amount_db", 14)), float(p.get("sensitivity", 1.5)), None, progress,
-                                 profile_y=prof)
+            res, stats = denoise_smart(y, sr, float(p.get("amount_db", 16)), float(p.get("sensitivity", 1.5)), None, progress,
+                                       profile_y=prof, **kw)
         else:
-            res, stats = denoise(y, sr, float(p.get("amount_db", 14)), float(p.get("sensitivity", 1.5)),
-                                 tuple(reg) if reg else None, progress, profile_y=full if window else None)
+            res, stats = denoise_smart(y, sr, float(p.get("amount_db", 16)), float(p.get("sensitivity", 1.5)),
+                                       tuple(reg) if reg else None, progress, ref_y=full if window else None, **kw)
+    elif op == "denoise":
+        reg = p.get("region")
+        studio = p.get("method", "studio") != "fast"
+        fn = denoise_studio if studio else denoise
+        extra = {"low": p.get("low", "none"), "ref_y": full if window else None} if studio else {}
+        if reg and window:
+            prof = full[:, int(reg[0] * sr): max(int(reg[0] * sr) + 2048, int(reg[1] * sr))]
+            res, stats = fn(y, sr, float(p.get("amount_db", 14)), float(p.get("sensitivity", 1.5)), None, progress,
+                            profile_y=prof, **extra)
+        else:
+            res, stats = fn(y, sr, float(p.get("amount_db", 14)), float(p.get("sensitivity", 1.5)),
+                            tuple(reg) if reg else None, progress, profile_y=(full if window and not studio else None), **extra)
     elif op == "debleed":
         others = []
         for t in project["tracks"]:

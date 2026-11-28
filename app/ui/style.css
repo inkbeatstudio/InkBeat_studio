@@ -1659,3 +1659,5 @@ body.no-qh .qh { display: none; }
 @media (max-width: 1300px) { .ve-main { grid-template-columns: 64px 260px minmax(0, 1fr) 290px; } .ve-tools button span { font-size: 9.5px; } }
 .ve-tl.collapsed { height: 38px; }
 .ve-tl.collapsed .ve-tl-wrap, .ve-tl.collapsed .ve-tl-head .muted { display: none; }
+.cr-msg { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.cr-msg pre { max-height: 220px; overflow: auto; font: 11px/1.45 var(--mono); background: #08090c; border: 1px solid var(--line); border-radius: 8px; padding: 8px; white-space: pre-wrap; user-select: text; }

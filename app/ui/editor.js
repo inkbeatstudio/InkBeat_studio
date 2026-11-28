@@ -1659,10 +1659,18 @@ const PROC = {
   denoise: {
     name: "Шумоподавлення",
     icon: "≋",
-    desc: "Прибирає постійний шум: шипіння, гул, фон. Найточніше — якщо дати зразок шуму: клацніть правою кнопкою на кліпі в місці, де лише шум, → «Вирізати шум з цього місця».",
-    params: () => [{ k: "amount_db", label: "Сила", min: 3, max: 30, step: 0.5, unit: "дБ", hint: "Наскільки приглушити шум" }, { k: "sensitivity", label: "Поріг", min: 0.5, max: 3, step: 0.05, unit: "", hint: "Більше — обережніше (менше зачіпає голос)" }],
-    defaults: () => ({ amount_db: 14, sensitivity: 1.5 }),
-    presets: { "Легко": { amount_db: 8, sensitivity: 2 }, "Середньо": { amount_db: 14, sensitivity: 1.5 }, "Сильно": { amount_db: 24, sensitivity: 1.1 } }
+    desc: "Прибирає шипіння, гул, фон кімнати і шум мікрофона. Режим «Розумний» стежить, як шум змінюється протягом пісні, окремо дочищає високе шипіння і береже атаки голосу та ударних. «Нейро-вокал» залишає з доріжки лише голос — найсильніше очищення для вокалу, якщо встановлено модуль розбору пісні. Найточніше — дати зразок шуму: клацніть правою кнопкою на кліпі в місці, де лише шум, → «Вирізати шум з цього місця».",
+    params: () => [
+      { k: "method", label: "Режим", options: [["smart", "Розумний"], ["neural", "Нейро-вокал"], ["studio", "Студійний"], ["fast", "Простий"]], hint: "Розумний (рекомендовано) — найкращий для більшості доріжок. Нейро-вокал — лише для доріжки з голосом: прибирає все, що не голос, включно з музикою та відлунням кімнати" },
+      { k: "amount_db", label: "Сила", min: 3, max: 36, step: 0.5, unit: "дБ", hint: "Наскільки приглушити шум. 10–15 — непомітно, 20–30 — майже повна тиша в паузах" },
+      { k: "hiss", label: "Шипіння", min: 0, max: 1, step: 0.01, pct: true, unit: "%", hint: "Додатково прибирає високе «ш-ш-ш» вище 5 кГц. Якщо голос став глухим — зменште" },
+      { k: "sensitivity", label: "Поріг", min: 0.5, max: 3, step: 0.05, unit: "", hint: "Більше — обережніше (менше зачіпає голос), менше — прибирає більше шуму" },
+      { k: "transients", label: "Атаки", min: 0, max: 1, step: 0.01, pct: true, unit: "%", hint: "Захищає початки звуків (приголосні, удари) від «змазування». 50–70% — золота середина" },
+      { k: "keep", label: "Домішати оригінал", min: 0, max: 0.5, step: 0.01, pct: true, unit: "%", hint: "Лише для «Нейро-вокал»: трохи оригіналу повертає природність, якщо голос звучить штучно" },
+      { k: "low", label: "Низ", options: [["none", "не чіпати"], ["hum50", "гул мережі 50 Гц"], ["hum60", "гул мережі 60 Гц"], ["rumble", "рокіт нижче 70 Гц"]], hint: "Гул 50 Гц — від розетки, підсилювача чи поганого кабелю в Україні та Європі. Рокіт — удари по стійці, вітер, кроки" }
+    ],
+    defaults: () => ({ method: "smart", amount_db: 16, hiss: 0.5, sensitivity: 1.5, transients: 0.6, keep: 0.05, low: "none" }),
+    presets: { "Легко": { method: "smart", amount_db: 10, hiss: 0.3, sensitivity: 2, low: "none" }, "Середньо": { method: "smart", amount_db: 16, hiss: 0.5, sensitivity: 1.5, low: "none" }, "Сильно": { method: "smart", amount_db: 26, hiss: 0.7, sensitivity: 1.1, low: "rumble" }, "Шипіння": { method: "smart", amount_db: 20, hiss: 1, sensitivity: 1.3, low: "none" }, "Гул 50 Гц": { method: "smart", amount_db: 14, hiss: 0.4, sensitivity: 1.5, low: "hum50" }, "Нейро-вокал": { method: "neural", keep: 0.05, low: "none" } }
   },
   debleed: {
     name: "Прибрати інші інструменти",
@@ -1840,7 +1848,7 @@ function openProcess(op, opts = {}) {
       afterEdit(true);
       const stats = j.result.stats || {};
       if (op === "stretch" && stats.speed_pct) toast(`Розтягнуто: швидкість ${stats.speed_pct}%${stats.detected_bpm ? `, темп запису визначено як ${stats.detected_bpm} BPM` : ""}.`);
-      else toast(`${d.name}: готово${stats.avg_correction_cents ? ` (середня корекція ${stats.avg_correction_cents} центів)` : ""}${stats.gain_db ? ` (${stats.gain_db > 0 ? "+" : ""}${stats.gain_db} дБ)` : ""}. Порівняйте з оригіналом у вкладці «Версії».`);
+      else toast(`${d.name}: готово${stats.avg_correction_cents ? ` (середня корекція ${stats.avg_correction_cents} центів)` : ""}${stats.gain_db ? ` (${stats.gain_db > 0 ? "+" : ""}${stats.gain_db} дБ)` : ""}${stats.noise_reduced_db ? ` (шум у паузах тихіший на ${stats.noise_reduced_db} дБ)` : ""}${stats.hiss_reduced_db ? ` (шипіння тихіше на ${stats.hiss_reduced_db} дБ)` : ""}. Порівняйте з оригіналом у вкладці «Версії».`);
       modal.hidden = true;
       S.dockTab = "proc";
       renderDock();

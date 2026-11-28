@@ -13,6 +13,9 @@ from pathlib import Path
 
 from flask import Flask, abort, jsonify, request, send_file, send_from_directory
 
+from .engine import winfs as WFS
+
+WFS.install()
 from .engine import care as CARE
 from .engine import updater as UPD
 from .engine import video as VID
@@ -73,6 +76,9 @@ def _friendly(e: Exception) -> str:
         return "Не вистачило пам'яті відеокарти. Закрийте інші програми або оберіть модель «4 стеми, швидко»."
     if isinstance(e, ModuleNotFoundError):
         return f"Не встановлено модуль {e.name}. Запустіть інсталятор ще раз."
+    busy = WFS.busy_message(e)
+    if busy:
+        return busy
     return s or e.__class__.__name__
 
 
@@ -88,9 +94,12 @@ def _unhandled(e):
     try:
         from .engine import reports as RP
 
-        RP.record_exception(e, request.path)
+        RP.record_exception(e, request.method + " " + request.path)
     except Exception:
         pass
+    busy = WFS.busy_message(e)
+    if busy:
+        return jsonify({"error": busy}), 409
     return jsonify({"error": str(e) or e.__class__.__name__}), 500
 
 
