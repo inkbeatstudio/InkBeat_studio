@@ -107,7 +107,7 @@ def _unhandled(e):
 def reports_list():
     from .engine import reports as RP
 
-    return jsonify({"items": RP.items()[:50], "report_url": bool(RP.report_url())})
+    return jsonify({"items": RP.items()[:50], "report_url": RP.can_send()})
 
 
 @app.post("/api/reports/log")

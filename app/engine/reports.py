@@ -128,8 +128,44 @@ def report_url() -> str:
     return str(UPD.source().get("report_url") or "")
 
 
+def report_email() -> str:
+    s = settings()
+    e = str(s.get("report_email") or UPD.source().get("report_email") or "").strip()
+    return e if re.fullmatch(r"[\w.+-]+@[\w-]+(\.[\w-]+)+|[0-9a-f]{20,64}", e) else ""
+
+
+def can_send() -> bool:
+    return bool(report_email() or report_url().startswith("https://"))
+
+
+def _send_email(c: dict, email: str) -> dict:
+    info = system_info()
+    body = json.dumps({"_subject": f"InkBeat {info['version']}: {c['title'][:80]}", "_template": "table", "_captcha": "false",
+                       "name": "InkBeat", "version": info["version"], "system": info["os"], "message": c["text"]}).encode("utf-8")
+    req = urllib.request.Request(f"https://formsubmit.co/ajax/{email}", data=body, headers={
+        "Content-Type": "application/json", "Accept": "application/json", "User-Agent": f"InkBeat/{UPD.VERSION}",
+        "Origin": "https://inkbeatstudio.github.io", "Referer": "https://inkbeatstudio.github.io/"})
+    with urllib.request.urlopen(req, timeout=25) as r:
+        j = json.loads(r.read().decode("utf-8", "replace") or "{}")
+    if str(j.get("success")).lower() == "true":
+        return {"ok": True}
+    return {"ok": False, "error": str(j.get("message") or "сервіс пошти не прийняв звіт")}
+
+
 def send(ids: list, note: str = "") -> dict:
     c = compose(ids, note)
+    email = report_email()
+    if email:
+        try:
+            r = _send_email(c, email)
+            if r["ok"]:
+                _mark_sent(c["ids"])
+                return {"ok": True, "sent": True}
+            err = r["error"]
+        except Exception as e:
+            err = str(e)
+        if not report_url().startswith("https://"):
+            return {"ok": False, "sent": False, "error": err, "manual": _manual(c)}
     url = report_url()
     if url.startswith("https://"):
         try:

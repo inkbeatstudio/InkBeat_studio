@@ -1661,3 +1661,21 @@ body.no-qh .qh { display: none; }
 .ve-tl.collapsed .ve-tl-wrap, .ve-tl.collapsed .ve-tl-head .muted { display: none; }
 .cr-msg { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
 .cr-msg pre { max-height: 220px; overflow: auto; font: 11px/1.45 var(--mono); background: #08090c; border: 1px solid var(--line); border-radius: 8px; padding: 8px; white-space: pre-wrap; user-select: text; }
+
+#ld-bar { position: fixed; left: 0; right: 0; top: 0; height: 3px; z-index: 10000; pointer-events: none; overflow: hidden; opacity: 0; transition: opacity .15s; }
+#ld-bar i { position: absolute; top: 0; bottom: 0; width: 35%; border-radius: 3px; background: linear-gradient(90deg, transparent, var(--amber), transparent); animation: ld-run 1.1s ease-in-out infinite; }
+body.ld-on #ld-bar { opacity: 1; }
+body.ld-on, body.ld-on * { cursor: progress !important; }
+@keyframes ld-run { from { left: -35%; } to { left: 100%; } }
+.ld-wait { background-image: linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, .16) 50%, transparent 80%) !important; background-size: 220% 100% !important; background-repeat: no-repeat !important; animation: ld-shine 1s linear infinite !important; }
+@keyframes ld-shine { from { background-position: 130% 0; } to { background-position: -130% 0; } }
+#ld-veil { position: fixed; inset: 0; z-index: 9990; display: grid; place-items: center; background: rgba(8, 9, 12, .45); backdrop-filter: blur(2px); opacity: 0; transition: opacity .18s; }
+#ld-veil.on { opacity: 1; }
+#ld-veil[hidden] { display: none; }
+.ld-card { display: flex; gap: 14px; align-items: center; max-width: min(440px, 90vw); padding: 18px 22px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line2); box-shadow: 0 18px 60px rgba(0, 0, 0, .5); }
+.ld-card b { font-size: 15px; }
+.ld-card p { margin: 4px 0 0; }
+.ld-spin { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 3px solid var(--line2); border-top-color: var(--amber); animation: ld-rot .8s linear infinite; }
+@keyframes ld-rot { to { transform: rotate(360deg); } }
+.loading-audio:not(:empty)::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; vertical-align: -1px; border-radius: 50%; border: 2px solid var(--line2); border-top-color: var(--amber); animation: ld-rot .8s linear infinite; }
+@media (prefers-reduced-motion: reduce) { #ld-bar i, .ld-wait, .ld-spin, .loading-audio::before { animation-duration: 2.4s !important; } }

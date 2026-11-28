@@ -364,10 +364,17 @@ async function setReports(box) {
   box.innerHTML = setHead("Звіти про помилки", "Якщо щось пішло не так, програма може надіслати розробнику технічний опис помилки. Без імен файлів, шляхів і особистих даних — перед надсиланням ви бачите точний текст.")
     + setRow("Коли сталася помилка", "", setSeg("sr-mode", [["ask", "Питати мене", "Показувати картку з пропозицією надіслати"], ["auto", "Надсилати самостійно", "Без питань — тільки технічний опис"], ["never", "Ніколи", "Нічого не пропонувати й не надсилати"]], s.crash_reports || "ask"), "reports")
     + setRow("Журнал помилок", n ? `Записано помилок: ${n}.` : "Помилок не було.", `<button class="btn ghost sm" id="sr-log">Відкрити…</button><button class="btn ghost sm" id="sr-send">Повідомити про проблему…</button>`)
-    + `<details class="set-adv"><summary>Для розробника: куди надсилати</summary><p class="muted small">Адреса вебхука (наприклад, Discord) або сервера, що приймає JSON. Якщо порожньо — звіт відкривається як issue на GitHub.</p><div class="set-inl"><input type="text" id="sr-url" class="inp" placeholder="https://…" value="${escapeHtml(s.report_url || "")}"><button class="btn ghost sm" id="sr-save">Зберегти</button></div></details>`;
+    + `<details class="set-adv"><summary>Для розробника: куди надсилати</summary><p class="muted small">Звіти приходять листом на пошту розробника через сервіс FormSubmit. Тут можна вказати іншу пошту або секретний код, який FormSubmit надсилає після підтвердження адреси, — тоді сама адреса ніде не видна. Порожньо — пошта з налаштувань програми.</p><div class="set-inl"><input type="text" id="sr-email" class="inp" placeholder="name@gmail.com" value="${escapeHtml(s.report_email || "")}"><button class="btn ghost sm" id="sr-esave">Зберегти</button></div><p class="muted small">Додатково: адреса вебхука (наприклад, Discord) або сервера, що приймає JSON. Якщо не спрацювали ні пошта, ні вебхук — звіт відкривається як issue на GitHub.</p><div class="set-inl"><input type="text" id="sr-url" class="inp" placeholder="https://…" value="${escapeHtml(s.report_url || "")}"><button class="btn ghost sm" id="sr-save">Зберегти</button></div></details>`;
   setSegBind(box, "sr-mode", async (v) => { await api.post("/api/settings", { crash_reports: v }); await crSettings(true); });
   $("#sr-log", box).onclick = () => { setClose(); openReports(); };
   $("#sr-send", box).onclick = () => { setClose(); crReview([]); };
+  $("#sr-esave", box).onclick = async () => {
+    const e = $("#sr-email", box).value.trim();
+    if (e && !/^([\w.+-]+@[\w-]+(\.[\w-]+)+|[0-9a-f]{20,64})$/.test(e)) return toast("Схоже, адресу пошти введено з помилкою.", true);
+    await api.post("/api/settings", { report_email: e });
+    await crSettings(true);
+    toast(e ? "Пошту для звітів збережено." : "Звіти йтимуть на пошту з налаштувань програми.");
+  };
   $("#sr-save", box).onclick = async () => {
     const u = $("#sr-url", box).value.trim();
     if (u && !/^https:\/\//.test(u)) return toast("Адреса має починатися з https://", true);
