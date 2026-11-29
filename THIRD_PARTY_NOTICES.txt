@@ -18,6 +18,16 @@ notices to be distributed together with the program.
    soundfile (BSD), ONNX Runtime (MIT), PyTorch (BSD) — installed as Python packages
    under their own licences.
 
+3a. Audio forensics and restoration module — Python packages used under their own
+   licences: Pillow (HPND), soxr / python-soxr (LGPL-2.1, used through librosa
+   resampling), imageio-ffmpeg (BSD-2-Clause; the bundled FFmpeg binary is LGPL/GPL),
+   ReportLab (BSD, optional, only when installed by the user), psutil (BSD-3-Clause,
+   optional). All DSP algorithms of the module (detectors, declipping, declicking,
+   hum subtraction, spectral repair, metrics) are original implementations; the
+   reverb suppression follows the published method of Lebart, Boucher and Denbigh
+   (2001), the noise reduction follows the MMSE log-spectral amplitude estimator of
+   Ephraim and Malah (1985), loudness and true peak follow ITU-R BS.1770-4.
+
 4. ukrainian-word-stress (Ukrainian word stress dictionary)
    Copyright (c) 2022 lang-uk. MIT License.
    Files: app/engine/data/stress.trie (dictionary data, unmodified).
@@ -56,6 +66,14 @@ notices to be distributed together with the program.
    Discord SFZ GM Bank instruments — Versilian Studios, Jeff Learman,
      Greg Sullivan and other contributors, CC0
    VSCO 2 Community Edition — Versilian Studios, CC0
+   Growlybass, Fashionbass, Swagbass, Pastabass, Meatbass, Emilyguitar,
+     Shinyguitar, Black And Green Guitars, Caveman Cosmonaut, Cowsynth,
+     Bear Sax, Big Rusty Drums, Swirly Drums, Gogodze Phu Vol II,
+     Unruly Drums — Karoryfer Samples, CC0
+   Virtuosity Drums — Versilian Studios and Karoryfer Samples, CC0
+   jRhodes3d — samples from jRhodes3d by Jeff Learman,
+     https://github.com/sfzinstruments/jlearman.jRhodes3d, CC BY 4.0;
+     control files CC0; music made with it: CC0
    Sonic Pi samples — freesound.org contributors and Arovane (Uwe Zahn), CC0
 
 7. Fonts for the video studio (SIL Open Font License 1.1)

@@ -15,7 +15,7 @@ from . import cleanup, drums, harmony, midi_export, rhythm, samples, separation,
 from .jsonio import read_json, write_json
 from .transcribe import Note, Transcriber
 
-VERSION = "3.6.2"
+VERSION = "3.8.0"
 ANALYSIS_SR = 22050
 
 GRIDS = {"off": 0, "1/4": 1.0, "1/8": 0.5, "1/16": 0.25, "1/32": 0.125, "1/8T": 1 / 3, "1/16T": 1 / 6}
@@ -212,6 +212,7 @@ def analyze(job: Job) -> str:
         sr = msr
     else:
         sr = SR
+        fnames, forced = {}, {}
         for i, (f, kind) in enumerate(files):
             y, _ = load_audio(f, SR)
             if y.shape[0] == 1:
@@ -224,12 +225,14 @@ def analyze(job: Job) -> str:
                 n += 1
             stems[key] = y[:2]
             kinds[key] = kind
-            job.say(f"Доріжка «{f.name}» → {separation.STEM_INFO[kind][0]}")
-            prog((i + 1) / len(files))
+            fnames[key] = f.name
+            forced[key] = bool(job.forced_kinds and f.name in job.forced_kinds)
+            prog(0.35 * (i + 1) / len(files))
         L = max(y.shape[1] for y in stems.values())
         for k in stems:
             if stems[k].shape[1] < L:
                 stems[k] = np.pad(stems[k], ((0, 0), (0, L - stems[k].shape[1])))
+        smart_stems(job, stems, kinds, fnames, forced, sr, lambda f: prog(0.35 + 0.65 * f))
         mix = sum(stems.values())
 
     peak_all = max(float(np.max(np.abs(y))) for y in stems.values()) + 1e-9
@@ -295,11 +298,11 @@ def analyze(job: Job) -> str:
         prog = stage("harmony")
         ch = harmony.chroma_of(harm, ANALYSIS_SR)
         prog(0.4)
-        key = harmony.detect_key(ch)
         beats_arr = np.array(grid["beats"])
         bf = librosa.time_to_frames(beats_arr, sr=ANALYSIS_SR, hop_length=512)
         bass = mono22({"bass"})
         bch = librosa.feature.chroma_cqt(y=bass, sr=ANALYSIS_SR, hop_length=512) if bass is not None else None
+        key = harmony.detect_key(ch, bch)
         segs = harmony.detect_chords(ch, bch, bf, key)
         rms = librosa.feature.rms(y=harm, hop_length=512)
         brms = harmony.beat_sync(rms, bf)[0]
@@ -365,6 +368,75 @@ def analyze(job: Job) -> str:
     job.say(f"Готово за {time.time() - job.started:.0f} с.")
     job.status = "done"
     return pid
+
+
+def smart_stems(job: Job, stems: dict, kinds: dict, fnames: dict, forced: dict, sr: int, progress=None):
+    S = separation
+    ref = S.find_reference_mix(stems, kinds, sr)
+    if ref:
+        ref_y = stems.pop(ref)
+        kinds.pop(ref, None)
+        job.say(f"«{fnames[ref]}» — це готовий мікс з усіх інших доріжок. Окремою доріжкою не додаю, а використовую як еталон, щоб вирівняти стеми в часі.")
+        for k in list(stems):
+            L = min(ref_y.shape[1], min(v.shape[1] for v in stems.values()))
+            resid = ref_y[:, :L] - sum(v[:, :L] for kk, v in stems.items() if kk != k)
+            off = S.find_offset(stems[k], resid, sr)
+            if off:
+                y = stems[k]
+                stems[k] = np.pad(y, ((0, 0), (off, 0)))[:, : y.shape[1]] if off > 0 else np.pad(y[:, -off:], ((0, 0), (0, -off)))
+                job.say(f"«{fnames[k]}» зсунуто на {off / sr * 1000:+.0f} мс, щоб збігся з міксом.")
+    probe = S.StemProbe(job.say)
+    keys = list(stems)
+    for i, k in enumerate(keys):
+        if job.cancel:
+            raise Cancelled()
+        if progress:
+            progress(i / max(1, len(keys)))
+        name = fnames[k]
+        if forced.get(k):
+            job.say(f"Доріжка «{name}» → {S.STEM_INFO[kinds[k]][0]}")
+            continue
+        named = S.named_kind(name)
+        beat = S.is_beat_name(name)
+        if named and not beat:
+            job.say(f"Доріжка «{name}» → {S.STEM_INFO[kinds[k]][0]} (за назвою файлу)")
+            continue
+        sh = probe.shares(stems[k], sr)
+        if sh is not None:
+            kind, conf, mixture = S.kind_from_shares(sh)
+            if mixture or (beat and sh.get("drums", 0) < 0.75):
+                job.say(f"«{name}» — це цілий біт або мікс. Розкладаю його на барабани, бас і мелодію…")
+                try:
+                    parts, psr = S.separate(stems[k], sr, job.model if job.model in S.MODELS else "6",
+                                            progress=(lambda f, a=i: progress((a + f) / max(1, len(keys)))) if progress else None, log=None)
+                except Exception as e:
+                    job.say(f"Розкласти «{name}» не вдалося ({e}) — лишаю як одну доріжку.")
+                    kinds[k] = kind
+                    continue
+                if psr != sr:
+                    import librosa
+
+                    parts = {pk: librosa.resample(pv, orig_sr=psr, target_sr=sr, axis=-1) for pk, pv in parts.items()}
+                L = stems[k].shape[1]
+                del stems[k], kinds[k]
+                for pk, pv in parts.items():
+                    pv = pv[:, :L] if pv.shape[1] >= L else np.pad(pv, ((0, 0), (0, L - pv.shape[1])))
+                    nk = f"{k}_{pk}"
+                    stems[nk] = pv.astype(np.float32)
+                    kinds[nk] = S.SHARE_KIND.get(pk, "other")
+                    fnames[nk] = f"{name} → {pk}"
+                continue
+            kinds[k] = kind
+            job.say(f"Доріжка «{name}» → {S.STEM_INFO[kind][0]} (розпізнано за звуком, впевненість {conf * 100:.0f}%)")
+        else:
+            try:
+                kind, conf = S.kind_from_features(S.audio_features(stems[k], sr))
+            except Exception:
+                kind, conf = kinds[k], 0.0
+            kinds[k] = kind
+            job.say(f"Доріжка «{name}» → {S.STEM_INFO[kind][0]} (розпізнано за звуком)")
+    if progress:
+        progress(1.0)
 
 
 def transcribe_track(pdir: Path, t: dict, y: np.ndarray, sr: int, tr=None, progress=None):

@@ -27,18 +27,61 @@ def chroma_of(y: np.ndarray, sr: int, hop: int = 512) -> np.ndarray:
     return librosa.feature.chroma_cqt(y=y, sr=sr, hop_length=hop, bins_per_octave=36)
 
 
-def detect_key(chroma: np.ndarray) -> dict:
-    prof = chroma.sum(axis=1)
+TEMPERLEY_MAJOR = np.array([5.0, 2.0, 3.5, 2.0, 4.5, 4.0, 2.0, 4.5, 2.0, 3.5, 1.5, 4.0])
+TEMPERLEY_MINOR = np.array([5.0, 2.0, 3.5, 4.5, 2.0, 4.0, 2.0, 4.5, 3.5, 2.0, 1.5, 4.0])
+AS_MAJOR = np.array([0.238, 0.006, 0.111, 0.006, 0.137, 0.094, 0.016, 0.214, 0.009, 0.080, 0.008, 0.081])
+AS_MINOR = np.array([0.220, 0.006, 0.104, 0.123, 0.019, 0.103, 0.012, 0.214, 0.062, 0.022, 0.061, 0.052])
+PROFILES = [(KK_MAJOR, KK_MINOR, 1.0), (TEMPERLEY_MAJOR, TEMPERLEY_MINOR, 1.0), (AS_MAJOR, AS_MINOR, 1.2)]
+
+
+def _z(v):
+    v = np.asarray(v, dtype=float)
+    return (v - v.mean()) / (v.std() + 1e-9)
+
+
+def _edge_tonic(chroma: np.ndarray, bass: np.ndarray | None, tonic: int, mode: str) -> float:
+    tri = [tonic, (tonic + (3 if mode == "minor" else 4)) % 12, (tonic + 7) % 12]
+    n = chroma.shape[1]
+    k = max(4, n // 12)
+    sel = np.r_[0:min(n, k), max(0, n - k):n]
+    c = chroma[:, sel]
+    c = c / (c.sum(axis=0, keepdims=True) + 1e-9)
+    v = float(c[tri].sum(axis=0).mean() + 0.5 * c[tonic].mean())
+    if bass is not None and np.asarray(bass).size:
+        b = np.asarray(bass)
+        m = b.shape[1]
+        kb = max(4, m // 12)
+        bs = b[:, np.r_[0:min(m, kb), max(0, m - kb):m]]
+        bs = bs / (bs.sum(axis=0, keepdims=True) + 1e-9)
+        v += 1.5 * float(bs[tonic].mean())
+    return v
+
+
+def detect_key(chroma: np.ndarray, bass_chroma: np.ndarray | None = None) -> dict:
+    prof = np.asarray(chroma).sum(axis=1)
     if prof.sum() <= 0:
         return {"tonic": 0, "mode": "major", "name": "C major", "confidence": 0.0}
-    prof = (prof - prof.mean()) / (prof.std() + 1e-9)
-    results = []
-    for mode, kp in (("major", KK_MAJOR), ("minor", KK_MINOR)):
-        kp = (kp - kp.mean()) / kp.std()
-        for t in range(12):
-            r = float(np.corrcoef(prof, np.roll(kp, t))[0, 1])
-            results.append((r, t, mode))
-    results.sort(reverse=True)
+    frames = np.asarray(chroma)
+    peak = frames / (frames.max(axis=0, keepdims=True) + 1e-9)
+    prof = 0.6 * prof / (prof.sum() + 1e-9) + 0.4 * peak.mean(axis=1) / (peak.mean(axis=1).sum() + 1e-9)
+    if bass_chroma is not None and np.asarray(bass_chroma).size and np.asarray(bass_chroma).sum() > 0:
+        bp = np.asarray(bass_chroma).sum(axis=1)
+        prof = prof + 0.35 * bp / (bp.sum() + 1e-9)
+    zp = _z(prof)
+    score = {}
+    for maj, mnr, w in PROFILES:
+        for mode, kp in (("major", maj), ("minor", mnr)):
+            zk = _z(kp)
+            for t in range(12):
+                score[(t, mode)] = score.get((t, mode), 0.0) + w * float(np.corrcoef(zp, np.roll(zk, t))[0, 1])
+    tw = sum(w for *_, w in PROFILES)
+    results = sorted(((v / tw, t, m) for (t, m), v in score.items()), reverse=True)
+    r1, t1, m1 = results[0]
+    t2, m2 = ((t1 + 9) % 12, "minor") if m1 == "major" else ((t1 + 3) % 12, "major")
+    j = next(i for i, x in enumerate(results) if x[1] == t2 and x[2] == m2)
+    if j <= 4 and r1 - results[j][0] < 0.3:
+        if _edge_tonic(frames, bass_chroma, t2, m2) > _edge_tonic(frames, bass_chroma, t1, m1) * 1.3:
+            results.insert(0, results.pop(j))
     r, t, mode = results[0]
     second = results[1][0]
     return {"tonic": t, "mode": mode, "name": f"{NOTE_NAMES[t]} {mode}",

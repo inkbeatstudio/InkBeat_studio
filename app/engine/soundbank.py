@@ -419,10 +419,14 @@ def remove_sonicpi():
 
 
 def listing() -> dict:
+    from . import genrebank
+
     ess = _read_index("essentials")
     sp = _read_index("sonicpi")
     us = _read_index("user")
-    return {"items": us + ess + sp, "essentials": bool(ess), "sonicpi": bool(sp), "user": len(us), "sonicpi_count": len(SONICPI["files"])}
+    gen = genrebank.all_items()
+    return {"items": us + gen + ess + sp, "essentials": bool(ess), "sonicpi": bool(sp), "user": len(us), "sonicpi_count": len(SONICPI["files"]),
+            "genres": genrebank.status()}
 
 
 def path(spec: str) -> Path | None:
