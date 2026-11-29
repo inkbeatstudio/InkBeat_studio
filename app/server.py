@@ -155,6 +155,63 @@ def settings_set():
     return jsonify(RP.save_settings(request.get_json(silent=True) or {}))
 
 
+_GUARD = {"key": __import__("secrets").token_urlsafe(24)}
+_LOOPBACK = {"127.0.0.1", "localhost", "[::1]", "::1"}
+_SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+
+def _host_ok(h: str) -> bool:
+    h = (h or "").strip().lower()
+    if h.startswith("["):
+        name = h[: h.find("]") + 1] if "]" in h else h
+    else:
+        name = h.rsplit(":", 1)[0] if h.count(":") == 1 else h
+    return name in _LOOPBACK
+
+
+def _origin_ok(o: str) -> bool:
+    if not o or o == "null":
+        return False
+    from urllib.parse import urlsplit
+
+    try:
+        u = urlsplit(o)
+        port = u.port or 80
+    except ValueError:
+        return False
+    hp = request.host.rsplit(":", 1)
+    own = int(hp[1]) if len(hp) == 2 and hp[1].isdigit() else 80
+    return u.scheme == "http" and (u.hostname or "") in _LOOPBACK and port == own
+
+
+@app.before_request
+def _guard():
+    if not _host_ok(request.host):
+        return jsonify({"error": "Доступ дозволено лише з цього комп'ютера."}), 403
+    site = request.headers.get("Sec-Fetch-Site")
+    origin = request.headers.get("Origin")
+    browser = site is not None or origin is not None
+    if not browser:
+        return None
+    if site is not None and site not in ("same-origin", "none"):
+        if request.path.startswith("/api/") or request.method not in _SAFE_METHODS:
+            return jsonify({"error": "Запит з іншого сайту заблоковано."}), 403
+    if origin is not None and not _origin_ok(origin) and (request.method not in _SAFE_METHODS or request.path.startswith("/api/")):
+        return jsonify({"error": "Запит з іншого сайту заблоковано."}), 403
+    if request.method not in _SAFE_METHODS and request.path != "/api/ping" and request.cookies.get("inkbeat_k") != _GUARD["key"]:
+        return jsonify({"error": "Сеанс застарів — перезавантажте вікно програми (F5)."}), 403
+    return None
+
+
+@app.after_request
+def _guard_cookie(resp):
+    if request.cookies.get("inkbeat_k") != _GUARD["key"] and _host_ok(request.host):
+        resp.set_cookie("inkbeat_k", _GUARD["key"], httponly=True, samesite="Strict", path="/")
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    return resp
+
+
 @app.get("/")
 def index():
     return send_from_directory(UI_DIR, "index.html")

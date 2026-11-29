@@ -6,7 +6,7 @@ const LANG = (() => {
     return "uk";
   }
 })();
-const I18N = { on: LANG === "en", cache: new Map(), rx: null, orig: new WeakMap() };
+const I18N = { on: LANG === "en" && typeof I18N_EN !== "undefined", cache: new Map(), rx: null, orig: new WeakMap() };
 const CYR = /[А-Яа-яІіЇїЄєҐґ]/;
 const UNITS = { "мс": "ms", "Гц": "Hz", "кГц": "kHz", "дБ": "dB", "пт": "st", "ц": "c", "с": "s", "хв": "min", "тактів": "bars", "такти": "bars", "такт": "bar", "нот": "notes", "ударів": "hits", "доріжок": "tracks", "дор.": "tr." };
 const UNIT_RX = /(\d[\d.,]*)\s*(мс|кГц|Гц|дБ|пт|хв|тактів|такти|такт|нот|ударів|доріжок|дор\.|ц|с)(?![\p{L}])/gu;
@@ -17,18 +17,53 @@ function setLang(l) {
   }
   location.reload();
 }
+const IS_L = /\p{L}/u;
+function trIndex() {
+  if (I18N.rx) return I18N.rx;
+  const idx = new Map();
+  for (const k of Object.keys(I18N_EN)) {
+    if (k.length < 3 || !CYR.test(k)) continue;
+    const h = k.slice(0, 2);
+    let b = idx.get(h);
+    if (!b) idx.set(h, (b = []));
+    b.push([k, IS_L.test(k[0]), IS_L.test(k[k.length - 1])]);
+  }
+  for (const b of idx.values()) b.sort((x, y) => y[0].length - x[0].length);
+  I18N.rx = idx;
+  return idx;
+}
+function trFrag(s) {
+  const idx = trIndex();
+  let out = "", i = 0, last = 0;
+  const n = s.length;
+  while (i < n - 2) {
+    const b = idx.get(s.slice(i, i + 2));
+    let m = null;
+    if (b) {
+      const prevL = i > 0 && IS_L.test(s[i - 1]);
+      for (const e of b) {
+        if (e[1] && prevL) continue;
+        if (!s.startsWith(e[0], i)) continue;
+        const j = i + e[0].length;
+        if (e[2] && j < n && IS_L.test(s[j])) continue;
+        m = e[0];
+        break;
+      }
+    }
+    if (m) {
+      out += s.slice(last, i) + I18N_EN[m];
+      i += m.length;
+      last = i;
+    } else i++;
+  }
+  return last ? out + s.slice(last) : s;
+}
 function trCore(s) {
   const norm = s.replace(/\s+/g, " ").trim();
   if (!norm) return s;
   let hit = I18N_EN[norm];
   if (hit === undefined) {
-    if (!I18N.rx) {
-      const keys = Object.keys(I18N_EN).filter((k) => k.length >= 3 && CYR.test(k)).sort((a, b) => b.length - a.length);
-      const esc = (k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const isL = (ch) => /\p{L}/u.test(ch);
-      I18N.rx = new RegExp(keys.map((k) => (isL(k[0]) ? "(?<!\\p{L})" : "") + esc(k) + (isL(k[k.length - 1]) ? "(?!\\p{L})" : "")).join("|"), "gu");
-    }
-    hit = norm.replace(I18N.rx, (m) => I18N_EN[m]);
+    hit = trFrag(norm);
   }
   if (CYR.test(hit)) hit = hit.replace(UNIT_RX, (m, n, u) => n + " " + UNITS[u]);
   const lead = s.match(/^\s*/)[0], tail = s.match(/\s*$/)[0];

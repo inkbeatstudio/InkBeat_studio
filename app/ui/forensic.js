@@ -48,6 +48,8 @@ const fxTime = (t) => {
   const m = Math.floor(t / 60), s = t - m * 60;
   return `${m}:${s < 10 ? "0" : ""}${s.toFixed(3)}`;
 };
+const fxGB = (v) => `${v} ${typeof LANG !== "undefined" && LANG === "en" ? "GB" : "ГБ"}`;
+const fxMB = (v) => `${v} ${typeof LANG !== "undefined" && LANG === "en" ? "MB" : "МБ"}`;
 const fxHz = (f) => !isFinite(f) || f === null ? "—" : f >= 1000 ? (f / 1000).toFixed(f >= 10000 ? 1 : 2) + " кГц" : Math.round(f) + " Гц";
 function fxTrack(id) {
   return FX.s && FX.s.tracks.find((t) => t.id === (id || FX.tid));
@@ -937,20 +939,20 @@ async function fxPanelSystem(body) {
   const hw = info.hardware;
   const sessions = await api.get(fxU("/sessions")).catch(() => []);
   body.innerHTML = `<div class="fx-cols"><div class="fx-col"><h4>Режим обчислень</h4>
-    <table class="fx-kv"><tr><td>Процесор</td><td>${hw.cpu_threads} потоків</td></tr><tr><td>Оперативна пам'ять</td><td>${hw.ram_gb ? hw.ram_gb + " ГБ" : "невідомо"}</td></tr>
-    <tr><td>Відеокарта</td><td>${hw.gpu ? fxE(hw.gpu) + (hw.gpu_mem_gb ? ` · ${hw.gpu_mem_gb} ГБ` : "") : "не використовується"}</td></tr><tr><td>Вільно на диску</td><td>${info.disk_free_gb} ГБ</td></tr>
+    <table class="fx-kv"><tr><td>Процесор</td><td>${hw.cpu_threads} потоків</td></tr><tr><td>Оперативна пам'ять</td><td>${hw.ram_gb ? fxGB(hw.ram_gb) : "невідомо"}</td></tr>
+    <tr><td>Відеокарта</td><td>${hw.gpu ? fxE(hw.gpu) + (hw.gpu_mem_gb ? ` · ${hw.gpu_mem_gb} ГБ` : "") : "не використовується"}</td></tr><tr><td>Вільно на диску</td><td>${fxGB(info.disk_free_gb)}</td></tr>
     <tr><td>Система</td><td>${fxE(info.os)} · Python ${fxE(info.python)}</td></tr></table>
     <div class="seg small" id="fx-dev" data-hint="Як обчислювати. Відеокарта прискорює лише нейромережеві методи; аналіз і більшість реставрації працюють на процесорі">${[["auto", "Авто"], ["cpu", "Процесор"], ["gpu", "Відеокарта"]].map(([v, n]) => `<button data-v="${v}"${(st.device || "auto") === v ? ' class="active"' : ""}${v === "gpu" && !hw.gpu ? " disabled" : ""}>${n}</button>`).join("")}</div>
     <label class="fx-chk" data-hint="Обробка частинами, по одній доріжці, без паралельності. Повільніше, але працює на комп'ютерах з 4 ГБ пам'яті та на дуже довгих файлах"><input type="checkbox" id="fx-low"${st.low_memory ? " checked" : ""}>економія пам'яті</label>
     <label data-hint="Скільки доріжок аналізувати одночасно. 0 — автоматично">Паралельних потоків <input type="number" id="fx-wk" min="0" max="16" value="${st.workers || 0}" style="width:60px"></label>
     <label data-hint="Множник чутливості детекторів. Більше — знаходить слабші дефекти, але більше гіпотез і хибних спрацювань">Чутливість <input type="range" id="fx-sens" min="0.5" max="2" step="0.05" value="${st.sensitivity || 1}"><span class="mono small" id="fx-sens-v">${(+(st.sensitivity || 1)).toFixed(2)}</span></label>
     <p class="muted small">Рекомендований режим для цього комп'ютера: <b>${{ cpu: "процесор", gpu: "відеокарта", low: "економія пам'яті" }[info.recommended_mode]}</b>.</p>
-  </div><div class="fx-col"><h4>Залежності</h4><table class="fx-kv">${info.deps.map((d) => `<tr><td><b>${fxE(d.package)}</b>${d.required ? "" : ' <span class="muted small">необов\'язково</span>'}<br><span class="muted small">${fxE(d.desc)}</span></td>
+  </div><div class="fx-col"><h4>Залежності</h4><table class="fx-kv">${info.deps.map((d) => `<tr><td><b>${fxE(d.package)}</b>${d.required ? "" : ' <span class="muted small">' + tr("за бажанням") + '</span>'}<br><span class="muted small">${fxE(d.desc)}</span></td>
       <td>${d.installed ? `<span class="fx-ok">встановлено</span> <span class="muted small">${fxE(d.version || "")}</span>` : `<span class="fx-no">немає</span>`}</td><td class="muted small">${fxE(d.license)}</td></tr>`).join("")}</table>
     <p class="muted small">Відсутні необов'язкові пакети лише вимикають окремі можливості: без FFmpeg недоступні MP3/OGG/M4A, без reportlab PDF буде простішим.</p>
-  </div><div class="fx-col"><h4>Моделі</h4><p class="muted small">Завантажені файли моделей розділення займають ${info.models.total_mb} МБ у папці <span class="mono">${fxE(info.models.folder)}</span>. Модель завантажується лише при першому використанні нейромережевого методу.</p>
+  </div><div class="fx-col"><h4>Моделі</h4><p class="muted small">Файли моделей розділення: <b>${fxMB(info.models.total_mb)}</b>.</p><p class="muted small mono">${fxE(info.models.folder)}</p><p class="muted small">Модель завантажується лише при першому використанні нейромережевого методу.</p>
     ${info.models.files.length ? `<table class="fx-kv">${info.models.files.map((f) => `<tr><td class="mono small">${fxE(f.file)}</td><td>${f.size_mb} МБ</td><td><button class="btn ghost sm" data-delm="${fxE(f.file)}" data-hint="Видалити файл моделі, щоб звільнити місце. За потреби його буде завантажено знову">Видалити</button></td></tr>`).join("")}</table>` : `<p class="muted small">Моделей не завантажено.</p>`}
-    <h4>Сесії</h4><p class="muted small">Усі сесії займають ${info.sessions_mb} МБ. <a href="#" data-open="${fxE(info.folder)}">Відкрити папку</a></p>
+    <h4>Сесії</h4><p class="muted small">Усі сесії: <b>${fxMB(info.sessions_mb)}</b>. <a href="#" data-open="${fxE(info.folder)}">Відкрити папку</a></p>
     <div class="fx-sl">${sessions.map((x) => `<div class="fx-chain"><b>${fxE(x.title || x.id)}</b><span class="muted small">${x.tracks} дор. · ${new Date(x.updated * 1000).toLocaleString()}</span>
       ${x.id === FX.sid ? `<span class="fx-tag">відкрита</span>` : `<button class="btn ghost sm" data-opens="${x.id}">Відкрити</button>`}<button class="x" data-dels="${x.id}" data-hint="Видалити сесію і всі її версії. Оригінальні файли на диску не зміняться">×</button></div>`).join("")}</div>
   </div></div>`;

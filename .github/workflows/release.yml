@@ -3,13 +3,44 @@ name: Release
 on:
   push:
     branches: [main, master]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Dependencies
+        shell: bash
+        run: |
+          grep -v -i "pywebview" requirements.txt > req-ci.txt
+          python -m pip install --upgrade pip
+          pip install -r req-ci.txt pytest
+
+      - name: Tests
+        shell: bash
+        run: python -m pytest tests -q
+
   release:
+    needs: tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,7 +50,7 @@ jobs:
         run: |
           VER=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' app/engine/project.py | head -n 1)
           echo "ver=$VER" >> "$GITHUB_OUTPUT"
-          if gh release view "v$VER" >/dev/null 2>&1; then echo "exists=1" >> "$GITHUB_OUTPUT"; else echo "exists=0" >> "$GITHUB_OUTPUT"; fi
+          if [ "${{ github.event_name }}" = "pull_request" ] || gh release view "v$VER" >/dev/null 2>&1; then echo "exists=1" >> "$GITHUB_OUTPUT"; else echo "exists=0" >> "$GITHUB_OUTPUT"; fi
         env:
           GH_TOKEN: ${{ github.token }}
 

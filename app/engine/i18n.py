@@ -19,12 +19,44 @@ def _load():
         return _STATE["d"], _STATE["rx"]
     src = (Path(__file__).resolve().parent.parent / "ui" / "i18n_en.js").read_text(encoding="utf-8")
     d = json.loads(src[src.index("{"): src.rindex("}") + 1])
-    keys = sorted((k for k in d if len(k) >= 3 and _CY.search(k)), key=len, reverse=True)
-    letter = lambda ch: ch.isalpha()
-    rx = re.compile("|".join((r"(?<![^\W\d_])" if letter(k[0]) else "") + re.escape(k) +
-                             (r"(?![^\W\d_])" if letter(k[-1]) else "") for k in keys)) if keys else None
-    _STATE.update(d=d, rx=rx)
-    return d, rx
+    idx: dict = {}
+    for k in d:
+        if len(k) >= 3 and _CY.search(k):
+            idx.setdefault(k[:2], []).append((k, k[0].isalpha(), k[-1].isalpha()))
+    for b in idx.values():
+        b.sort(key=lambda e: -len(e[0]))
+    _STATE.update(d=d, rx=idx)
+    return d, idx
+
+
+def _frag(s: str, d: dict, idx: dict) -> str:
+    out, i, last, n = [], 0, 0, len(s)
+    while i < n - 2:
+        b = idx.get(s[i:i + 2])
+        m = None
+        if b:
+            prev_l = i > 0 and s[i - 1].isalpha()
+            for k, sl, el in b:
+                if sl and prev_l:
+                    continue
+                if not s.startswith(k, i):
+                    continue
+                j = i + len(k)
+                if el and j < n and s[j].isalpha():
+                    continue
+                m = k
+                break
+        if m:
+            out.append(s[last:i])
+            out.append(d[m])
+            i += len(m)
+            last = i
+        else:
+            i += 1
+    if not last:
+        return s
+    out.append(s[last:])
+    return "".join(out)
 
 
 def tr_line(s: str) -> str:
@@ -35,8 +67,8 @@ def tr_line(s: str) -> str:
     tail = s[len(s.rstrip()):]
     core = re.sub(r"\s+", " ", s).strip()
     hit = d.get(core)
-    if hit is None and rx is not None:
-        hit = rx.sub(lambda m: d[m.group(0)], core)
+    if hit is None and rx:
+        hit = _frag(core, d, rx)
     if hit is None:
         hit = core
     if _CY.search(hit):
