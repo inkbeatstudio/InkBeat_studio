@@ -213,6 +213,8 @@ function trackMenu(t, e) {
   menu(e, [
     ...waveItems(t),
     ...(t.has_audio ? [null] : []),
+    ...(typeof sgTrackItems === "function" ? sgTrackItems(t) : []),
+    ...(t.has_audio && typeof sgTrackItems === "function" ? [null] : []),
     ["Дублювати доріжку (копія з ефектами і кліпами)", () => duplicateTrack(t)],
     ["Перейменувати…", () => {
       const n = prompt("Нова назва доріжки:", t.name);

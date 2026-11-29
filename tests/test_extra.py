@@ -238,7 +238,7 @@ def test_new_modules_have_no_comments():
     import io
     import tokenize
 
-    for f in ("bandnet.py", "extra_models.py", "beatnet.py", "drumnet.py", "lyricsync.py"):
+    for f in ("bandnet.py", "extra_models.py", "beatnet.py", "drumnet.py", "lyricsync.py", "sidecar.py", "sidework.py", "compose.py"):
         p = ROOT / "app" / "engine" / f
         toks = tokenize.generate_tokens(io.StringIO(p.read_text(encoding="utf-8")).readline)
         assert not [t for t in toks if t.type == tokenize.COMMENT], f
@@ -341,8 +341,8 @@ def test_auto_install_queue(monkeypatch):
         if not X.AUTO["running"]:
             break
         time.sleep(0.05)
-    assert done == X.ORDER
+    assert done == X.auto_list()
     st = X.auto_state()
-    assert not st["running"] and st["done"] == len(X.ORDER) and any("реверберації" in e for e in st["errors"])
+    assert not st["running"] and st["done"] == len(X.auto_list()) and any("реверберації" in e for e in st["errors"])
     assert X.auto_start() is False
     X.set_auto(False)

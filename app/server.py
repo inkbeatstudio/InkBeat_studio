@@ -813,6 +813,27 @@ def project_save_text(pid):
     return jsonify({"path": str(out / name)})
 
 
+@app.post("/api/project/<pid>/save_bytes")
+def project_save_bytes(pid):
+    import base64
+
+    d = _pdir(pid)
+    data = request.get_json(force=True) or {}
+    name = Path(str(data.get("name") or "file.bin")).name
+    if not name or Path(name).suffix.lower() not in (".gp", ".txt", ".mid", ".musicxml"):
+        return jsonify({"error": "Недозволений тип файлу."}), 400
+    try:
+        raw = base64.b64decode(str(data.get("b64") or ""), validate=True)
+    except Exception:
+        return jsonify({"error": "Пошкоджені дані файлу."}), 400
+    if len(raw) > 50_000_000:
+        return jsonify({"error": "Файл завеликий."}), 400
+    out = d / "export" / "Ноти"
+    out.mkdir(parents=True, exist_ok=True)
+    (out / name).write_bytes(raw)
+    return jsonify({"path": str(out / name)})
+
+
 @app.post("/api/project/<pid>/open_path")
 def project_open_path(pid):
     d = _pdir(pid)
@@ -1294,6 +1315,219 @@ def album_open():
         abort(400)
     _open_folder(p if p.is_dir() else p.parent)
     return jsonify({"ok": True})
+
+
+def _bg(fn):
+    jid = uuid.uuid4().hex[:10]
+    job = {"id": jid, "status": "running", "progress": 0.0, "result": None, "error": None}
+    PROC_JOBS[jid] = job
+
+    def work():
+        try:
+            job["result"] = fn(lambda f: job.__setitem__("progress", float(f)))
+            job["progress"] = 1.0
+            job["status"] = "done"
+        except Exception as e:
+            job["status"] = "error"
+            job["error"] = _friendly(e)
+            job["trace"] = traceback.format_exc()[-1500:]
+
+    threading.Thread(target=work, daemon=True).start()
+    return jsonify({"job": jid})
+
+
+def _mix_full(d: Path) -> Path:
+    import numpy as np
+
+    out = d / "cache" / "_mixfull.wav"
+    stems = sorted((d / "stems").glob("*.wav"))
+    if not stems:
+        raise ValueError("У проєкті немає аудіо.")
+    if out.exists() and out.stat().st_mtime >= max(f.stat().st_mtime for f in stems):
+        return out
+    acc, sr = None, 44100
+    for f in stems:
+        y, sr = P.load_audio(f)
+        y = np.atleast_2d(y)
+        if y.shape[0] == 1:
+            y = np.vstack([y, y])
+        if acc is None:
+            acc = y[:2].copy()
+        else:
+            n = max(acc.shape[1], y.shape[1])
+            acc = np.pad(acc, ((0, 0), (0, n - acc.shape[1]))) + np.pad(y[:2], ((0, 0), (0, n - y.shape[1])))
+    peak = float(np.max(np.abs(acc))) or 1.0
+    out.parent.mkdir(parents=True, exist_ok=True)
+    P.save_wav(out, acc / max(1.0, peak / 0.98), sr)
+    return out
+
+
+def _parts_to_beats(parts, tm):
+    for g in parts:
+        g["notes"] = [[round(P.sec_to_beat(s, tm), 5), round(dur / tm["period"], 5), pi, v] for s, dur, pi, v in g["notes"]]
+    return parts
+
+
+@app.post("/api/project/<pid>/piano_notes")
+def project_piano_notes(pid):
+    from .engine import compose as CM
+
+    d = _pdir(pid)
+    data = request.get_json(force=True) or {}
+    if not CM.piano_available():
+        return jsonify({"error": "Потрібен модуль «Точні ноти фортепіано». Він встановлюється автоматично; стан видно в Налаштування → Додаткові модулі."}), 400
+
+    def run(progress):
+        p = P.load_project(pid)
+        base, source = Path(str(data.get("base") or "")).name, data.get("source")
+        src = PR.Versions(d).path(source) if source else d / "stems" / f"{base}.wav"
+        if not Path(src).exists():
+            raise ValueError("Не знайдено аудіо доріжки.")
+        y, sr = P.load_audio(src)
+        notes, pedal = CM.piano_notes(y, sr, progress)
+        tm = P.timing(p)
+        return {"notes": _parts_to_beats([{"notes": notes}], tm)[0]["notes"],
+                "pedal": [[round(P.sec_to_beat(a, tm), 5), round(P.sec_to_beat(b, tm), 5)] for a, b in pedal]}
+
+    return _bg(run)
+
+
+@app.post("/api/project/<pid>/accomp")
+def project_accomp(pid):
+    from .engine import compose as CM
+    from .engine import extra_models as XM
+
+    d = _pdir(pid)
+    data = request.get_json(force=True) or {}
+    if XM.path("accomp") is None:
+        return jsonify({"error": "Потрібен модуль «Акомпанемент до мелодії». Він встановлюється автоматично; стан видно в Налаштування → Додаткові модулі."}), 400
+    raw = data.get("notes") or []
+    if not raw:
+        return jsonify({"error": "У мелодії немає нот."}), 400
+
+    def run(progress):
+        p = P.load_project(pid)
+        tm = P.timing(p)
+        a, b = float(data.get("from_beat") or 0), float(data.get("to_beat") or 0)
+        notes = [[max(0.0, float(s) * tm["period"] - tm["pad"]), max(0.03, float(du) * tm["period"]), int(pi), int(v or 90)] for s, du, pi, v in raw]
+        notes = [n for n in notes if n[0] >= 0]
+        t0 = min(n[0] for n in notes)
+        notes = [[n[0] - t0, n[1], n[2], n[3]] for n in notes]
+        end = max(n[0] + n[1] for n in notes) + 0.5
+        if b > a:
+            end = min(end, (b - a) * tm["period"] + 0.5)
+        end = min(end, 120.0)
+        parts = CM.accompany([{"program": int(data.get("program") or 0), "notes": notes}], 0.0, end, d / "cache", tm["bpm"], progress)
+        for g in parts:
+            g["notes"] = [[s + t0, du, pi, v] for s, du, pi, v in g["notes"]]
+        return {"parts": _parts_to_beats(parts, tm)}
+
+    return _bg(run)
+
+
+@app.post("/api/project/<pid>/tags")
+def project_tags(pid):
+    from .engine import compose as CM
+    from .engine import extra_models as XM
+
+    d = _pdir(pid)
+    if XM.path("clap") is None:
+        return jsonify({"error": "Потрібен модуль «Пошук звуків за описом». Він встановлюється автоматично; стан видно в Налаштування → Додаткові модулі."}), 400
+
+    def run(progress):
+        tags = CM.tags(_mix_full(d), progress)
+        p = P.load_project(pid)
+        p["tags"] = tags
+        P.save_project(p)
+        return {"tags": tags}
+
+    return _bg(run)
+
+
+def _search_files(scope: str) -> list[tuple[Path, dict]]:
+    out = []
+    if scope in ("all", "samples"):
+        lib = X.libdir() / "samples"
+        for f in sorted(lib.glob("*.wav")) if lib.exists() else []:
+            out.append((f, {"type": "sample", "label": f.stem, "id": "lib:" + f.name}))
+    if scope in ("all", "stems"):
+        for pj in P.list_projects():
+            pd = P.workspace() / pj["id"]
+            for f in sorted((pd / "stems").glob("*.wav")):
+                out.append((f, {"type": "stem", "label": f"{pj.get('title', pj['id'])} → {f.stem}", "pid": pj["id"], "tid": f.stem}))
+    return out
+
+
+@app.post("/api/sound_search")
+def sound_search():
+    from .engine import compose as CM
+    from .engine import extra_models as XM
+
+    data = request.get_json(force=True) or {}
+    text = str(data.get("text") or "").strip()
+    if not text:
+        return jsonify({"error": "Опишіть, що шукати."}), 400
+    if XM.path("clap") is None:
+        return jsonify({"error": "Потрібен модуль «Пошук звуків за описом». Він встановлюється автоматично; стан видно в Налаштування → Додаткові модулі."}), 400
+    scope = data.get("scope") if data.get("scope") in ("all", "samples", "stems") else "all"
+
+    def run(progress):
+        files = _search_files(scope)
+        meta = {str(f): m for f, m in files}
+        hits = CM.search(text, [f for f, _ in files], int(data.get("top") or 30), progress)
+        return {"hits": [{**h, **meta.get(h["path"], {})} for h in hits]}
+
+    return _bg(run)
+
+
+@app.get("/api/song/options")
+def song_options():
+    from .engine import compose as CM
+    from .engine import extra_models as XM
+
+    return jsonify({"ready": XM.path("song") is not None, "gpu": XM.gpu_ok(), "langs": CM.LANGS,
+                    "running": bool((XM.STATE.get("song") or {}).get("running")), "progress": (XM.STATE.get("song") or {}).get("progress", 0.0)})
+
+
+@app.post("/api/song/generate")
+def song_generate():
+    from .engine import compose as CM
+    from .engine import extra_models as XM
+
+    data = request.get_json(force=True) or {}
+    if XM.path("song") is None:
+        return jsonify({"error": "Потрібен модуль «Генерація пісень». Встановіть його: Налаштування → Додаткові модулі."}), 400
+    args = {k: data.get(k) for k in ("task", "title", "prompt", "lyrics", "duration", "bpm", "key", "ts", "lang", "seed", "steps", "cfg", "instrumental", "strength")}
+    pid = data.get("pid")
+    if args.get("task") in ("cover", "repaint"):
+        if not pid:
+            return jsonify({"error": "Відкрийте проєкт, з яким працювати."}), 400
+        d = _pdir(pid)
+        args["src"] = None
+        if args["task"] == "repaint":
+            p = P.load_project(pid)
+            tm = P.timing(p)
+            a, b = (float(x) for x in (data.get("region") or [0, 0]))
+            args["ranges"] = [[max(0.0, a * tm["period"] - tm["pad"]), max(0.0, b * tm["period"] - tm["pad"])]]
+
+    def run(progress):
+        if args.get("task") in ("cover", "repaint"):
+            args["src"] = str(_mix_full(_pdir(pid)))
+        out = CM.song(args, P.workspace() / "_generated", lambda f: progress(0.98 * f))
+        res = {"path": str(out), "name": out.stem, "url": "/api/song/file/" + out.name}
+        if data.get("analyze", True):
+            res["analysis_job"] = _start([out], {"mode": "mix", "model": data.get("model") or "6", "title": out.stem}).get_json()["job_id"]
+        return res
+
+    return _bg(run)
+
+
+@app.get("/api/song/file/<path:name>")
+def song_file(name):
+    f = P.workspace() / "_generated" / Path(name).name
+    if not f.exists() or f.suffix.lower() != ".wav":
+        abort(404)
+    return send_file(f, mimetype="audio/wav", conditional=True)
 
 
 @app.get("/api/process/<jid>")

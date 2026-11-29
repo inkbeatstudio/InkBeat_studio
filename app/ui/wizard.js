@@ -13,9 +13,10 @@ function wizDone() {
 }
 function openWizard() {
   const m = wizBox(`<p class="wiz-lead">${tr("Що хочеш зробити зараз? Вибери — і за кілька кліків буде результат, який можна послухати й показати друзям.")}</p>
-    <div class="wiz-cards four">
+    <div class="wiz-cards four five">
       <button class="wiz-card" data-w="beat"><i>🥁</i><b>${tr("Зробити біт з нуля")}</b><span>${tr("Вибери жанр і настрій — програма збере барабани, бас, акорди й структуру. Далі змінюй що хочеш.")}</span></button>
       <button class="wiz-card" data-w="split"><i>🎧</i><b>${tr("Розібрати пісню на доріжки")}</b><span>${tr("Додай MP3 чи WAV — отримаєш окремо вокал, барабани, бас та інше, а також ноти й акорди.")}</span></button>
+      <button class="wiz-card" data-w="song"><i>🎶</i><b>${tr("Створити пісню")}</b><span>${tr("Напиши текст і опиши стиль — вийде готова пісня з вокалом або інструменталка, яку можна розкласти на доріжки й змінювати.")}</span></button>
       <button class="wiz-card" data-w="voice"><i>🎤</i><b>${tr("Записати голос")}</b><span>${tr("Під свій мінус або під метроном: дублі, відлік, чистка шуму й ефекти для вокалу.")}</span></button>
       <button class="wiz-card" data-w="explore"><i>✨</i><b>${tr("Просто подивитися")}</b><span>${tr("Відкрити готовий демо-біт і покрутити все самому. Підказки внизу екрана пояснюють кожну кнопку.")}</span></button>
     </div>
@@ -26,6 +27,7 @@ function openWizard() {
     if (w === "beat") wizBeat();
     else if (w === "split") wizSplit();
     else if (w === "voice") wizVoice();
+    else if (w === "song") { m.hidden = true; wizDone(); openSongStudio({ task: "text2music" }); }
     else wizExplore();
   });
 }

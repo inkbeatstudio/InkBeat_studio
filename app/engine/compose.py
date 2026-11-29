@@ -1,0 +1,268 @@
+from __future__ import annotations
+
+import json
+import time
+import uuid
+from pathlib import Path
+
+import numpy as np
+
+from . import extra_models as X
+from . import sidecar
+
+GM_FAMILY = [(0, 7, "Клавішні", "piano"), (8, 15, "Перкусія тональна", "piano"), (16, 23, "Орган", "piano"), (24, 31, "Гітара", "guitar"),
+             (32, 39, "Бас", "bass"), (40, 47, "Струнні", "strings"), (48, 55, "Ансамбль", "strings"), (56, 63, "Мідні", "brass"),
+             (64, 71, "Язичкові", "woodwinds"), (72, 79, "Флейти", "woodwinds"), (80, 87, "Синт-соло", "synth"), (88, 95, "Синт-пед", "pad"),
+             (96, 103, "Синт-ефекти", "synth"), (104, 111, "Етнічні", "other"), (112, 119, "Ударні тональні", "other"), (120, 127, "Ефекти", "fx")]
+TAGS = [
+    ("genre", "pop", "Поп", "pop music"), ("genre", "rock", "Рок", "rock music with electric guitars"), ("genre", "hiphop", "Хіп-хоп", "hip hop beat with rap"),
+    ("genre", "edm", "Електронна", "electronic dance music"), ("genre", "jazz", "Джаз", "jazz music"), ("genre", "classical", "Класика", "classical orchestral music"),
+    ("genre", "folk", "Фолк", "acoustic folk music"), ("genre", "metal", "Метал", "heavy metal music"), ("genre", "rnb", "R&B / соул", "r&b soul music"),
+    ("genre", "lofi", "Lo-fi", "lo-fi chill beat"), ("genre", "ambient", "Ембієнт", "ambient atmospheric music"), ("genre", "latin", "Латина", "latin music"),
+    ("mood", "happy", "Весела", "happy upbeat music"), ("mood", "sad", "Сумна", "sad melancholic music"), ("mood", "energetic", "Енергійна", "energetic intense music"),
+    ("mood", "calm", "Спокійна", "calm relaxing music"), ("mood", "dark", "Темна", "dark tense music"), ("mood", "romantic", "Романтична", "romantic tender music"),
+    ("mood", "epic", "Епічна", "epic cinematic music"),
+    ("inst", "vocals", "Вокал", "singing voice"), ("inst", "guitar", "Гітара", "guitar"), ("inst", "piano", "Фортепіано", "piano"), ("inst", "synth", "Синтезатор", "synthesizer"),
+    ("inst", "strings", "Струнні", "string section violins"), ("inst", "brass", "Мідні", "brass section trumpets"), ("inst", "drums", "Барабани", "drum kit"),
+    ("inst", "bass", "Бас", "bass guitar"), ("inst", "flute", "Флейта", "flute"), ("inst", "sax", "Саксофон", "saxophone"),
+]
+TAG_NAMES = {t[1]: t[2] for t in TAGS}
+GROUP_NAMES = {"genre": "Жанр", "mood": "Настрій", "inst": "Інструменти"}
+
+
+def family(program: int, drums: bool = False) -> tuple[str, str]:
+    if drums:
+        return "Барабани", "drums"
+    for lo, hi, name, kind in GM_FAMILY:
+        if lo <= program <= hi:
+            return name, kind
+    return "Інше", "other"
+
+
+def need(key: str):
+    if X.path(key) is None:
+        raise ValueError(f"Потрібен модуль «{X.CATALOG[key]['title']}». Він встановлюється автоматично; стан видно в Налаштування → Додаткові модулі.")
+
+
+def models_dir(key: str) -> Path:
+    return X.folder() / X.CATALOG[key]["file"]
+
+
+def piano_available() -> bool:
+    return X.path("piano") is not None
+
+
+def piano_notes(y: np.ndarray, sr: int, progress=None) -> tuple[list, list]:
+    import librosa
+    import torch
+    from piano_transcription_inference import PianoTranscription
+
+    need("piano")
+    mono = np.atleast_2d(y).mean(axis=0).astype(np.float32)
+    a16 = librosa.resample(mono, orig_sr=sr, target_sr=16000) if sr != 16000 else mono
+    if progress:
+        progress(0.08)
+    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    tr = PianoTranscription(device=dev, checkpoint_path=str(X.path("piano")))
+    if progress:
+        progress(0.2)
+    res = tr.transcribe(a16, None)
+    if progress:
+        progress(0.97)
+    out = []
+    for ev in res.get("est_note_events") or []:
+        t0, t1 = float(ev["onset_time"]), float(ev["offset_time"])
+        if t1 - t0 < 0.02:
+            continue
+        out.append([round(t0, 4), round(t1 - t0, 4), int(ev["midi_note"]), int(max(1, min(127, ev.get("velocity", 90))))])
+    pedal = [[round(float(p.get("onset_time", p.get("osnet_time", 0.0))), 4), round(float(p["offset_time"]), 4)] for p in res.get("est_pedal_events") or []]
+    out.sort(key=lambda n: (n[0], n[2]))
+    return out, pedal
+
+
+def read_midi(path: Path) -> list[dict]:
+    import mido
+
+    mid = mido.MidiFile(str(path))
+    tracks: dict[tuple[int, int], dict] = {}
+    t = 0.0
+    prog = [0] * 16
+    on: dict[tuple[int, int], list] = {}
+    for msg in mid:
+        t += msg.time
+        if msg.type == "program_change":
+            prog[msg.channel] = msg.program
+        elif msg.type in ("note_on", "note_off"):
+            k = (msg.channel, msg.note)
+            if msg.type == "note_on" and msg.velocity > 0:
+                on.setdefault(k, []).append((t, msg.velocity, prog[msg.channel]))
+            elif on.get(k):
+                t0, vel, pg = on[k].pop(0)
+                drums = msg.channel == 9
+                key = (9 if drums else msg.channel, -1 if drums else pg)
+                g = tracks.setdefault(key, {"program": 0 if drums else pg, "drums": drums, "notes": []})
+                g["notes"].append([round(t0, 4), round(max(0.02, t - t0), 4), int(msg.note), int(vel)])
+    out = []
+    for g in tracks.values():
+        if not g["notes"]:
+            continue
+        name, kind = family(g["program"], g["drums"])
+        g.update(name=name, kind=kind)
+        g["notes"].sort(key=lambda n: (n[0], n[2]))
+        out.append(g)
+    out.sort(key=lambda g: (g["drums"], g["program"]))
+    return out
+
+
+def write_midi(path: Path, parts: list[dict], bpm: float = 120.0):
+    import mido
+
+    mid = mido.MidiFile(ticks_per_beat=480)
+    tempo = mido.bpm2tempo(bpm)
+    tps = 480 / (60.0 / bpm)
+    for i, part in enumerate(parts):
+        tr = mido.MidiTrack()
+        mid.tracks.append(tr)
+        ch = 9 if part.get("drums") else (i if i < 9 else i + 1) % 16
+        if i == 0:
+            tr.append(mido.MetaMessage("set_tempo", tempo=tempo, time=0))
+        if not part.get("drums"):
+            tr.append(mido.Message("program_change", channel=ch, program=int(part.get("program", 0)) % 128, time=0))
+        ev = []
+        for s, d, p, v in part["notes"]:
+            ev.append((round(s * tps), 1, int(p), int(v)))
+            ev.append((round((s + d) * tps), 0, int(p), 0))
+        ev.sort(key=lambda e: (e[0], e[1]))
+        last = 0
+        for tick, kind, p, v in ev:
+            tr.append(mido.Message("note_on" if kind else "note_off", channel=ch, note=max(0, min(127, p)), velocity=max(1, min(127, v)) if kind else 0, time=max(0, tick - last)))
+            last = tick
+    mid.save(str(path))
+
+
+def accompany(melody: list[dict], start: float, end: float, work: Path, bpm: float, progress=None) -> list[dict]:
+    need("accomp")
+    work.mkdir(parents=True, exist_ok=True)
+    src = work / f"acc_in_{uuid.uuid4().hex[:6]}.mid"
+    out = src.with_name(src.stem.replace("_in_", "_out_") + ".mid")
+    write_midi(src, melody, 120.0)
+    keep = sorted({int(m.get("program", 0)) for m in melody if not m.get("drums")}) or [0]
+    try:
+        sidecar.run("accomp", "accomp", {"src": str(src), "out": str(out), "model": str(models_dir("accomp")), "start": start, "end": end, "keep": keep}, progress)
+        parts = read_midi(out)
+    finally:
+        src.unlink(missing_ok=True)
+        out.unlink(missing_ok=True)
+    return [p for p in parts if p["notes"]]
+
+
+def tags(src: Path, progress=None) -> list[dict]:
+    need("clap")
+    labels = [{"group": g, "id": i, "en": en} for g, i, _, en in TAGS]
+    res = sidecar.run("clap", "clap_tags", {"model": str(models_dir("clap")), "src": str(src), "labels": labels}, progress)
+    out = []
+    for g in res["tags"]:
+        out.append({"group": g["group"], "name": GROUP_NAMES.get(g["group"], g["group"]),
+                    "top": [{"id": t["id"], "name": TAG_NAMES.get(t["id"], t["id"]), "p": t["p"]} for t in g["top"]]})
+    order = {"genre": 0, "mood": 1, "inst": 2}
+    return sorted(out, key=lambda g: order.get(g["group"], 9))
+
+
+def _index_file() -> Path:
+    return models_dir("clap") / "index.json"
+
+
+def load_index() -> dict:
+    try:
+        return json.loads(_index_file().read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def index_files(files: list[Path], progress=None) -> int:
+    need("clap")
+    idx = load_index()
+    todo = []
+    for f in files:
+        try:
+            st = f.stat()
+        except OSError:
+            continue
+        key = str(f)
+        if key in idx and idx[key].get("m") == int(st.st_mtime):
+            continue
+        todo.append(f)
+    if todo:
+        res = sidecar.run("clap", "clap_index", {"model": str(models_dir("clap")), "files": [str(f) for f in todo]}, progress)
+        for f in todo:
+            v = res["vectors"].get(str(f))
+            if v:
+                idx[str(f)] = {"m": int(f.stat().st_mtime), "v": v}
+    live = {str(f) for f in files}
+    idx = {k: v for k, v in idx.items() if k in live or Path(k).exists()}
+    _index_file().write_text(json.dumps(idx), encoding="utf-8")
+    return len(todo)
+
+
+def search(text: str, files: list[Path] | None = None, top: int = 30, progress=None) -> list[dict]:
+    need("clap")
+    if files is not None:
+        index_files(files, (lambda f: progress(0.85 * f)) if progress else None)
+    idx = load_index()
+    if not idx:
+        return []
+    res = sidecar.run("clap", "clap_text", {"model": str(models_dir("clap")), "texts": [text]})
+    q = np.asarray(res["vectors"][0], dtype=np.float32)
+    keys = [k for k in idx if files is None or k in {str(f) for f in files}]
+    if not keys:
+        return []
+    M = np.asarray([idx[k]["v"] for k in keys], dtype=np.float32)
+    sims = M @ q
+    order = np.argsort(-sims)[:top]
+    if progress:
+        progress(1.0)
+    return [{"path": keys[i], "name": Path(keys[i]).name, "score": round(float(sims[i]), 4)} for i in order]
+
+
+LANGS = [("uk", "Українська"), ("en", "English"), ("pl", "Polski"), ("de", "Deutsch"), ("fr", "Français"), ("es", "Español"), ("it", "Italiano"),
+         ("pt", "Português"), ("ja", "日本語"), ("ko", "한국어"), ("zh", "中文"), ("unknown", "Без мови / автоматично")]
+
+
+def song(args: dict, out_dir: Path, progress=None) -> Path:
+    need("song")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    title = "".join(c for c in str(args.get("title") or "Нова пісня") if c not in '\\/:*?"<>|').strip()[:80] or "Нова пісня"
+    out = out_dir / f"{title}.wav"
+    n = 2
+    while out.exists():
+        out = out_dir / f"{title} ({n}).wav"
+        n += 1
+    task = args.get("task") or "text2music"
+    if task not in ("text2music", "cover", "repaint"):
+        raise ValueError("Невідомий режим генерації.")
+    dur = int(max(10, min(285, float(args.get("duration") or 60))))
+    lyrics = str(args.get("lyrics") or "").strip()
+    if args.get("instrumental") or not lyrics:
+        lyrics = "[Instrumental]"
+    payload = {"models": str(models_dir("song")), "out": str(out), "task": task, "prompt": str(args.get("prompt") or "")[:1200],
+               "lyrics": lyrics[:6000], "duration": dur, "bpm": int(args["bpm"]) if args.get("bpm") else None,
+               "key": args.get("key") or None, "ts": str(args.get("ts") or "4"), "lang": args.get("lang") or "unknown",
+               "seed": args.get("seed"), "steps": int(max(4, min(32, int(args.get("steps") or 8)))), "cfg": float(args.get("cfg") or 1.0)}
+    if task in ("cover", "repaint"):
+        src = Path(str(args.get("src") or ""))
+        if not src.exists():
+            raise ValueError("Не знайдено аудіо, з яким працювати.")
+        payload["src"] = str(src)
+        payload["strength"] = float(args.get("strength", 0.6 if task == "cover" else 1.0))
+    if task == "repaint":
+        rngs = [[float(a), float(b)] for a, b in args.get("ranges") or [] if float(b) - float(a) >= 1.0]
+        if not rngs:
+            raise ValueError("Виділіть фрагмент для перезапису (щонайменше 1 секунда).")
+        payload["ranges"] = rngs
+    t0 = time.time()
+    sidecar.run("song", "song", payload, progress)
+    if not out.exists() or out.stat().st_size < 1000:
+        raise RuntimeError("Генерація не дала результату. Спробуйте ще раз з іншим описом.")
+    (out.with_suffix(".json")).write_text(json.dumps({**{k: v for k, v in payload.items() if k not in ("models", "out")}, "title": title, "seconds_spent": round(time.time() - t0, 1)},
+                                                     ensure_ascii=False, indent=1), encoding="utf-8")
+    return out

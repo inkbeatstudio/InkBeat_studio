@@ -50,6 +50,35 @@ CATALOG = {
         "about": "Точніше відстежує мелодію вокалу й сольних інструментів: для автотюну, зміни висоти, вокалу в MIDI та караоке.",
         "url": "", "file": "", "size": 75000000, "pip": ["torchcrepe==0.0.24"], "module": "torchcrepe",
     },
+    "piano": {
+        "title": "Точні ноти фортепіано",
+        "about": "Записує фортепіано й клавішні в MIDI з точністю до мілісекунд: сила натиску, тривалість кожної ноти й педаль. Кнопка «Точні ноти фортепіано» в меню доріжки.",
+        "url": "https://zenodo.org/record/4034264/files/CRNN_note_F1%3D0.9677_pedal_F1%3D0.9186.pth?download=1",
+        "file": "ib_piano_a.pth", "size": 0, "approx": 172000000,
+        "pip": ["piano-transcription-inference==0.0.6", "torchlibrosa>=0.1.0", "matplotlib>=3.5", "audioread>=3.0"], "module": "piano_transcription_inference",
+        "import_check": True,
+    },
+    "clap": {
+        "title": "Пошук звуків за описом",
+        "about": "Розуміє звучання: знаходить семпли, стеми й проєкти за словами на кшталт «темний бас» чи «весела гітара», а також сам підписує жанр, настрій та інструменти.",
+        "url": "", "file": "ib_clap", "size": 0, "approx": 640000000,
+        "env": ["transformers>=4.40,<4.58", "huggingface_hub>=0.23", "safetensors>=0.4"],
+        "fetch": {"repo": "laion/clap-htsat-unfused", "patterns": ["*.json", "*.txt", "*.safetensors"]}, "probe": ["transformers"],
+    },
+    "accomp": {
+        "title": "Акомпанемент до мелодії",
+        "about": "Дописує супровід до вашої мелодії: бас, акорди, контрмелодії — у стилі та ритмі пісні. Меню «Інструменти» → «Акомпанемент до мелодії».",
+        "url": "", "file": "ib_accomp", "size": 0, "approx": 1460000000,
+        "env": ["anticipation @ https://github.com/jthickstun/anticipation/archive/refs/heads/main.zip", "transformers>=4.40,<4.58", "mido>=1.2", "huggingface_hub>=0.23"],
+        "fetch": {"repo": "stanford-crfm/music-medium-800k", "patterns": ["*.json", "*.safetensors"]}, "probe": ["anticipation.sample", "transformers"],
+    },
+    "song": {
+        "title": "Генерація пісень",
+        "about": "Створює пісню з вокалом за вашим текстом і описом стилю, інструменталки без слів, кавери на вже готовий трек і перезапис окремого фрагмента. Потрібна відеокарта (від 4 ГБ); на процесорі працює, але дуже повільно.",
+        "url": "", "file": "ib_song", "size": 0, "approx": 6200000000, "gpu": True,
+        "env": ["diffsynth==2.2.3", "transformers>=4.51,<4.58", "huggingface_hub>=0.30,<1.0", "soundfile>=0.12"],
+        "fetch": {"repo": "ACE-Step/Ace-Step1.5", "patterns": ["acestep-v15-turbo/*", "Qwen3-Embedding-0.6B/*", "vae/*"], "nest": True}, "probe": ["diffsynth.pipelines.ace_step"],
+    },
 }
 STATE: dict = {}
 _LOCK = threading.Lock()
@@ -69,7 +98,11 @@ def _has_module(it: dict) -> bool:
         return True
     importlib.invalidate_caches()
     try:
-        return find_spec(it["module"]) is not None
+        if find_spec(it["module"]) is None:
+            return False
+        if it.get("import_check"):
+            importlib.import_module(it["module"])
+        return True
     except Exception:
         return False
 
@@ -81,6 +114,10 @@ def path(key: str) -> Path | None:
     if not it["file"]:
         return folder() if _has_module(it) else None
     p = folder() / it["file"]
+    if it.get("env"):
+        from . import sidecar
+
+        return p if (p / "ready.json").exists() and sidecar.ready(key) else None
     if it.get("hf"):
         return p if (p / "model.bin").exists() and _has_module(it) else None
     return p if p.exists() and p.stat().st_size > 1_000_000 and _has_module(it) else None
@@ -112,8 +149,9 @@ def status() -> dict:
     for k, it in CATALOG.items():
         st = STATE.get(k) or {}
         out[k] = {"title": it["title"], "about": it["about"], "size": it["size"] or it.get("approx", 0), "ready": path(k) is not None, "removable": bool(it["file"]),
-                  "running": bool(st.get("running")), "progress": st.get("progress", 0.0), "error": st.get("error")}
-    return {"models": out, "order": list(CATALOG), "install": ORDER, "engine": has_engine(), "auto": auto_state()}
+                  "running": bool(st.get("running")), "progress": st.get("progress", 0.0), "error": st.get("error"), "gpu": bool(it.get("gpu")),
+                  "auto": k in auto_list()}
+    return {"models": out, "order": list(CATALOG), "install": auto_list(), "engine": has_engine(), "auto": auto_state(), "gpu": gpu_ok(), "free": free_bytes()}
 
 
 def _ctx():
@@ -125,8 +163,58 @@ def _ctx():
         return ssl.create_default_context()
 
 
+def _need_bytes(key: str) -> int:
+    it = CATALOG[key]
+    return int((it["size"] or it.get("approx", 0)) * 1.15 + (1_500_000_000 if it.get("env") else 200_000_000))
+
+
+def free_bytes() -> int:
+    import shutil
+
+    try:
+        return shutil.disk_usage(folder()).free
+    except OSError:
+        return 1 << 50
+
+
+def gpu_ok() -> bool:
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            return torch.cuda.get_device_properties(0).total_memory >= 5.5 * 2 ** 30
+        mps = getattr(torch.backends, "mps", None)
+        return bool(mps is not None and mps.is_available())
+    except Exception:
+        return False
+
+
+def _env_download(key: str, progress=None) -> Path:
+    import json
+
+    from . import sidecar
+
+    it = CATALOG[key]
+    dst = folder() / it["file"]
+    sidecar.install(key, it["env"], (lambda f: progress(0.3 * f)) if progress else None)
+    if it.get("probe"):
+        bad = {k: v["error"] for k, v in sidecar.run(key, "probe", {"modules": it["probe"]})["modules"].items() if v.get("error")}
+        if bad:
+            sidecar.remove(key)
+            raise RuntimeError("Модуль встановився з помилкою: " + "; ".join(bad.values())[:240])
+    args = dict(it["fetch"], dir=str(dst), approx=it.get("approx", 0))
+    sidecar.run(key, "fetch", args, (lambda f: progress(0.3 + 0.69 * f)) if progress else None, env={"HF_HUB_ENABLE_HF_TRANSFER": "0"})
+    (dst / "ready.json").write_text(json.dumps({"key": key, "time": time.time()}), encoding="utf-8")
+    return dst
+
+
 def download(key: str, progress=None):
     it = CATALOG[key]
+    if free_bytes() < _need_bytes(key):
+        need = _need_bytes(key) / 1e9
+        raise RuntimeError(f"Не вистачає місця на диску: потрібно приблизно {need:.1f} ГБ вільного місця. Звільніть місце й спробуйте ще раз.")
+    if it.get("env"):
+        return _env_download(key, progress)
     if it.get("pip") and not _has_module(it):
         if progress:
             progress(0.02)
@@ -210,12 +298,16 @@ def start(key: str) -> dict:
 def remove(key: str) -> dict:
     if not CATALOG[key]["file"]:
         return status()
-    p = path(key)
-    if p and p.is_dir():
+    p = path(key) or (folder() / CATALOG[key]["file"])
+    if CATALOG[key].get("env"):
+        from . import sidecar
+
+        sidecar.remove(key)
+    if p.is_dir():
         import shutil
 
         shutil.rmtree(p, ignore_errors=True)
-    elif p:
+    elif p.exists():
         p.unlink()
     part = folder() / (CATALOG[key]["file"].rsplit(".", 1)[0] + ".part")
     if part.exists():
@@ -247,7 +339,11 @@ def apply(key: str, y, sr: int, progress=None, overlap: float | None = None):
     return out[0]
 
 
-ORDER = ["pitch", "beats", "drums", "lyrics", "vocal", "denoise", "dereverb"]
+ORDER = ["pitch", "beats", "drums", "lyrics", "piano", "vocal", "denoise", "dereverb", "clap", "accomp", "song"]
+
+
+def auto_list() -> list[str]:
+    return [k for k in ORDER if not CATALOG[k].get("gpu") or gpu_ok()]
 AUTO = {"running": False, "current": None, "done": 0, "total": 0, "errors": [], "stage": ""}
 
 
@@ -302,7 +398,7 @@ def _auto_run(include_engine: bool):
             if not has_engine():
                 AUTO["errors"].append("Обчислювальний рушій не встановився. Його можна встановити вручну: Налаштування → Розбір пісні.")
                 return
-        todo = [k for k in ORDER if path(k) is None]
+        todo = [k for k in auto_list() if path(k) is None]
         AUTO.update(total=len(todo), done=0)
         for k in todo:
             if not auto_enabled():
@@ -326,7 +422,7 @@ def auto_start(include_engine: bool = True) -> bool:
     with _LOCK:
         if AUTO["running"] or not auto_enabled():
             return False
-        if has_engine() and all(path(k) is not None for k in ORDER):
+        if has_engine() and all(path(k) is not None for k in auto_list()):
             return False
         AUTO.update(running=True, done=0, total=0, errors=[], current=None)
     threading.Thread(target=_auto_run, args=(include_engine,), daemon=True).start()

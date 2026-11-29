@@ -1,0 +1,252 @@
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+os.environ["HOME"] = os.environ.get("INKBEAT_TEST_HOME") or tempfile.mkdtemp(prefix="inkbeat_create_")
+os.environ["USERPROFILE"] = os.environ["HOME"]
+os.environ.setdefault("TORCH_HOME", tempfile.mkdtemp(prefix="inkbeat_models_"))
+
+import pytest
+
+HOST = {"Host": "127.0.0.1:47800"}
+OWN = {**HOST, "Origin": "http://127.0.0.1:47800", "Sec-Fetch-Site": "same-origin"}
+
+
+def test_plan_keeps_shared_packages():
+    from app.engine import sidecar as SC
+
+    rows = [("torch", "2.0.0", ""), ("numpy", "1.26.4", ""), ("transformers", "4.45.1", ""), ("mido", "1.3.3", ""),
+            ("nvidia-cublas-cu12", "12.1", ""), ("anticipation", "", "https://example.org/a.zip"), ("filelock", "3.0", "")]
+    have = {"torch": "2.7.1+cu128", "numpy": "2.2.0", "mido": "1.3.3", "filelock": "3.18.0"}
+    assert SC.plan(rows, have) == ["transformers==4.45.1", "anticipation @ https://example.org/a.zip"]
+
+
+def test_torch_pin_uses_matching_index():
+    from app.engine import sidecar as SC
+
+    pins, extra = SC._torch_pin({"torch": "2.7.1+cu128"})
+    assert pins == ["torch==2.7.1+cu128"] and extra[-1].endswith("/whl/cu128")
+    assert SC._torch_pin({"torch": "2.7.1"}) == (["torch==2.7.1"], [])
+    assert SC._torch_pin({}) == ([], [])
+
+
+def test_sidecar_runs_tasks_in_isolated_env(tmp_path, monkeypatch):
+    from app.engine import sidecar as SC
+
+    monkeypatch.setattr(SC, "base", lambda: tmp_path)
+    d = tmp_path / "t"
+    (d / "fakepkg").mkdir(parents=True)
+    (d / "fakepkg" / "__init__.py").write_text("__version__ = '9.9'\n", encoding="utf-8")
+    (d / "inkbeat_env.json").write_text(json.dumps({"specs": []}), encoding="utf-8")
+    seen = []
+    r = SC.run("t", "probe", {"modules": ["fakepkg", "json", "missing_pkg_x"]}, seen.append)
+    assert r["modules"]["fakepkg"]["version"] == "9.9" and str(d) in r["modules"]["fakepkg"]["file"]
+    assert "error" in r["modules"]["missing_pkg_x"] and "json" in r["modules"]
+    with pytest.raises(RuntimeError):
+        SC.run("t", "nope", {})
+    with pytest.raises(RuntimeError):
+        SC.run("absent", "probe", {})
+
+
+def test_new_catalog_entries_and_gpu_rule(monkeypatch):
+    from app.engine import extra_models as X
+
+    for k in ("piano", "clap", "accomp", "song"):
+        assert k in X.CATALOG and k in X.ORDER and X.CATALOG[k]["title"]
+        assert X.path(k) is None
+    monkeypatch.setattr(X, "gpu_ok", lambda: False)
+    assert "song" not in X.auto_list() and "accomp" in X.auto_list() and "multi" not in X.CATALOG
+    monkeypatch.setattr(X, "gpu_ok", lambda: True)
+    assert X.auto_list()[-1] == "song"
+    st = X.status()
+    assert st["models"]["song"]["gpu"] and "free" in st
+
+
+def test_download_refuses_without_space(monkeypatch):
+    from app.engine import extra_models as X
+
+    monkeypatch.setattr(X, "free_bytes", lambda: 10)
+    with pytest.raises(RuntimeError, match="місця"):
+        X.download("song")
+
+
+def test_env_download_flow(tmp_path, monkeypatch):
+    from app.engine import extra_models as X
+    from app.engine import sidecar as SC
+
+    monkeypatch.setattr(X, "folder", lambda: tmp_path)
+    monkeypatch.setattr(X, "free_bytes", lambda: 1 << 50)
+    calls = []
+
+    def install(key, specs, progress=None):
+        calls.append(("install", key))
+        d = tmp_path / "envs" / key
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "inkbeat_env.json").write_text("{}", encoding="utf-8")
+        return d
+
+    def run(key, task, args, progress=None, **kw):
+        calls.append((task, key))
+        if task == "probe":
+            return {"modules": {m: {"version": "1"} for m in args["modules"]}}
+        Path(args["dir"]).mkdir(parents=True, exist_ok=True)
+        return {"ok": True}
+
+    monkeypatch.setattr(SC, "install", install)
+    monkeypatch.setattr(SC, "run", run)
+    monkeypatch.setattr(SC, "env_dir", lambda k: tmp_path / "envs" / k)
+    X.download("clap")
+    assert [c[0] for c in calls] == ["install", "probe", "fetch"]
+    assert X.path("clap") == tmp_path / "ib_clap"
+    X.remove("clap")
+    assert X.path("clap") is None and not (tmp_path / "envs" / "clap").exists()
+
+
+def test_midi_roundtrip_groups_instruments(tmp_path):
+    from app.engine import compose as CM
+
+    parts = [{"program": 33, "notes": [[0.0, 0.5, 40, 100], [0.5, 0.5, 43, 90]]},
+             {"program": 0, "notes": [[0.0, 1.0, 60, 80], [0.0, 1.0, 64, 80]]},
+             {"drums": True, "program": 0, "notes": [[0.0, 0.1, 36, 120], [0.5, 0.1, 38, 110]]}]
+    f = tmp_path / "x.mid"
+    CM.write_midi(f, parts, 120)
+    back = CM.read_midi(f)
+    kinds = {(g["kind"], g["drums"]): g for g in back}
+    assert ("bass", False) in kinds and ("piano", False) in kinds and ("drums", True) in kinds
+    bass = kinds[("bass", False)]
+    assert [n[2] for n in bass["notes"]] == [40, 43]
+    assert abs(bass["notes"][1][0] - 0.5) < 0.01 and abs(bass["notes"][0][1] - 0.5) < 0.01
+    assert CM.family(41) == ("Струнні", "strings") and CM.family(0, True)[1] == "drums"
+
+
+def test_sound_search_ranks_by_similarity(tmp_path, monkeypatch):
+    from app.engine import compose as CM
+    from app.engine import extra_models as X
+    from app.engine import sidecar as SC
+
+    monkeypatch.setattr(X, "folder", lambda: tmp_path)
+    (tmp_path / "ib_clap").mkdir()
+    monkeypatch.setattr(CM, "need", lambda k: None)
+    files = []
+    for i, name in enumerate(["bass.wav", "guitar.wav", "choir.wav"]):
+        f = tmp_path / name
+        f.write_bytes(b"x")
+        files.append(f)
+    vec = {"bass.wav": [1, 0, 0], "guitar.wav": [0, 1, 0], "choir.wav": [0.6, 0.8, 0]}
+    asked = []
+
+    def run(key, task, args, progress=None, **kw):
+        asked.append(task)
+        if task == "clap_index":
+            return {"vectors": {f: vec[Path(f).name] for f in args["files"]}}
+        return {"vectors": [[0, 1, 0]]}
+
+    monkeypatch.setattr(SC, "run", run)
+    hits = CM.search("гітара", files)
+    assert [h["name"] for h in hits] == ["guitar.wav", "choir.wav", "bass.wav"]
+    asked.clear()
+    CM.search("бас", files)
+    assert asked == ["clap_text"]
+
+
+def test_song_validates_and_writes_meta(tmp_path, monkeypatch):
+    from app.engine import compose as CM
+    from app.engine import sidecar as SC
+
+    monkeypatch.setattr(CM, "need", lambda k: None)
+    seen = {}
+
+    def run(key, task, args, progress=None, **kw):
+        seen.update(args)
+        Path(args["out"]).write_bytes(b"\0" * 5000)
+        return {"path": args["out"]}
+
+    monkeypatch.setattr(SC, "run", run)
+    out = CM.song({"title": 'Літо: "мрія"', "prompt": "pop", "lyrics": "", "duration": 999, "steps": 100}, tmp_path)
+    assert out.name == "Літо мрія.wav" and seen["lyrics"] == "[Instrumental]" and seen["duration"] == 285 and seen["steps"] == 32
+    assert json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))["prompt"] == "pop"
+    with pytest.raises(ValueError):
+        CM.song({"task": "repaint", "src": str(out), "ranges": [[1, 1.5]]}, tmp_path)
+    with pytest.raises(ValueError):
+        CM.song({"task": "explode"}, tmp_path)
+
+
+def test_create_api_guards(monkeypatch):
+    from app.server import app
+
+    c = app.test_client()
+    c.get("/", headers=HOST)
+    r = c.get("/api/song/options", headers={**HOST, "Sec-Fetch-Site": "same-origin"})
+    j = r.get_json()
+    assert r.status_code == 200 and j["ready"] is False and any(k == "uk" for k, _ in j["langs"])
+    r = c.post("/api/song/generate", json={"task": "text2music", "prompt": "pop"}, headers=OWN)
+    assert r.status_code == 400 and "Генерація пісень" in r.get_json()["error"]
+    r = c.post("/api/sound_search", json={"text": ""}, headers=OWN)
+    assert r.status_code == 400
+    r = c.post("/api/sound_search", json={"text": "бас"}, headers=OWN)
+    assert r.status_code == 400 and "Пошук звуків" in r.get_json()["error"]
+
+
+def test_create_ui_wired():
+    ui = ROOT / "app" / "ui"
+    html = (ui / "index.html").read_text(encoding="utf-8")
+    assert "/ui/tabs.js" in html and "/ui/create.js" in html and 'id="mode-song"' in html
+    src = (ui / "create.js").read_text(encoding="utf-8")
+    for name in ("function openSongStudio", "function openSoundSearch", "function openAccomp", "function sgPianoNotes", "function openTagger"):
+        assert name in src
+    assert "sgTrackItems" in (ui / "editor.js").read_text(encoding="utf-8")
+    vend = ui / "vendor" / "alphatab"
+    for f in ("alphaTab.min.js", "font/Bravura.woff2", "soundfont/sonivox.sf2", "LICENSE.txt"):
+        assert (vend / f).exists(), f
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node")
+def test_tabs_text_parses_in_renderer():
+    script = r"""
+const fs=require('fs'),vm=require('vm');const R=process.argv[1];
+const at=require(R+'/vendor/alphatab/alphaTab.min.js');
+const tracks=[{id:'g',name:'Гітара',kind:'guitar',program:25,notes:[[0,1,64,90],[0,1,60,90],[0,1,55,90],[1,0.5,67,90],[1.5,2.5,69,90],[4,0.75,40,80],[4.75,0.25,43,80],[5,3,45,80]]},
+{id:'b',name:'Бас',kind:'bass',program:33,notes:[[0,2,28,90],[2,2,31,90],[4,6,33,90],[10,1,20,90]]},{id:'p',name:'Клавіші',kind:'piano',program:0,notes:[[0,4,60,90],[0,4,64,90],[4,1.5,61,90]]}];
+const ctx={S:{B:{timing:{bpb:4,bpm:118},key:{tonic:3,mode:'minor'},project:{title:'Т "x"'}},mix:{}},MENUS:{"Інструменти":()=>[]},needProject:f=>f,trackNotes:t=>t.notes,arranged:t=>t.notes,tmM:x=>x,findT:id=>tracks.find(t=>t.id===id)};
+vm.createContext(ctx);vm.runInContext(fs.readFileSync(R+'/score.js','utf8')+fs.readFileSync(R+'/tabs.js','utf8')+';this.tbTex=tbTex;this.TB=TB;',ctx);
+const out=[];
+for(const v of ['both','tabs','score']){ctx.TB.view.g=v;ctx.TB.tune.b=v==='tabs'?'five':'std';const imp=new at.importer.AlphaTexImporter();imp.initFromString(ctx.tbTex(['g','b','p'],1,3),new at.Settings());const sc=imp.readScore();
+const g=sc.tracks[0].staves[0].bars.flatMap(b=>b.voices[0].beats.flatMap(x=>x.notes.map(n=>n.realValue)));new at.exporter.Gp7Exporter().export(sc,new at.Settings());
+out.push({v,bars:sc.masterBars.length,tabs:sc.tracks[0].staves[0].showTablature,g});}
+console.log(JSON.stringify(out));
+"""
+    r = subprocess.run(["node", "-e", script, str(ROOT / "app" / "ui")], capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr[-800:]
+    res = json.loads(r.stdout.strip().splitlines()[-1])
+    assert [x["bars"] for x in res] == [3, 3, 3]
+    assert res[0]["tabs"] and res[1]["tabs"] and not res[2]["tabs"]
+    assert sorted(res[0]["g"][:3]) == [55, 60, 64] and res[0]["g"][3:5] == [67, 69]
+
+
+def test_create_code_has_no_comments():
+    import re
+
+    for f in ("tabs.js", "create.js"):
+        src = (ROOT / "app" / "ui" / f).read_text(encoding="utf-8")
+        assert not re.search(r"(^|\s)//\s", src) and "/*" not in src, f
+
+
+def test_new_scripts_do_not_clash_with_globals():
+    import re
+
+    ui = ROOT / "app" / "ui"
+    rx = re.compile(r"^(?:const|let|var|function|async function|class)\s+([A-Za-z_$][\w$]*)", re.M)
+    owners = {}
+    for f in sorted(ui.glob("*.js")):
+        if f.name.startswith("i18n_"):
+            continue
+        for name in rx.findall(f.read_text(encoding="utf-8")):
+            owners.setdefault(name, set()).add(f.name)
+    clash = {n: o for n, o in owners.items() if len(o) > 1 and o & {"tabs.js", "create.js"}}
+    assert not clash, clash

@@ -367,3 +367,40 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+--------------------------------------------------------------------------------
+alphaTab 1.9.0 (app/ui/vendor/alphatab/alphaTab.min.js)
+https://github.com/CoderLine/alphaTab
+Mozilla Public License 2.0 — full text in app/ui/vendor/alphatab/LICENSE.txt.
+Source code: https://github.com/CoderLine/alphaTab
+Scores rendered by alphaTab carry the "♪ alphaTab.net" attribution, which is
+kept visible as required: https://alphatab.net/docs/attribution
+
+Bravura music font (app/ui/vendor/alphatab/font) — © Steinberg Media
+Technologies GmbH, SIL Open Font License 1.1 (Bravura-OFL.txt).
+
+SONiVOX SoundFont (app/ui/vendor/alphatab/soundfont/sonivox.sf2) —
+Apache License 2.0 (soundfont/LICENSE.txt).
+
+--------------------------------------------------------------------------------
+Components downloaded on the user's computer by the extra-modules installer
+(not bundled with the installer; each keeps its own license):
+
+piano_transcription_inference — MIT License, © Qiuqiang Kong.
+High-resolution piano transcription model (ByteDance) — Apache License 2.0.
+https://github.com/bytedance/piano_transcription
+
+CLAP model laion/clap-htsat-unfused — Apache License 2.0.
+https://github.com/LAION-AI/CLAP
+
+Anticipatory Music Transformer (code) — Apache License 2.0, © John Thickstun.
+https://github.com/jthickstun/anticipation
+Model stanford-crfm/music-medium-800k — Apache License 2.0.
+
+ACE-Step 1.5 model — MIT License, © ACE Studio and StepFun.
+https://github.com/ACE-Step/ACE-Step-1.5
+DiffSynth-Studio (inference pipeline) — Apache License 2.0, © ModelScope.
+https://github.com/modelscope/DiffSynth-Studio
+
+Hugging Face Transformers, Tokenizers, huggingface_hub, safetensors —
+Apache License 2.0. https://github.com/huggingface
