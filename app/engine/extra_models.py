@@ -82,7 +82,7 @@ CATALOG = {
         "title": "Генерація пісень",
         "about": "Створює пісню з вокалом за вашим текстом і описом стилю, інструменталки без слів, кавери на вже готовий трек і перезапис окремого фрагмента. Потрібна відеокарта (від 4 ГБ); на процесорі працює, але дуже повільно.",
         "url": "", "file": "ib_song", "size": 0, "approx": 6200000000, "gpu": True,
-        "env": ["diffsynth==2.2.3", "transformers>=4.51,<4.58", "huggingface_hub>=0.30,<1.0", "soundfile>=0.12"],
+        "env": ["diffsynth==2.2.0", "transformers>=4.51,<4.58", "huggingface_hub>=0.30,<1.0", "soundfile>=0.12"],
         "fetch": {"repo": "ACE-Step/Ace-Step1.5", "patterns": ["acestep-v15-turbo/*", "Qwen3-Embedding-0.6B/*", "vae/*"], "nest": True}, "probe": ["diffsynth.pipelines.ace_step"],
     },
 }

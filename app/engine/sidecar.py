@@ -59,15 +59,19 @@ def _installed() -> dict[str, str]:
     return out
 
 
+TORCH_TIED = ("torchvision", "torchaudio")
+
+
+def _torch_local(have: dict) -> str:
+    v = have.get("torch") or ""
+    return v.split("+", 1)[1] if "+" in v else ""
+
+
 def _torch_pin(have: dict) -> tuple[list[str], list[str]]:
     v = have.get("torch")
     if not v:
         return [], []
-    pins, extra = [f"torch=={v}"], []
-    local = v.split("+", 1)[1] if "+" in v else ""
-    if local.startswith(("cu", "rocm")):
-        extra = ["--extra-index-url", f"https://download.pytorch.org/whl/{local}"]
-    return pins, extra
+    return [f"torch=={v.split('+', 1)[0]}"], []
 
 
 def _run(cmd: list[str], timeout: float = 3600, env: dict | None = None) -> str:
@@ -76,7 +80,12 @@ def _run(cmd: list[str], timeout: float = 3600, env: dict | None = None) -> str:
         e.update(env)
     r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=_flags(), env=e, timeout=timeout)
     if r.returncode != 0:
-        tail = [x for x in (r.stdout + "\n" + r.stderr).strip().splitlines() if x.strip()]
+        out = r.stdout + "\n" + r.stderr
+        tail = [x for x in out.strip().splitlines() if x.strip()]
+        if "ResolutionImpossible" in out or "No solution found" in out or "conflict" in out.lower():
+            raise RuntimeError("Не вдалося підібрати сумісні версії пакетів для цього модуля. Оновіть InkBeat і спробуйте ще раз.")
+        if any(w in out for w in ("Could not fetch", "ConnectionError", "Failed to fetch", "timed out", "Network")):
+            raise RuntimeError("Немає зв'язку із сервером пакетів. Перевірте інтернет і спробуйте ще раз.")
         raise RuntimeError((tail[-1] if tail else "встановлення не вдалося")[-300:])
     return r.stdout
 
@@ -84,7 +93,15 @@ def _run(cmd: list[str], timeout: float = 3600, env: dict | None = None) -> str:
 def resolve(specs: list[str]) -> list[tuple[str, str, str]]:
     have = _installed()
     pins, extra = _torch_pin(have)
-    reqs = list(specs) + pins
+    try:
+        return _resolve(list(specs) + pins, extra)
+    except RuntimeError:
+        if not pins:
+            raise
+        return _resolve(list(specs), extra)
+
+
+def _resolve(reqs: list[str], extra: list[str]) -> list[tuple[str, str, str]]:
     uv = _uv()
     rows: list[tuple[str, str, str]] = []
     with tempfile.TemporaryDirectory() as td:
@@ -144,11 +161,22 @@ def install(key: str, specs: list[str], progress=None) -> Path:
         tmp.mkdir(parents=True)
         if todo:
             have = _installed()
-            pins, extra = _torch_pin(have)
+            local = _torch_local(have)
             uv = _uv()
             cmd = ([uv, "pip", "install", "--python", sys.executable, "--target", str(tmp), "--no-deps", "--quiet"] if uv
                    else [sys.executable, "-m", "pip", "install", "--target", str(tmp), "--no-deps", "--quiet", "--no-warn-script-location"])
-            _run(cmd + extra + todo)
+            tied = [t for t in todo if t.split("==")[0] in TORCH_TIED]
+            rest = [t for t in todo if t not in tied]
+            if rest:
+                _run(cmd + rest)
+            for t in tied:
+                if local:
+                    try:
+                        _run(cmd + [f"{t}+{local}", "--index-url", f"https://download.pytorch.org/whl/{local}"])
+                        continue
+                    except RuntimeError:
+                        pass
+                _run(cmd + [t])
         (tmp / "inkbeat_env.json").write_text(json.dumps({"specs": specs, "installed": todo, "time": time.time()}, ensure_ascii=False), encoding="utf-8")
         shutil.rmtree(d, ignore_errors=True)
         tmp.replace(d)

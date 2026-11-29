@@ -30,10 +30,25 @@ def test_plan_keeps_shared_packages():
 def test_torch_pin_uses_matching_index():
     from app.engine import sidecar as SC
 
-    pins, extra = SC._torch_pin({"torch": "2.7.1+cu128"})
-    assert pins == ["torch==2.7.1+cu128"] and extra[-1].endswith("/whl/cu128")
-    assert SC._torch_pin({"torch": "2.7.1"}) == (["torch==2.7.1"], [])
+    assert SC._torch_pin({"torch": "2.7.1+cpu"}) == (["torch==2.7.1"], [])
+    assert SC._torch_pin({"torch": "2.7.1+cu124"}) == (["torch==2.7.1"], [])
     assert SC._torch_pin({}) == ([], [])
+    assert SC._torch_local({"torch": "2.7.1+cu124"}) == "cu124" and SC._torch_local({"torch": "2.7.1"}) == ""
+
+
+def test_tied_packages_follow_torch_build(tmp_path, monkeypatch):
+    from app.engine import sidecar as SC
+
+    monkeypatch.setattr(SC, "base", lambda: tmp_path)
+    monkeypatch.setattr(SC, "_uv", lambda: None)
+    monkeypatch.setattr(SC, "_installed", lambda: {"torch": "2.7.1+cpu"})
+    monkeypatch.setattr(SC, "resolve", lambda specs: [("torch", "2.7.1", ""), ("torchvision", "0.22.1", ""), ("diffsynth", "2.2.3", "")])
+    calls = []
+    monkeypatch.setattr(SC, "_run", lambda cmd, **kw: calls.append(cmd[cmd.index("--quiet") + 1:]) or "")
+    SC.install("t", ["diffsynth==2.2.3"])
+    assert calls[0][-1] == "diffsynth==2.2.3"
+    assert "torchvision==0.22.1+cpu" in calls[1] and calls[1][-1].endswith("/whl/cpu")
+    assert not any(any(x.startswith("torch==") for x in c) for c in calls)
 
 
 def test_sidecar_runs_tasks_in_isolated_env(tmp_path, monkeypatch):
@@ -66,6 +81,7 @@ def test_new_catalog_entries_and_gpu_rule(monkeypatch):
     assert X.auto_list()[-1] == "song"
     st = X.status()
     assert st["models"]["song"]["gpu"] and "free" in st
+    assert "diffsynth==2.2.0" in X.CATALOG["song"]["env"]
 
 
 def test_download_refuses_without_space(monkeypatch):
