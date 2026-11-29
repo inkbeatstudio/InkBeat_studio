@@ -192,9 +192,27 @@ function renderHeads() {
 function onSelectTrack() {
   renderDock();
 }
+function waveItems(t) {
+  if (!t.has_audio) return [];
+  const m = mt(t.id), anyHidden = tracksAll().some((x) => x.has_audio && mt(x.id).hideWave);
+  return [
+    [m.hideWave ? "Показати хвилю звуку на доріжці" : "Сховати хвилю звуку на доріжці", () => toggleWave([t])],
+    [anyHidden ? "Показати хвилі на всіх доріжках" : "Сховати хвилі на всіх доріжках", () => toggleWave(tracksAll().filter((x) => x.has_audio), !anyHidden)]
+  ];
+}
+function toggleWave(list, hide) {
+  if (!list.length) return;
+  const to = hide === undefined ? !mt(list[0].id).hideWave : hide;
+  list.forEach((x) => { const m = mt(x.id); if (to) m.hideWave = true; else delete m.hideWave; });
+  saveMix();
+  draw();
+  toast(to ? (list.length > 1 ? "Хвилі сховано — ноти тепер видно чіткіше. Повернути: правий клік по доріжці." : "Хвилю сховано. Повернути: правий клік по доріжці → «Показати хвилю».") : (list.length > 1 ? "Хвилі знову показано." : "Хвилю знову показано."));
+}
 function trackMenu(t, e) {
   const m = mt(t.id);
   menu(e, [
+    ...waveItems(t),
+    ...(t.has_audio ? [null] : []),
     ["Дублювати доріжку (копія з ефектами і кліпами)", () => duplicateTrack(t)],
     ["Перейменувати…", () => {
       const n = prompt("Нова назва доріжки:", t.name);
@@ -444,7 +462,7 @@ function drawClip(ctx, t, c, y, lh, w) {
   }
   ctx.restore();
   const pk = S.audio && S.audio.peaks[srcKey(t)];
-  if (pk && t.has_audio) {
+  if (pk && t.has_audio && !mt(t.id).hideWave) {
     const mid = top + 12 + (hh - 12) / 2, amp = (hh - 14) * 0.45 * Math.pow(10, c.gain / 20);
     ctx.fillStyle = c.mute ? "#3a3f4f88" : t.color + (sel ? "55" : "38");
     const xa = Math.max(0, x0), xb = Math.min(w, x1);
@@ -497,7 +515,7 @@ function drawNotesArr(ctx, t, notes, y, lh, b0, b1) {
   for (const n of notes) {
     if (n[0] + n[1] < b0 || n[0] > b1) continue;
     const x = beatToX(n[0]), ww = Math.max(2, n[1] * S.ppb - 1), yy = y + pad + (1 - (n[2] - lo) / span) * usable - nh / 2;
-    ctx.globalAlpha = (mode === "audio" && t.has_audio ? 0.35 : 0.55) + 0.45 * (n[3] / 127);
+    ctx.globalAlpha = (mode === "audio" && t.has_audio && !mt(t.id).hideWave ? 0.35 : 0.55) + 0.45 * (n[3] / 127);
     ctx.fillStyle = col;
     ctx.fillRect(x, yy, ww, nh);
   }
@@ -647,7 +665,7 @@ body.addEventListener("contextmenu", (e) => {
   e.preventDefault();
   const h = hitClip(e);
   if (!h) return;
-  if (!h.c) return menu(e, [["Вставити тут (Ctrl+V)", () => {
+  if (!h.c) return menu(e, [...waveItems(h.t), ["Вставити тут (Ctrl+V)", () => {
     seek(snapB(h.beat));
     pasteClips();
   }], ["Скинути кліпи доріжки", () => {
@@ -693,6 +711,7 @@ body.addEventListener("contextmenu", (e) => {
       S.sel = h.t.id;
       openProcess("denoise", { useClip: c });
     }],
+    ...waveItems(h.t),
     null,
     ["Видалити (Delete)", () => deleteClips(), "danger"]
   ]);

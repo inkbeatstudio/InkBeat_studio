@@ -960,6 +960,36 @@ def soundbank_sonicpi_install():
     return _sbk_job(lambda job: job.__setitem__("result", len(SBK.install_sonicpi(lambda x: job.__setitem__("progress", float(x)), lambda: job.get("cancel")))))
 
 
+@app.post("/api/soundbank/genre/build")
+def soundbank_genre_build():
+    from .engine import genrebank as GB
+
+    gid = (request.get_json(silent=True) or {}).get("id") or "all"
+    ids = [g["id"] for g in GB.GENRES] if gid == "all" else [gid]
+
+    def run(job):
+        total = 0
+        for i, x in enumerate(ids):
+            if job.get("cancel"):
+                raise RuntimeError("Скасовано.")
+            total += len(GB.build(x, lambda f, i=i: job.__setitem__("progress", (i + float(f)) / len(ids))))
+        job["result"] = total
+
+    return _sbk_job(run)
+
+
+@app.post("/api/soundbank/genre/remove")
+def soundbank_genre_remove():
+    from .engine import genrebank as GB
+
+    gid = (request.get_json(silent=True) or {}).get("id") or ""
+    if gid == "all":
+        for g in GB.GENRES:
+            GB.remove(g["id"])
+        return jsonify({"ok": True})
+    return jsonify(GB.remove(gid))
+
+
 @app.post("/api/soundbank/sonicpi/remove")
 def soundbank_sonicpi_remove():
     from .engine import soundbank as SBK
@@ -1887,3 +1917,8 @@ def vst_render(pid):
             tmpf.unlink(missing_ok=True)
 
     return _job_thread(fn)
+
+
+from .forensic_api import register as _forensic_register
+
+_forensic_register(app, _friendly, _open_folder)

@@ -74,8 +74,9 @@
       <div class="field" id="model-field">
         <label>Якість розділення</label>
         <div class="seg" id="model-seg">
-          <button data-model="6" class="active" title="Вокал, барабани, бас, гітара, клавішні, інше">6 доріжок</button>
-          <button data-model="4" title="Вокал, барабани, бас, інше — найчистіше розділення, повільніше">4 · макс. якість</button>
+          <button data-model="best" title="Дві нейромережі разом: найчистіші вокал, барабани й бас, плюс окремо гітара й клавішні. Найкраща якість, але розбір триває у 3–5 разів довше (з відеокартою NVIDIA — швидко)">Максимум</button>
+          <button data-model="6" class="active" title="Вокал, барабани, бас, гітара, клавішні, інше — добрий баланс якості й швидкості">6 доріжок</button>
+          <button data-model="4" title="Вокал, барабани, бас, інше — чистіше, ніж «6 доріжок», але гітара й клавішні разом в «іншому»">4 · чисто</button>
           <button data-model="4fast" title="Найшвидше">4 · швидко</button>
         </div>
       </div>
@@ -483,6 +484,7 @@
 <script src="/ui/harmony.js"></script>
 <script src="/ui/beats.js"></script>
 <script src="/ui/sound3.js"></script>
+<script src="/ui/sounds4.js"></script>
 <script src="/ui/arrange.js"></script>
 <script src="/ui/lyrics.js"></script>
 <script src="/ui/session.js"></script>
@@ -501,6 +503,7 @@
 <script src="/ui/cmdk.js"></script>
   <script src="/ui/modules.js"></script>
   <script src="/ui/browser.js"></script>
+  <script src="/ui/genres.js"></script>
   <script src="/ui/slicer.js"></script>
   <script src="/ui/wizard.js"></script>
   <script src="/ui/crash.js"></script>
@@ -508,5 +511,8 @@
   <script src="/ui/settings.js"></script>
   <script src="/ui/bg.js"></script>
   <script src="/ui/loading.js"></script>
+  <script src="/ui/forensic.js"></script>
+  <script src="/ui/forensic_view.js"></script>
+  <script src="/ui/forensic_lab.js"></script>
 </body>
 </html>

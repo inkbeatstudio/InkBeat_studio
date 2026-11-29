@@ -181,6 +181,8 @@ function sbxStore(body) {
   body.innerHTML = `<div class="sb2-store"><p class="muted">${tr("Пакети справжніх записаних інструментів від музикантів і студій. Усі безкоштовні, з ліцензіями, що дозволяють використовувати їх у вашій музиці, зокрема комерційно. Завантажуються один раз із GitHub і доступні в усіх проєктах. Розмір — обсяг завантаження; на диску після підготовки займає приблизно стільки ж або трохи більше.")}</p>
     <div class="sb2-pack"><div class="sb2-ph"><div><b>${tr("Семпли Sonic Pi")}</b> <span class="muted small">${tr("Семпли й лупи")} · freesound.org, Arovane · CC0 · <a href="https://github.com/sonic-pi-net/sonic-pi/tree/main/etc/samples" target="_blank" rel="noopener">${tr("джерело")}</a></span><p class="small">${tr("Понад 200 справжніх записаних звуків: бочки, малі, хети, тарілки, томи, табла, брейки й ритм-лупи (зокрема Amen), басові звуки, гітарні фрази, атмосфери, вініл і гліч.")}</p></div>
       <div class="sb2-pa">${SMP.sonicpi ? `<span class="ok small">${tr("встановлено")}</span><button class="btn ghost sm" id="sp-rm">${tr("Видалити")}</button>` : `<button class="btn primary sm" id="sp-get">${tr("Встановити все")} · ${sbxMB(33300000)}</button>`}</div></div></div>
+    <div class="sb2-pack"><div class="sb2-ph"><div><b>${tr("Жанрові набори InkBeat")}</b> <span class="muted small">${tr("16 жанрів")} · InkBeat · ${tr("вільне використання")}</span><p class="small">${tr("Трап, дрилл, фонк, бум-бек, лоу-фай, R&B, поп, хаус, техно, драм-н-бейс, регетон, афробіт, синтвейв, рок, джаз, кіно: у кожному — ударні, лупи ударних, басу, акордів і мелодій, ефекти. Створюються на вашому комп'ютері за кілька секунд.")}</p></div>
+      <div class="sb2-pa"><button class="btn primary sm" id="gn-open">${tr("Відкрити…")}</button></div></div></div>
     <div id="sb2-job" class="sb2-job" hidden><div class="pbar"><div id="sb2-bar" style="width:0%"></div></div><span class="muted small" id="sb2-jst"></span><button class="btn ghost sm" id="sb2-cancel">Скасувати</button></div>
     ${SBR.packs.map((p) => `<div class="sb2-pack" data-p="${escapeHtml(p.id)}"><div class="sb2-ph"><div><b>${escapeHtml(p.name)}</b> <span class="muted small">${escapeHtml(p.category)} · ${escapeHtml(p.author)} · ${escapeHtml(p.license)} · <a href="${escapeHtml(p.url)}" target="_blank" rel="noopener">${tr("джерело")}</a></span><p class="small">${escapeHtml(p.desc)}</p></div>
       <div class="sb2-pa">${p.installed ? `<span class="ok small">${tr("встановлено")}</span><button class="btn ghost sm" data-rm-all>${tr("Видалити")}</button>` : `<button class="btn primary sm" data-all>${tr("Встановити все")} · ${sbxMB(p.instruments.filter((i) => !i.installed).reduce((a, i) => a + i.size, 0))}</button>`}</div></div>
@@ -188,6 +190,8 @@ function sbxStore(body) {
     <p class="muted small">${tr("Усього в магазині")}: ${SBR.packs.reduce((a, p) => a + p.instruments.length, 0)} ${tr("інструментів")}, ${sbxMB(tot)}.</p></div>`;
   const spg = $("#sp-get", body), spr = $("#sp-rm", body);
   if (spg) spg.onclick = () => smpInstallSP();
+  const gno = $("#gn-open", body);
+  if (gno) gno.onclick = () => openGenrePacks();
   if (spr) spr.onclick = async () => { await api.post("/api/soundbank/sonicpi/remove", {}); await smpLoad(true); sbxRender(); };
   $$(".sb2-pack[data-p]", body).forEach((el) => {
     const pid = el.dataset.p, p = SBR.packs.find((x) => x.id === pid);
@@ -315,12 +319,14 @@ async function openSoundBrowser(opts) {
 })();
 
 const SMP = { items: [], loaded: false, building: false, sonicpi: false, cat: "", audio: null };
+const smpPad = (x) => x ? (SMP_PAD[x.cat] || x.pad || null) : null;
 const SMP_PAD = { "Бочки": "kick", "Малі барабани": "snare", "Клепи": "snare", "Хети": "hat", "Тарілки": "crash", "Томи": "tom", "Перкусія": "perc", "Табла": "perc", "Електронні звуки": "perc", "Гліч": "perc" };
 async function smpLoad(force) {
   if (SMP.loaded && !force) return;
   const r = await api.get("/api/soundbank").catch(() => ({ items: [] }));
   SMP.items = r.items || [];
   SMP.sonicpi = !!r.sonicpi;
+  SMP.genres = r.genres || [];
   SMP.loaded = true;
   SMP.ready = !!r.essentials;
 }
@@ -396,7 +402,7 @@ async function smpAddTrack(s, btn, atBeat) {
     const at = atBeat != null ? atBeat : S.playBeat;
     fd.append("start", String(Math.max(0, at * period() - S.B.timing.pad)));
     fd.append("name", s.name);
-    fd.append("kind", /ударн|бочк|мал|хет|перкус|брейк|ритм/i.test(s.cat) ? "drums" : "other");
+    fd.append("kind", s.drum || /ударн|бочк|мал|хет|перкус|брейк|ритм/i.test(s.cat) ? "drums" : "other");
     fd.append("transcribe", "0");
     stopPlay();
     await flushMix();
@@ -452,10 +458,10 @@ function smpRender(body) {
   const cats = (favList.length ? [["★", favList.length]] : []).concat(mine.length ? [[MINE, mine.length]] : [], sbxCats(list));
   const shown = SMP.cat === "★" ? favList : SMP.cat === MINE ? mine : SMP.cat ? list.filter((s) => s.cat === SMP.cat) : list;
   const t = findT(SBR.tid || S.sel), drumsSel = t && mt(t.id).inst && (mt(t.id).inst.type === "drums" || t.is_drums);
-  body.innerHTML = `<div class="sb2-main"><div class="sb2-cats"><button class="btn ghost sm smp-imp" id="smp-imp" data-hint="Додати свої семпли: виберіть папку — програма сама розкладе звуки за категоріями, знайде темп і тональність лупів">＋ ${tr("Імпорт папки…")}</button><div class="muted small" id="smp-imp-st"></div><button data-cat="" class="${SMP.cat ? "" : "active"}">${tr("Усі категорії")} <span>${list.length}</span></button>${cats.map(([c, n]) => `<button data-cat="${escapeHtml(c)}" class="${SMP.cat === c ? "active" : ""}">${escapeHtml(c)} <span>${n}</span></button>`).join("")}
+  body.innerHTML = `<div class="sb2-main"><div class="sb2-cats"><button class="btn ghost sm smp-imp" id="smp-imp" data-hint="Додати свої семпли: виберіть папку — програма сама розкладе звуки за категоріями, знайде темп і тональність лупів">＋ ${tr("Імпорт папки…")}</button><button class="btn primary sm smp-imp" id="smp-gen" data-hint="16 жанрів: трап, дрилл, фонк, бум-бек, лоу-фай, R&B, поп, хаус, техно, драм-н-бейс, регетон, афробіт, синтвейв, рок, джаз, кіно. У кожному — свій набір ударних, лупи ударних, басу, акордів і мелодій, ефекти">🎚 ${tr("Жанрові набори…")}</button><div class="muted small" id="smp-imp-st"></div><button data-cat="" class="${SMP.cat ? "" : "active"}">${tr("Усі категорії")} <span>${list.length}</span></button>${cats.map(([c, n]) => `<button data-cat="${escapeHtml(c)}" class="${SMP.cat === c ? "active" : ""}">${escapeHtml(c)} <span>${n}</span></button>`).join("")}
       ${SMP.sonicpi ? "" : `<p class="muted small sb2-hintbox">${tr("Більше справжніх записаних семплів — «Семпли Sonic Pi» у «Магазині пакетів».")}</p>`}</div>
     <div class="sb2-list">${shown.slice(0, 400).map((s) => {
-      const loopish = s.kind === "loop" || s.kind === "note", pad = SMP_PAD[s.cat] && s.kind !== "loop";
+      const loopish = s.kind === "loop" || s.kind === "note", pad = smpPad(s) && s.kind !== "loop";
       return `<div class="sb2-row" data-sid="${escapeHtml(s.id)}" draggable="true" data-hint="${escapeHtml(tr("Перетягніть на таймлайн — звук стане з того місця, куди відпустите; на пад ударних — стане цим ударом"))}"><button class="sb2-fav${favs.has("smp:" + s.id) ? " on" : ""}" data-fav data-hint="Додати в обране або прибрати з нього">★</button>
         <button class="sb2-play" data-pl="0" data-hint="Послухати як є">▶</button>${loopish ? `<button class="sb2-play sb2-fit" data-pl="1" data-hint="Послухати в темпі й тональності проєкту">▶♪</button>` : ""}
         <div class="sb2-name"><b>${escapeHtml(s.name)}</b><span class="muted small">${escapeHtml(smpInfo(s))}</span></div><span class="sb2-tag">${escapeHtml(s.cat)}</span>
@@ -467,6 +473,7 @@ function smpRender(body) {
     }).join("") || `<div class="dock-empty">${tr("Нічого не знайдено. Спробуйте інше слово.")}</div>`}</div></div>`;
   $$("[data-cat]", body).forEach((b) => b.onclick = () => { SMP.cat = b.dataset.cat; sbxRender(); });
   $("#smp-imp", body).onclick = () => smpImport();
+  $("#smp-gen", body).onclick = () => openGenrePacks();
   $$(".sb2-row", body).forEach((r) => {
     const s = SMP.items.find((x) => x.id === r.dataset.sid);
     const rm = s && $("[data-rm]", r);
@@ -479,7 +486,7 @@ function smpRender(body) {
     if (slc) slc.onclick = () => { const mm = document.getElementById("sb2-modal"); if (mm) mm.hidden = true; openSlicer({ spec: s.id, name: s.name, bpm: s.bpm }); };
     add.onclick = () => smpAddTrack(s, add);
     if (smp) smp.onclick = () => smpToSampler(s).catch((e) => toast(e.message, true));
-    if (pad) pad.onclick = () => smpToPad(s, SMP_PAD[s.cat] === "hat" && /відкрит|open/i.test(s.name) ? "openhat" : SMP_PAD[s.cat]);
+    if (pad) pad.onclick = () => smpToPad(s, smpPad(s) === "hat" && /відкрит|open/i.test(s.name) ? "openhat" : smpPad(s));
     r.ondblclick = () => smpAddTrack(s, add);
   });
 }
@@ -529,7 +536,7 @@ function dndLabel(tg) {
   const it = DND.item;
   if (!it) return "";
   if (DND.kind === "smp") {
-    if (tg.t && SMP_PAD[it.cat] && it.kind !== "loop" && mt(tg.t.id).inst && mt(tg.t.id).inst.type === "drums") return `${tr("На пад")}: ${tg.t.name}`;
+    if (tg.t && smpPad(it) && it.kind !== "loop" && mt(tg.t.id).inst && mt(tg.t.id).inst.type === "drums") return `${tr("На пад")}: ${tg.t.name}`;
     return `${tr("Нова аудіодоріжка з такту")} ${hmBarAt(tg.beat)}`;
   }
   return tg.t ? `${tr("Звук для")}: ${tg.t.name}` : tr("Нова доріжка з цим звуком");
@@ -547,7 +554,7 @@ function dndLabel(tg) {
     e.preventDefault();
     const tg = dndTarget(e);
     if (!tg) return dndMark(null);
-    if (DND.kind === "smp" && !(tg.t && SMP_PAD[DND.item.cat] && DND.item.kind !== "loop" && mt(tg.t.id).inst && mt(tg.t.id).inst.type === "drums")) dndMark({ x: tg.x, y: tg.r.top, w: 2, h: tg.r.height, label: dndLabel(tg) });
+    if (DND.kind === "smp" && !(tg.t && smpPad(DND.item) && DND.item.kind !== "loop" && mt(tg.t.id).inst && mt(tg.t.id).inst.type === "drums")) dndMark({ x: tg.x, y: tg.r.top, w: 2, h: tg.r.height, label: dndLabel(tg) });
     else if (tg.t) dndMark({ x: tg.r.left, y: tg.top, w: tg.r.width, h: tg.height, label: dndLabel(tg) });
     else dndMark({ x: tg.r.left, y: Math.max(tg.r.top, e.clientY - 18), w: tg.r.width, h: 36, label: dndLabel(tg) });
   });
@@ -561,7 +568,7 @@ function dndLabel(tg) {
     try {
       if (kind === "smp") {
         const drumT = tg.t && mt(tg.t.id).inst && mt(tg.t.id).inst.type === "drums";
-        if (drumT && SMP_PAD[it.cat] && it.kind !== "loop") { SBR.tid = tg.t.id; await smpToPad(it, SMP_PAD[it.cat] === "hat" && /відкрит|open/i.test(it.name) ? "openhat" : SMP_PAD[it.cat]); }
+        if (drumT && smpPad(it) && it.kind !== "loop") { SBR.tid = tg.t.id; await smpToPad(it, smpPad(it) === "hat" && /відкрит|open/i.test(it.name) ? "openhat" : smpPad(it)); }
         else await smpAddTrack(it, null, tg.beat);
       } else if (tg.t) await sbxAssign(it, tg.t.id);
       else await sbxNewTrack(it);
