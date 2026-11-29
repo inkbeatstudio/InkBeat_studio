@@ -410,6 +410,20 @@ def reject(sid, tid):
     return jsonify(_S().reject(sid, tid))
 
 
+@bp.post("/s/<sid>/accept_all")
+def accept_all(sid):
+    d = _body()
+    return _job(lambda prog, cancel: _S().accept_all(sid, d.get("tracks")), "accept_all", sid)
+
+
+@bp.post("/s/<sid>/reject_all")
+def reject_all(sid):
+    try:
+        return jsonify(_S().reject_all(sid, _body().get("tracks")))
+    except Exception as e:
+        return _err(e)
+
+
 @bp.post("/s/<sid>/t/<tid>/compare")
 def compare(sid, tid):
     d = _body()

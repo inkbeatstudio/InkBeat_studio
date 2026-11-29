@@ -136,6 +136,7 @@ function fxShell() {
     <div class="fx-hbtns">
       <button class="btn ghost sm" data-fx="undo" data-hint="Скасувати останню зміну (Ctrl+Z)">↶</button>
       <button class="btn ghost sm" data-fx="redo" data-hint="Повторити скасовану зміну (Ctrl+Y)">↷</button>
+      <button class="btn sm" data-fx="fixall" id="fx-fixall" hidden data-hint="Виправити все: автовідновлення всіх (або позначених) доріжок, підсумок і перенесення вибраного в проєкт одним натисканням">Виправити все…</button>
       <button class="btn primary sm" data-fx="toproj" id="fx-toproj" hidden data-hint="Перенести поточні версії доріжок у ваш проєкт. У проєкті з'явиться нова версія кожної зміненої доріжки — оригінальна залишиться і її можна повернути у вкладці «Версії»">Прийняти в проєкт</button>
       <button class="btn ghost sm" data-fx="keys" data-hint="Гарячі клавіші цього вікна (?)">?</button>
       <button class="btn ghost sm" data-fx="full" data-hint="Розгорнути вікно на весь екран або повернути звичайний розмір (F)">⛶</button>
@@ -172,6 +173,7 @@ function fxBindShell(m) {
     else if (k === "redo") fxRedo();
     else if (k === "keys") fxShowKeys();
     else if (k === "toproj") fxToProject();
+    else if (k === "fixall") typeof fxFixAll === "function" && fxFixAll();
   });
   m.querySelector("#fx-sess").onchange = (e) => e.target.value && fxLoad(e.target.value);
   m.querySelector("#fx-status").addEventListener("click", (e) => { if (e.target.closest(".fx-keys-hint")) fxShowKeys(); });
@@ -274,6 +276,8 @@ function fxRenderHead() {
   if (r) r.disabled = !s || !s.can_redo;
   const tp = m.querySelector("#fx-toproj");
   if (tp) tp.hidden = !s || !s.tracks.some((t) => t.link);
+  const fa = m.querySelector("#fx-fixall");
+  if (fa) fa.hidden = !s || !s.tracks.length;
 }
 function fxRender() {
   const body = document.getElementById("fx-body");
@@ -565,10 +569,14 @@ async function fxRedo() {
 }
 async function fxToProject() {
   if (!FX.s) return;
-  const linked = FX.s.tracks.filter((t) => t.link);
-  const changed = linked.filter((t) => t.cur !== 0 && !(t.applied && t.applied.v === t.cur));
+  let linked = FX.s.tracks.filter((t) => t.link);
   const pend = linked.filter((t) => t.pending);
-  if (!changed.length) return toast(pend.length ? "Є результати автовідновлення, що чекають рішення. Спершу натисніть «Прийняти» у вкладці «Автовідновлення»." : "Немає змінених доріжок з проєкту, які ще не перенесено.");
+  if (pend.length && await inkConfirm("Є результати, що чекають рішення", `<p>Автовідновлення підготувало результати для ${pend.length} дор.: ${pend.map((t) => `<b>${fxE(t.name)}</b>`).join(", ")}. Прийняти їх і перенести в проєкт разом з рештою змін?</p><p class="muted small">«Скасувати» — перенести без них (вони й далі чекатимуть у вкладці «Автовідновлення»).</p>`, "Прийняти й перенести")) {
+    try { await fxAcceptAll(pend.map((t) => t.id), true); } catch (e) { return toast(e.message, true); }
+    linked = FX.s.tracks.filter((t) => t.link);
+  }
+  const changed = linked.filter((t) => t.cur !== 0 && !(t.applied && t.applied.v === t.cur));
+  if (!changed.length) return toast(FX.s.tracks.some((t) => t.link && t.pending) ? "Спершу прийміть результати у вкладці «Автовідновлення» або натисніть «Виправити все…»." : "Немає змінених доріжок з проєкту, які ще не перенесено.");
   const ok = await inkConfirm("Прийняти зміни в проєкт?", `<p>У проєкт буде перенесено поточні версії доріжок:</p><ul>${changed.map((t) => `<li><b>${fxE(t.name)}</b> — версія ${t.cur}</li>`).join("")}</ul>
     <p class="muted">Для кожної доріжки в проєкті з'явиться нова оброблена версія, і вона одразу почне звучати. Попередній звук не видаляється: його можна повернути у вкладці «Версії» доріжки або через «Правка → Скасувати».</p>`, "Прийняти в проєкт");
   if (!ok) return;
@@ -670,12 +678,12 @@ async function fxPanelArts(body) {
   body.innerHTML = `<div class="fx-filt">
       <input class="inp" id="fx-q" placeholder="Пошук: назва, категорія, пояснення…" value="${fxE(f.q)}" data-hint="Пошук по назві, категорії, поясненню, причині, доріжці">
       ${Object.entries(FX_CERT).map(([k, [n, c]]) => `<label class="fx-chk ${c}" data-hint="Показувати клас «${n}»"><input type="checkbox" data-cert="${k}"${f.cert[k] ? " checked" : ""}>${n}</label>`).join("")}
-      <select id="fx-sev" data-hint="Мінімальна серйозність">${[1, 2, 3, 4].map((v) => `<option value="${v}"${f.sev === v ? " selected" : ""}>від «${FX_SEV[v]}»</option>`).join("")}</select>
+      <select id="fx-sev" data-hint="Мінімальна серйозність">${[1, 2, 3, 4].map((v) => `<option value="${v}"${f.sev === v ? " selected" : ""}>≥ ${FX_SEV[v]}</option>`).join("")}</select>
       <select id="fx-cat" data-hint="Лише одна категорія"><option value="">усі категорії</option>${cats.map((c) => `<option${c === f.cat ? " selected" : ""}>${fxE(c)}</option>`).join("")}</select>
       <select id="fx-grp" data-hint="Групувати рядки"><option value="">без групування</option><option value="name"${f.group === "name" ? " selected" : ""}>за типом</option><option value="category"${f.group === "category" ? " selected" : ""}>за категорією</option><option value="track"${f.group === "track" ? " selected" : ""}>за доріжкою</option><option value="certainty"${f.group === "certainty" ? " selected" : ""}>за достовірністю</option></select>
       <div class="seg small" data-hint="Показати дефекти поточної доріжки чи всіх доріжок сесії"><button data-scope="track"${f.scope === "track" ? ' class="active"' : ""}>Ця доріжка</button><button data-scope="all"${f.scope === "all" ? ' class="active"' : ""}>Усі доріжки</button></div>
       <label class="fx-chk" data-hint="Сховати те, що ви позначили як хибне спрацювання"><input type="checkbox" id="fx-hd"${f.hideDismissed ? " checked" : ""}>без хибних</label>
-      <span class="muted small">${list.length} з ${all.length}</span>
+      <span class="muted small">${list.length} / ${all.length}</span>
     </div>
     ${list.length ? `<div class="fx-tbl"><table><thead><tr>${cols.map(([k, n]) => `<th data-sort="${k}"${sk === k ? ` class="s${sd}"` : ""}>${n}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>`
       : `<div class="fx-pempty">${all.length ? "Жоден дефект не відповідає фільтрам." : "Дефектів не знайдено. Це добрий знак, але варто також прослухати запис — частина проблем (наприклад, невдалий баланс чи манера виконання) не є технічними дефектами."}</div>`}`;
@@ -988,7 +996,7 @@ async function fxPanelSystem(body) {
 }
 const FX_KEYS = [
   ["Пробіл", "Відтворити / зупинити"], ["A", "Перемкнути A ↔ B без клацання"], ["D", "Слухати різницю (що прибрала обробка)"], ["L", "Повтор виділеного фрагмента"],
-  ["1 … 6", "Інструмент: курсор, час, частота, прямокутник, пензель, ласо"], ["Колесо", "Масштаб за часом біля курсора"], ["Shift + колесо", "Прокрутка за часом"],
+  ["1 … 6", "Інструмент: курсор, час, частоти, прямокутник, пензель, ласо"], ["Колесо", "Масштаб за часом біля курсора"], ["Shift + колесо", "Прокрутка за часом"],
   ["Alt + колесо", "Масштаб за частотою"], ["Середня кнопка / H + тягнути", "Перетягнути вигляд"], ["+ / −", "Збільшити / зменшити"], ["0", "Показати всю доріжку"],
   ["N / P", "Наступний / попередній дефект"], ["Enter", "Відкрити відновлення для виділення"], ["Esc", "Зняти виділення; ще раз — закрити вікно"], ["Delete", "Зняти виділення"],
   ["Ctrl + Z / Ctrl + Y", "Скасувати / повторити"], ["M", "Вимкнути звук поточної доріжки"], ["F", "Повний екран"], ["Home / End", "На початок / кінець"], ["?", "Ця підказка"]

@@ -460,5 +460,22 @@ def test_bwext_adaptive_better():
     assert float(np.sqrt(np.mean((10 * np.log10(B[lo]) - 10 * np.log10(C[lo])) ** 2))) < 0.5
 
 
+def test_accept_all_and_reject_all(tmpdir_files):
+    S, sid = _session_with([str(tmpdir_files / "vocals.wav"), str(tmpdir_files / "drums.wav")])
+    S.analyze(sid)
+    tids = [t["id"] for t in S.load(sid)["tracks"]]
+    S.auto_run(sid, tids, "advanced")
+    pend = [t["id"] for t in S.load(sid)["tracks"] if t.get("pending")]
+    assert pend
+    r = S.accept_all(sid)
+    assert sorted(d["track"] for d in r["done"]) == sorted(pend) and not r["errors"]
+    s = S.load(sid)
+    assert all(not t.get("pending") for t in s["tracks"])
+    assert all(S.track(s, t)["cur"] >= 1 for t in pend)
+    S.auto_run(sid, pend, "advanced")
+    S.reject_all(sid)
+    assert all(not t.get("pending") for t in S.load(sid)["tracks"])
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q", "-p", "no:cacheprovider", "-rA"]))

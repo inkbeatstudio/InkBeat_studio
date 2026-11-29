@@ -748,6 +748,30 @@ def _reanalysis(rep):
     return {"artifacts": rep.get("artifacts_after", []), "counts": rep.get("after", {})}
 
 
+def accept_all(sid, tids=None):
+    s = load(sid)
+    done, errors = [], []
+    for t in s["tracks"]:
+        if not t.get("pending") or (tids and t["id"] not in tids):
+            continue
+        try:
+            r = accept(sid, t["id"])
+            done.append({"track": t["id"], "name": t["name"], "version": r["version"]})
+        except Exception as e:
+            errors.append(f"{t['name']}: {e}")
+    return {"done": done, "errors": errors}
+
+
+def reject_all(sid, tids=None):
+    s = load(sid)
+    n = 0
+    for t in s["tracks"]:
+        if t.get("pending") and (not tids or t["id"] in tids):
+            reject(sid, t["id"])
+            n += 1
+    return {"rejected": n}
+
+
 def candidate_audio(s, t):
     import soundfile as sf
 

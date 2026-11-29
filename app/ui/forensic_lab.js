@@ -526,10 +526,15 @@ async function fxPanelAuto(body) {
   const an = t ? await fxAnalysis(t.id) : null;
   const rep = t && t.pending ? await api.get(fxS(`/t/${t.id}/pending`)).catch(() => null) : null;
   const typeName = (ty) => { const x = (an && an.artifacts.find((y) => y.type === ty)) || (rep && (rep.artifacts_after || []).concat(rep.artifacts_before || []).find((y) => y.type === ty)); return x ? x.name : ty; };
-  let html = `<div class="fx-cols"><div class="fx-col"><h4>Режим</h4><div class="fx-modes">${Object.entries(FX.modes).map(([k, m]) => `<label class="fx-mode${P.auto === k ? " cur" : ""}"><input type="radio" name="fx-am" value="${k}"${P.auto === k ? " checked" : ""}><b>${fxE(m.name)}</b><span class="muted small">${fxE(m.desc)}</span></label>`).join("")}</div>
+  const pendAll = fxPendingTracks();
+  let html = (pendAll.length ? `<div class="fx-note warn fx-pendbar"><b>Чекають рішення: ${pendAll.length} дор.</b> <span class="muted small">${pendAll.map((t) => fxE(t.name)).join(", ")}</span>
+      <span class="fx-row" style="margin:6px 0 0"><button class="btn primary sm" data-au="acceptall" data-hint="Прийняти результати автовідновлення всіх доріжок як нові версії">Прийняти всі (${pendAll.length})</button>
+      <button class="btn ghost sm" data-au="rejectall" data-hint="Відкинути всі результати — доріжки не зміняться">Відхилити всі</button></span></div>` : "")
+    + `<div class="fx-cols"><div class="fx-col"><h4>Режим</h4><div class="fx-modes">${Object.entries(FX.modes).map(([k, m]) => `<label class="fx-mode${P.auto === k ? " cur" : ""}"><input type="radio" name="fx-am" value="${k}"${P.auto === k ? " checked" : ""}><b>${fxE(m.name)}</b><span class="muted small">${fxE(m.desc)}</span></label>`).join("")}</div>
     <div class="fx-row"><button class="btn sm" data-au="plan" data-hint="Скласти план виправлень для поточної доріжки без змін звуку"${an ? "" : " disabled"}>Скласти план</button>
     <button class="btn primary sm" data-au="run" data-hint="Обробити копію поточної доріжки за планом, повторно проаналізувати і порівняти. Якщо аналізу ще немає, його буде виконано спочатку">Запустити для «${fxE(t ? t.name : "")}»</button>
     <button class="btn sm" data-au="runall" data-hint="Те саме для всіх позначених доріжок, кожна за своїм планом"${FX.pick.size > 1 ? "" : " disabled"}>Для позначених (${FX.pick.size})</button></div>
+    <div class="fx-row"><button class="btn primary" data-au="fixall" data-hint="Обробити всі (або позначені) доріжки, показати підсумок і одним натисканням перенести вибране в проєкт">Виправити все й прийняти в проєкт</button></div>
     ${an ? "" : `<p class="muted small">Поточну версію ще не проаналізовано: план можна скласти після аналізу, а «Запустити» проаналізує доріжку автоматично.</p>`}
     <p class="muted small">Порядок роботи: план → обробка копії → повторний аналіз усієї доріжки → перевірка на нові дефекти → порівняння метрик. Доріжка не змінюється, доки ви не натиснете «Прийняти».</p></div>
     <div class="fx-col fx-col2" id="fx-auto-r">`;
@@ -563,6 +568,9 @@ async function fxPanelAuto(body) {
     const b = e.target.closest("[data-au]");
     if (!b || b.disabled) return;
     const k = b.dataset.au;
+    if (k === "fixall") return fxFixAll();
+    if (k === "acceptall") return fxAcceptAll().catch((er) => toast(er.message, true));
+    if (k === "rejectall") return fxRejectAll().catch((er) => toast(er.message, true));
     try {
       if (k === "plan") {
         const r = await fxReq("POST", fxS("/auto/plan"), { track: t.id, mode: P.auto });
@@ -670,7 +678,7 @@ function fxPanelAB(body) {
     const bd = e.target.closest("[data-bd]");
     if (bd) {
       if (bd.dataset.bd === "sel") {
-        if (!FX.sel || FX.sel.type !== "rect" || !FX.sel.f_hi) return toast("Виділіть смугу частот інструментом «Частота» або «Прямокутник».");
+        if (!FX.sel || FX.sel.type !== "rect" || !FX.sel.f_hi) return toast("Виділіть смугу частот інструментом «Частоти» або «Прямокутник».");
         L.lo = Math.max(20, FX.sel.f_lo); L.hi = FX.sel.f_hi;
       } else [L.lo, L.hi] = bd.dataset.bd.split(",").map(Number);
       L.band = true;
@@ -781,4 +789,95 @@ async function fxPanelMetrics(body) {
       fxPanelMetrics(body);
     } catch (er) { toast("Вимірювання не вдалося: " + er.message, true); }
   };
+}
+
+function fxPendingTracks(tids) {
+  return FX.s ? FX.s.tracks.filter((t) => t.pending && (!tids || tids.includes(t.id))) : [];
+}
+async function fxAcceptAll(tids, quiet) {
+  const pend = fxPendingTracks(tids);
+  if (!pend.length) return [];
+  fxaStop();
+  const r = await fxJob(fxReq("POST", fxS("/accept_all"), { tracks: pend.map((t) => t.id) }), "Приймаю результати");
+  FXA.cache.clear();
+  if (typeof FXV !== "undefined") FXV.ver = "cur";
+  await fxReload();
+  if (r.errors && r.errors.length) toast("Не вдалося прийняти: " + r.errors.join("; "), true);
+  if (!quiet) toast(`Прийнято як нові версії: ${r.done.length} дор.${FX.s.tracks.some((t) => t.link) ? " Щоб перенести їх у проєкт, натисніть «Прийняти в проєкт» угорі." : ""}`);
+  return r.done.map((d) => d.track);
+}
+async function fxRejectAll() {
+  const pend = fxPendingTracks();
+  if (!pend.length) return;
+  if (!await inkConfirm("Відхилити всі результати?", `<p>Буде відкинуто результати автовідновлення для ${pend.length} дор. Самі доріжки не зміняться.</p>`, "Відхилити всі", true)) return;
+  fxaStop();
+  await fxReq("POST", fxS("/reject_all"), {});
+  if (typeof FXV !== "undefined") FXV.ver = "cur";
+  await fxReload();
+  toast("Результати відхилено. Доріжки без змін.");
+}
+function fxWideConfirm(title, html, ok) {
+  const p = inkConfirm(title, html, ok);
+  const card = document.querySelector("#ink-confirm .modal-card");
+  if (card) card.style.width = "min(820px,95vw)";
+  const body = document.querySelector("#ink-confirm .ic-text");
+  if (body) Object.assign(body.style, { maxHeight: "62vh", overflow: "auto" });
+  return p;
+}
+async function fxFixAll() {
+  if (!FX.s || !FX.s.tracks.length) return toast("Спершу додайте доріжки.");
+  const P = fxP();
+  const tracks = FX.pick.size ? FX.s.tracks.filter((t) => FX.pick.has(t.id)) : FX.s.tracks;
+  const modes = FX.modes || {};
+  const mode0 = P.auto === "experimental" ? "advanced" : P.auto || "gentle";
+  const ok = await fxWideConfirm("Виправити все й прийняти в проєкт", `<p>Програма перевірить і обробить <b>${tracks.length}</b> дор.${FX.pick.size ? " (позначені)" : " (усі)"}: кожну за своїм планом. Потім покаже підсумок, і ви вирішите, що перенести в проєкт. Поки ви не підтвердите, проєкт не зміниться.</p>
+    <div class="fx-modes">${["gentle", "advanced"].map((k) => `<label class="fx-mode${mode0 === k ? " cur" : ""}"><input type="radio" name="fx-fa-mode" value="${k}"${mode0 === k ? " checked" : ""}><b>${fxE((modes[k] || {}).name || k)}</b><span class="muted small">${fxE((modes[k] || {}).desc || "")}</span></label>`).join("")}</div>
+    <p class="muted small">Експериментальний режим тут недоступний: його результат варто перевіряти на слух вручну у вкладці «Автовідновлення».</p>`, "Почати");
+  if (!ok) return;
+  const sel = document.querySelector('#ink-confirm input[name="fx-fa-mode"]:checked');
+  const mode = sel ? sel.value : mode0;
+  P.auto = mode;
+  fxSave();
+  let r;
+  try {
+    r = await fxJob(fxReq("POST", fxS("/auto/run"), { tracks: tracks.map((t) => t.id), mode }), (modes[mode] || {}).name || "Автовідновлення");
+  } catch (e) {
+    return toast("Автовідновлення не вдалося: " + e.message, true);
+  }
+  FXA.cache.clear();
+  await fxReload();
+  const rows = r.done.map((d) => {
+    const t = fxTrack(d.track) || { name: d.name || d.track };
+    if (d.empty) return { id: d.track, html: `<tr><td></td><td><b>${fxE(t.name)}</b></td><td colspan="3" class="muted">виправляти нічого не потрібно</td></tr>`, sel: false, empty: true };
+    const rp = d.report, b = rp.before || {}, a = rp.after || {};
+    const nt = (rp.compare && rp.compare.new_types) || [];
+    const names = [...new Set(rp.applied.map((x) => (fxAlgo(x.algo) || {}).name || x.algo))];
+    const ntNames = nt.map((ty) => { const x = (rp.artifacts_after || []).find((y) => y.type === ty); return x ? x.name : ty; });
+    const okRow = !nt.length;
+    return { id: d.track, sel: okRow, html: `<tr><td><input type="checkbox" data-fa="${d.track}"${okRow ? " checked" : ""}></td><td><b>${fxE(t.name)}</b></td>
+      <td class="mono">${b.confirmed || 0}/${b.probable || 0} → ${a.confirmed || 0}/${a.probable || 0}</td><td class="small">${fxE(names.join(", ")) || "—"}</td>
+      <td class="small">${nt.length ? `<span class="fx-no">нові: ${fxE(ntNames.join(", "))}</span>` : `<span class="fx-ok">нових немає</span>`}</td></tr>` };
+  });
+  const work = rows.filter((x) => !x.empty);
+  if (!work.length) return toast(`За режимом «${(modes[mode] || {}).name || mode}» виправляти нічого не потрібно. Спробуйте розширений режим або ручне відновлення.`);
+  const linked = FX.s.tracks.some((t) => t.link);
+  const go = await fxWideConfirm("Підсумок автовідновлення", `<p>Позначте доріжки, які перенести${linked ? " в проєкт" : " як нові версії"}. Доріжки, де після обробки з'явились нові дефекти, не позначені — прослухайте їх окремо у вкладці «Автовідновлення».</p>
+    <table class="fx-kv"><tr><th></th><th>Доріжка</th><th>Знахідки підтв./ймов.: до → після</th><th>Що зроблено</th><th>Перевірка</th></tr>${rows.map((x) => x.html).join("")}</table>
+    <p class="muted small">Непозначені результати не пропадуть: вони чекатимуть рішення у вкладці «Автовідновлення». Усе прийняте можна повернути у вкладці «Версії» доріжки в проєкті або через «Правка → Скасувати».</p>`, linked ? "Прийняти позначені в проєкт" : "Прийняти позначені");
+  const chosen = [...document.querySelectorAll("#ink-confirm input[data-fa]")].filter((c) => c.checked).map((c) => c.dataset.fa);
+  if (!go) return toast("Результати чекають рішення у вкладці «Автовідновлення».");
+  if (!chosen.length) return toast("Нічого не позначено. Результати чекають рішення у вкладці «Автовідновлення».");
+  const acc = await fxAcceptAll(chosen, true);
+  if (!acc.length) return;
+  const toProj = acc.filter((id) => (fxTrack(id) || {}).link);
+  if (!toProj.length) return toast(`Прийнято як нові версії: ${acc.length} дор.`);
+  try {
+    const t2 = await fxJob(fxReq("POST", fxS("/to_project"), { tracks: toProj }), "Переношу зміни в проєкт");
+    await fxApplyToEditor(t2.done);
+    await fxReload();
+    if (t2.skipped.length) toast("Пропущено: " + t2.skipped.map((x) => `${x.name} — ${x.reason}`).join("; "), true);
+    toast(`Готово: ${t2.done.length} дор. перенесено в проєкт і вже звучать у редакторі.`);
+  } catch (e) {
+    toast("Не вдалося перенести: " + e.message, true);
+  }
 }
