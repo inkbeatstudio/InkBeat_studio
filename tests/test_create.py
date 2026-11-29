@@ -248,5 +248,21 @@ def test_new_scripts_do_not_clash_with_globals():
             continue
         for name in rx.findall(f.read_text(encoding="utf-8")):
             owners.setdefault(name, set()).add(f.name)
-    clash = {n: o for n, o in owners.items() if len(o) > 1 and o & {"tabs.js", "create.js"}}
+    clash = {n: o for n, o in owners.items() if len(o) > 1 and o & {"tabs.js", "create.js", "hear.js"}}
     assert not clash, clash
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node")
+def test_install_window_ignores_gpu_only_modules():
+    script = r"""
+const fs=require('fs'),vm=require('vm');
+const src=fs.readFileSync(process.argv[1],'utf8');
+const body=src.slice(src.indexOf('function xmmMissing'),src.indexOf('async function xmmStart'));
+const ctx={};vm.createContext(ctx);vm.runInContext(body+';this.f=xmmMissing;',ctx);
+const st={engine:true,order:['piano','clap','song'],install:['piano','clap'],models:{piano:{ready:true},clap:{ready:true},song:{ready:false}}};
+const a=ctx.f(st);st.models.clap.ready=false;const b=ctx.f(st);
+console.log(JSON.stringify([a,b]));
+"""
+    r = subprocess.run(["node", "-e", script, str(ROOT / "app" / "ui" / "modules.js")], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr[-400:]
+    assert json.loads(r.stdout.strip()) == [[], ["clap"]]

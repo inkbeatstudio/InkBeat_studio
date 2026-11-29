@@ -127,7 +127,7 @@ function xmmMissing(st) {
   if (!st) return [];
   const miss = [];
   if (!st.engine) miss.push("engine");
-  for (const k of st.order || Object.keys(st.models)) if (!st.models[k].ready) miss.push(k);
+  for (const k of st.install || st.order || Object.keys(st.models)) if (st.models[k] && !st.models[k].ready) miss.push(k);
   return miss;
 }
 async function xmmStart() {

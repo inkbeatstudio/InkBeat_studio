@@ -53,6 +53,7 @@ function kaRender() {
         <label data-hint="Зсунути тональність усієї пісні під ваш голос, не змінюючи темпу. Ноти для співу зсуваються разом із музикою. Діє одразу, без перерахунку">Тональність <select id="ka-semis">${Array.from({ length: 13 }, (_, i) => i - 6).map((v) => `<option value="${v}" ${v === KA.semis ? "selected" : ""}>${v > 0 ? "+" : ""}${v}</option>`).join("")}</select></label>
         <label data-hint="Компенсація затримки мікрофона. Якщо ваша лінія завжди трохи запізнюється — збільште">Затримка <input type="range" id="ka-lat" min="0" max="0.4" step="0.01" value="${KA.lat}"> <span id="ka-latv">${Math.round(KA.lat * 1000)} мс</span></label>
         <span class="spacer"></span>
+        <button class="btn ghost sm" id="ka-hear" data-hint="Розпізнати текст пісні з вокалу — рядки й слова підсвічуватимуться точно під час співу">🎤 Текст з голосу</button>
         <button class="btn primary sm" id="ka-go">${KA.run ? "■ Стоп" : "🎤 Співати"}</button>
       </div>
       <div class="ka-score"><div><span>Влучання</span><b id="ka-acc">—</b></div><div><span>Бали</span><b id="ka-pts">0</b></div><div><span>Найкраще</span><b id="ka-best">${KA.best || "—"}</b></div><div class="ka-msg" id="ka-msg">Натисніть «Співати»: пісня заграє з поточного місця (або в межах циклу), а програма слухатиме мікрофон.</div></div>
@@ -68,6 +69,7 @@ function kaRender() {
   };
   $("#ka-lat", m).oninput = (e) => { KA.lat = +e.target.value; $("#ka-latv", m).textContent = Math.round(KA.lat * 1000) + " мс"; };
   $("#ka-go", m).onclick = () => (KA.run ? kaStop(true) : kaStart());
+  $("#ka-hear", m).onclick = () => openHear();
 }
 async function kaStart() {
   try {
@@ -208,7 +210,7 @@ function kaFrame() {
   const l1 = $("#ka-l1"), l2 = $("#ka-l2");
   if (l1) {
     const cur = i >= 0 ? ph[i] : null, nxt = ph[(nx >= 0 ? nx : ph.length) + (i >= 0 ? 1 : 0)] || null;
-    const tx1 = cur ? cur.text : (ph.length ? "" : "Додайте текст пісні у вокальній студії (вкладка «Текст») — він з'явиться тут під час співу."), tx2 = nxt ? nxt.text : "";
+    const tx1 = cur ? cur.text : (ph.length ? "" : "Додайте текст пісні у вокальній студії (вкладка «Текст») або натисніть «Текст з голосу» — він з'явиться тут під час співу."), tx2 = nxt ? nxt.text : "";
     if (l1.textContent !== tx1) l1.textContent = tx1;
     if (l2.textContent !== tx2) l2.textContent = tx2;
   }

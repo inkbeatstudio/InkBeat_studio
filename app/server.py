@@ -804,7 +804,7 @@ def project_save_text(pid):
     d = _pdir(pid)
     data = request.get_json(force=True) or {}
     name = Path(str(data.get("name") or "file.txt")).name
-    if not name or Path(name).suffix.lower() not in (".musicxml", ".xml", ".txt", ".svg", ".html"):
+    if not name or Path(name).suffix.lower() not in (".musicxml", ".xml", ".txt", ".svg", ".html", ".srt", ".lrc", ".vtt"):
         return jsonify({"error": "Недозволений тип файлу."}), 400
     sub = Path(str(data.get("folder") or "")).name
     out = d / "export" / "Ноти" if not sub else d / "export" / sub
@@ -1366,6 +1366,37 @@ def _parts_to_beats(parts, tm):
     for g in parts:
         g["notes"] = [[round(P.sec_to_beat(s, tm), 5), round(dur / tm["period"], 5), pi, v] for s, dur, pi, v in g["notes"]]
     return parts
+
+
+@app.post("/api/project/<pid>/lyrics_hear")
+def project_lyrics_hear(pid):
+    from .engine import lyricsync
+
+    d = _pdir(pid)
+    data = request.get_json(force=True) or {}
+    if not lyricsync.available():
+        return jsonify({"error": "Потрібен модуль «Розпізнавання співу» або «Синхронізація тексту». Вони встановлюються автоматично; стан видно в Налаштування → Додаткові модулі."}), 400
+
+    def run(progress):
+        p = P.load_project(pid)
+        base, source = Path(str(data.get("base") or "")).name, data.get("source")
+        src = PR.Versions(d).path(source) if source else (d / "stems" / f"{base}.wav" if base else _mix_full(d))
+        if not Path(src).exists():
+            raise ValueError("Не знайдено аудіо доріжки.")
+        y, sr = P.load_audio(src)
+        res = lyricsync.transcribe(y, sr, data.get("lang") or None, progress)
+        try:
+            secs = P._sections_sec(p)
+        except Exception:
+            secs = []
+        st = lyricsync.structure(res["lines"], secs)
+        tm = P.timing(p)
+        for r in res["lines"]:
+            r["b0"], r["b1"] = round(P.sec_to_beat(r["t0"], tm), 4), round(P.sec_to_beat(r["t1"], tm), 4)
+            r["wb"] = [[round(P.sec_to_beat(a, tm), 4), round(P.sec_to_beat(b, tm), 4)] for a, b in r["ws"]]
+        return {"lang": res["lang"], "lines": res["lines"], "text": st["text"], "blocks": st["blocks"], "model": lyricsync._best()}
+
+    return _bg(run)
 
 
 @app.post("/api/project/<pid>/piano_notes")

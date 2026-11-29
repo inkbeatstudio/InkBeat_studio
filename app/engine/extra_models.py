@@ -45,6 +45,12 @@ CATALOG = {
         "url": "", "hf": "Systran/faster-whisper-small", "file": "ib_lyrics_small", "size": 0, "approx": 520000000,
         "pip": ["faster-whisper>=1.0"], "module": "faster_whisper",
     },
+    "lyrics_pro": {
+        "title": "Розпізнавання співу",
+        "about": "Велика модель, яка розбирає слова навіть у швидкому, тихому чи розспіваному вокалі: сама записує текст пісні, ділить його на куплети й приспіви та робить синхронні субтитри до кожного слова.",
+        "url": "", "hf": "deepdml/faster-whisper-large-v3-turbo-ct2", "file": "ib_lyrics_turbo", "size": 0, "approx": 1620000000,
+        "pip": ["faster-whisper>=1.0"], "module": "faster_whisper",
+    },
     "pitch": {
         "title": "Точна висота голосу",
         "about": "Точніше відстежує мелодію вокалу й сольних інструментів: для автотюну, зміни висоти, вокалу в MIDI та караоке.",
@@ -339,7 +345,7 @@ def apply(key: str, y, sr: int, progress=None, overlap: float | None = None):
     return out[0]
 
 
-ORDER = ["pitch", "beats", "drums", "lyrics", "piano", "vocal", "denoise", "dereverb", "clap", "accomp", "song"]
+ORDER = ["pitch", "beats", "drums", "lyrics", "lyrics_pro", "piano", "vocal", "denoise", "dereverb", "clap", "accomp", "song"]
 
 
 def auto_list() -> list[str]:

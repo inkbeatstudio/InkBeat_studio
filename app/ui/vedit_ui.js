@@ -622,8 +622,19 @@ function veLyrLayer(create) {
   return l;
 }
 function veLyrMaterialize(l) {
-  if (!l.lines || !l.lines.length) l.lines = vsPhrases().map((p) => ({ b0: +p.start.toFixed(3), b1: +p.end.toFixed(3), text: p.text }));
+  if (!l.lines || !l.lines.length) l.lines = vsPhrases().map((p) => ({ b0: +p.start.toFixed(3), b1: +p.end.toFixed(3), text: p.text, ...(p.wb ? { wb: p.wb } : {}) }));
   return l.lines;
+}
+function veHearNew() {
+  openHear({ onDone: (r) => {
+    const l = veLyrLayer(true);
+    l.lines = r.lines.map((x) => ({ b0: +x.b0.toFixed(3), b1: +x.b1.toFixed(3), text: x.text, wb: x.wb }));
+    if (!l.mode || l.mode === "line") l.mode = "karaoke";
+    l.hidden = false;
+    VE.sel = l.id;
+    veChanged(true);
+    veRefresh();
+  } });
 }
 async function veHearSync(l, box) {
   const lines = veLyricsLines(l).map((x) => x.text).filter((x) => x && x.trim());
@@ -664,8 +675,10 @@ function vePLyrics(box) {
   const l = veLyrLayer(false);
   if (!l) {
     box.innerHTML = veH("Субтитри" + qhBtn("vlyrics"), "Текст пісні на відео, синхронно з вокалом") + `<button class="btn primary ve-wide" id="vp-addlyr">＋ Додати субтитри</button>
+      <button class="btn ghost ve-wide" id="vp-hearnew" data-hint="Текст пісні не потрібен: програма сама розчує слова у вокалі й розставить кожен рядок і кожне слово під голос">🎤 Розпізнати текст і зробити субтитри</button>
       <div class="muted small ve-note">Текст береться з вокальної студії (вкладка «Текст») і розставляється за нотами вокалу. Можна вставити свій текст і синхронізувати натисканням пробілу.</div>`;
     $("#vp-addlyr", box).onclick = () => { const x = veLyrLayer(true); veLyrMaterialize(x); VE.sel = x.id; veChanged(true); veRefresh(); };
+    $("#vp-hearnew", box).onclick = () => veHearNew();
     return;
   }
   const P = period(), auto = !(l.lines && l.lines.length), lines = veLyricsLines(l), now = vsPreviewBeat(), cur = veLyricsAt(l, now).cur;
@@ -673,7 +686,8 @@ function vePLyrics(box) {
     `<div class="np-seg ve-seg" id="vp-mode">${[["karaoke", "Караоке"], ["two", "Караоке + наступний"], ["line", "Рядок"], ["word", "По слову"]].map(([k, n]) => `<button data-m="${k}" class="${l.mode === k ? "on" : ""}">${n}</button>`).join("")}</div>
     <div class="ve-lyr-acts">
       <button class="btn ghost sm" id="vp-sync" data-hint="Програвання з початку: натискайте пробіл на початку кожного рядка — і текст ляже точно під голос">⏱ Синхронізувати пробілом</button>
-      <button class="btn primary sm" id="vp-hear" data-hint="Програма розчує слова у вокальній доріжці й сама поставить кожен рядок і кожне слово точно під голос. Текст береться з рядків нижче (або з вокальної студії). Займає від пів хвилини до кількох хвилин">🎤 Синхронізувати за голосом</button>
+      <button class="btn primary sm" id="vp-hearnew" data-hint="Розчути текст у вокалі заново й замінити рядки: слова, рядки й час кожного слова визначаться автоматично">🎤 Розпізнати текст</button>
+      <button class="btn ghost sm" id="vp-hear" data-hint="Програма розчує слова у вокальній доріжці й сама поставить кожен рядок і кожне слово точно під голос. Текст береться з рядків нижче (або з вокальної студії). Займає від пів хвилини до кількох хвилин">🎤 Синхронізувати за голосом</button>
       <button class="btn ghost sm" id="vp-auto" data-hint="Заново розставити рядки за нотами вокальної доріжки">Авто за вокалом</button>
       <button class="btn ghost sm" id="vp-paste" data-hint="Вставити свій текст: кожен рядок — окремий субтитр">Вставити текст…</button>
       <button class="btn ghost sm" id="vp-shift" data-hint="Зсунути всі рядки раніше чи пізніше">Зсув…</button>
@@ -691,6 +705,7 @@ function vePLyrics(box) {
   $$("#vp-mode [data-m]", box).forEach((b) => b.onclick = () => { l.mode = b.dataset.m; commit(); vePLyrics(box); veInspector(); });
   $("#vp-auto", box).onclick = () => { VS.phr = null; l.lines = []; veLyrMaterialize(l); commit(); vePLyrics(box); if (!l.lines.length) toast("Не вдалося розставити: потрібні текст пісні у вокальній студії й вокальна доріжка з нотами.", true); };
   $("#vp-hear", box).onclick = () => veHearSync(l, box);
+  $("#vp-hearnew", box).onclick = () => veHearNew();
   $("#vp-sync", box).onclick = () => veSyncStart(l);
   $("#vp-paste", box).onclick = () => vePasteLyrics(l);
   $("#vp-shift", box).onclick = async () => {

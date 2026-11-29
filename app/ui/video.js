@@ -217,7 +217,7 @@ function vsInfo(beat) {
   return { sec: sec ? (sec.name_ua || sec.name || sec.label || "") : "", ch: ch ? ch.label : "" };
 }
 function vsPhrases() {
-  const lines = (S.mix && S.mix.lyrics || "").split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^(\[.*\]|\(.*\)|(куплет|приспів|бридж|інтро|аутро|програш|пре-?приспів|verse|chorus|bridge|intro|outro|hook|pre-?chorus)(\s*\d+)?\s*:?|.*:)$/iu.test(l));
+  const lines = (S.mix && S.mix.lyrics || "").split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^(\[.*\]|\(.*\)|(куплет|приспів|бридж|інтро|аутро|програш|пре-?приспів|verse|chorus|bridge|intro|outro|hook|pre-?chorus|instrumental|break|solo)(\s*\d+)?\s*:?|.*:)$/iu.test(l));
   const key = lines.join("|") + "|" + (S.B._rev || "") + "|" + JSON.stringify((S.mix.clones || []).length);
   if (VS.phr && VS.phr.key === key) return VS.phr.list;
   const voc = tracksAll().find((t) => !mt(t.id).mute && (t.kind === "vocals" || /vocal|вокал|голос/i.test(t.name)));
@@ -1227,8 +1227,8 @@ function vsBind() {
   if ($("#vs-lyr")) $("#vs-lyr").onchange = (e) => {
     VS.lyrics = e.target.checked;
     vsSave();
-    if (VS.lyrics && !(S.mix && (S.mix.lyrics || "").trim())) toast("Текст пісні порожній: додайте його у вокальній студії, вкладка «Текст».", true);
-    else if (VS.lyrics && !vsPhrases().length) toast("Не знайшов вокальну доріжку з нотами — субтитрам нема на що спиратися.", true);
+    if (VS.lyrics && !(S.mix && (S.mix.lyrics || "").trim())) toast("Текст пісні порожній: його можна розпізнати з голосу або вставити у вокальній студії, вкладка «Текст».", true, ["Розпізнати з голосу", () => openHear()]);
+    else if (VS.lyrics && !vsPhrases().length) toast("Субтитри не мають часу: розпізнайте текст з голосу — кожне слово стане під вокал.", true, ["Розпізнати з голосу", () => openHear({ text: false })]);
   };
   if ($("#vs-cov-up")) $("#vs-cov-up").onclick = vsCoverUpload;
   if ($("#vs-cov-del")) $("#vs-cov-del").onclick = async () => {

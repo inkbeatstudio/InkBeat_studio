@@ -87,7 +87,7 @@ function lyRhymes(a, b) {
   return openA && openB && wa.length > 2 && wb.length > 2 && wa[wa.length - 1] === wb[wb.length - 1] && lyVowels(a) === lyVowels(b);
 }
 function lyIsHeader(l) {
-  return /^(\[.*\]|\(.*\)|(куплет|приспів|бридж|інтро|аутро|програш|пре-?приспів|хук|verse|chorus|bridge|intro|outro|hook|pre-?chorus)(\s*\d+)?\s*:?)$/iu.test(l.trim());
+  return /^(\[.*\]|\(.*\)|(куплет|приспів|бридж|інтро|аутро|програш|пре-?приспів|хук|verse|chorus|bridge|intro|outro|hook|pre-?chorus|instrumental|break|solo)(\s*\d+)?\s*:?)$/iu.test(l.trim());
 }
 function lyAnalyze(text) {
   const lines = text.split(/\r?\n/), out = [];
@@ -140,7 +140,7 @@ function openLyricsLab() {
   const tl = tracksAll().filter((t) => !t.is_drums);
   m.innerHTML = `<div class="modal-card" style="width:min(1040px,96vw)"><div class="modal-head"><h3>Майстерня тексту</h3><button class="x" data-close>&times;</button></div>
     <div class="modal-body ly">
-      <p class="muted small">Пишіть текст ліворуч — праворуч одразу видно склади в кожному рядку й схему рим (однакові літери римуються). Заголовки на зразок «Куплет 1» чи «[Приспів]» ділять текст на частини. Текст спільний з вокальною студією й караоке.</p>
+      <div class="ly-top"><p class="muted small">Пишіть текст ліворуч — праворуч одразу видно склади в кожному рядку й схему рим (однакові літери римуються). Заголовки на зразок «Куплет 1» чи «[Приспів]» ділять текст на частини. Текст спільний з вокальною студією й караоке.</p><button class="btn ghost sm" id="ly-hear" data-hint="Розпізнати текст з вокалу пісні: слова, куплети й приспіви, синхронні субтитри й склади на нотах">🎤 Текст з голосу</button></div>
       <div class="ly-cols">
         <textarea id="ly-text" spellcheck="false" placeholder="Куплет 1&#10;Перший рядок пісні&#10;Другий рядок пісні&#10;&#10;Приспів&#10;…">${escapeHtml(S.mix.lyrics || "")}</textarea>
         <div class="ly-an" id="ly-an"></div>
@@ -177,6 +177,7 @@ function openLyricsLab() {
   ta.oninput = () => { S.mix.lyrics = ta.value; clearTimeout(st); st = setTimeout(() => { saveMix(); render(); lyLearn(ta.value); lyStressLoad(lyWordsOf(ta.value)).then((n) => { if (n && !m.hidden) render(); }); }, 250); };
   ta.ondblclick = () => { const s = ta.value.slice(0, ta.selectionEnd), w = (s.match(/[a-zа-яіїєґ']+$/i) || [""])[0] + (ta.value.slice(ta.selectionEnd).match(/^[a-zа-яіїєґ']+/i) || [""])[0]; if (w) { $("#ly-word", m).value = w; $("#ly-find", m).click(); } };
   $("[data-close]", m).onclick = () => { m.hidden = true; };
+  $("#ly-hear", m).onclick = () => openHear({ onDone: () => { ta.value = S.mix.lyrics || ""; render(); lyStressLoad(lyWordsOf(ta.value)).then((n) => { if (n && !m.hidden) render(); }); } });
   const find = async () => {
     const w = $("#ly-word", m).value.trim();
     if (!w) return;

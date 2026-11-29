@@ -693,9 +693,11 @@ function renderVoiceTab(box) {
 function renderLyricsTab(box) {
   const o = recOpts();
   box.innerHTML = `<p class="muted small">Вставте текст пісні — він з'явиться великим шрифтом у вкладці «Запис», як суфлер. Текст зберігається в проєкті.</p>
+    <div class="lyr-acts"><button class="btn ghost sm" id="lyr-hear" data-hint="Програма прослухає вокал пісні, сама запише текст, розділить його на куплети й приспіви та зробить синхронні субтитри">🎤 Текст з голосу</button></div>
     <textarea id="lyr-text" class="lyr-text" placeholder="Куплет 1&#10;Перший рядок…&#10;Другий рядок…&#10;&#10;Приспів&#10;…">${escapeHtml(S.mix && S.mix.lyrics || "")}</textarea>
     <label class="rec-gain"><span>Розмір шрифту</span><input type="range" id="lyr-size" min="14" max="40" step="1" value="${o.lyricSize}"><b id="lyr-size-v">${o.lyricSize}px</b></label>`;
   let t = null;
+  $("#lyr-hear").onclick = () => openHear({ onDone: () => { const ta = $("#lyr-text"); if (ta) ta.value = S.mix.lyrics || ""; } });
   $("#lyr-text").oninput = (e) => {
     S.mix.lyrics = e.target.value;
     clearTimeout(t);

@@ -1983,3 +1983,21 @@ kbd{font-family:var(--mono);font-size:12px;background:var(--bg2);border:1px soli
 .sgs-score i{background:linear-gradient(90deg,var(--amber),#ec4899)}
 .sgt-chip{background:linear-gradient(90deg,rgba(255,181,71,.25) var(--p),transparent var(--p))}
 .sg-res{background:rgba(255,181,71,.05)}
+
+.hr-card{width:min(860px,96vw)}
+.hr-opts{display:flex;flex-direction:column;gap:8px}
+.hr-opts .chk{flex-direction:row;align-items:center;gap:8px}
+.hr-opts select{padding:4px 8px}
+.hr-res{display:flex;flex-direction:column;gap:8px}
+.hr-stat{display:flex;flex-wrap:wrap;gap:14px;font-size:13px}
+.hr-lowc b{color:var(--amber)}
+.hr-view{max-height:42vh;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--bg2);display:flex;flex-direction:column;gap:12px}
+.hr-bt{font-weight:700;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--amber);margin-bottom:4px}
+.hr-line{display:grid;grid-template-columns:52px 1fr;gap:8px;align-items:baseline;line-height:1.5}
+.hr-t{background:none;border:0;color:inherit;opacity:.55;font-variant-numeric:tabular-nums;font-size:12px;cursor:pointer;text-align:left;padding:0}
+.hr-t:hover{opacity:1;color:var(--amber)}
+.hr-low{text-decoration:underline dotted var(--amber);text-underline-offset:3px}
+.hr-tip{margin-right:auto;max-width:50%}
+.lyr-acts{display:flex;gap:8px;margin:6px 0}
+.ly-top{display:flex;gap:12px;align-items:flex-start;justify-content:space-between}
+.ly-top p{margin:0}
