@@ -133,6 +133,12 @@ def install_separation(gpu: bool | None = None):
         _run([sys.executable, "-c", "from demucs.pretrained import get_model; get_model('htdemucs_6s'); print('ok')"], 0.85, 1.0,
              "Модель розділення", 90)
         STATE.update(progress=1.0, stage="Готово", done=True)
+        try:
+            from . import extra_models
+
+            extra_models.auto_start(False)
+        except Exception:
+            pass
     except Exception as e:
         STATE["error"] = str(e)[-600:]
         STATE["stage"] = "Помилка"

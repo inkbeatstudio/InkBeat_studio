@@ -92,3 +92,33 @@ async function sepEnsure() {
   guard($("#path-go"), () => S.mode === "mix" && !/[\\/]$/.test($("#path-input").value.trim()), () => $("#path-go").click());
   sepStatus().then((st) => { sepBanner(); if (st && st.running) sepWatch(); });
 })();
+
+const XMC = { t: 0, shown: false };
+async function xmChipWatch() {
+  clearTimeout(XMC.t);
+  const st = await api.get("/api/modules/extra").catch(() => null);
+  let chip = document.getElementById("xm-chip");
+  const a = st && st.auto;
+  if (!a || !a.running || !a.current) {
+    if (chip) chip.remove();
+    if (XMC.shown && a && !a.running) {
+      XMC.shown = false;
+      toast(a.errors && a.errors.length ? tr("Частину модулів не вдалося встановити — подробиці в Налаштування → Додаткові модулі.") : tr("Усі додаткові модулі встановлено."), !!(a.errors && a.errors.length));
+    }
+    XMC.t = setTimeout(xmChipWatch, a && a.enabled ? 30000 : 120000);
+    return;
+  }
+  XMC.shown = true;
+  if (!chip) {
+    chip = document.createElement("button");
+    chip.id = "xm-chip";
+    chip.type = "button";
+    chip.onclick = () => openSettings("extra");
+    document.body.appendChild(chip);
+  }
+  const pct = Math.round((a.progress || 0) * 100);
+  chip.dataset.hint = tr("Програма у фоні встановлює модулі для найвищої якості. Можна працювати далі. Натисніть, щоб подивитися подробиці або вимкнути автовстановлення");
+  chip.innerHTML = `<span class="fx-spin"></span><span>${escapeHtml(tr(a.title))}</span><b>${pct}%</b>${a.total ? `<em>${Math.min(a.done + 1, a.total)}/${a.total}</em>` : ""}`;
+  XMC.t = setTimeout(xmChipWatch, 2000);
+}
+setTimeout(xmChipWatch, 30000);

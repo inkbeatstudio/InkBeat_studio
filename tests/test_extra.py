@@ -238,7 +238,111 @@ def test_new_modules_have_no_comments():
     import io
     import tokenize
 
-    for f in ("bandnet.py", "extra_models.py", "beatnet.py"):
+    for f in ("bandnet.py", "extra_models.py", "beatnet.py", "drumnet.py", "lyricsync.py"):
         p = ROOT / "app" / "engine" / f
         toks = tokenize.generate_tokens(io.StringIO(p.read_text(encoding="utf-8")).readline)
         assert not [t for t in toks if t.type == tokenize.COMMENT], f
+
+
+def test_lyrics_alignment():
+    from app.engine import lyricsync as L
+
+    lines = ["Я співаю цю пісню", "для тебе одної", "і вітер несе мелодію"]
+    words = "я співаю цю пісню для тебе одної і вітер несе мелодію".split()
+    heard = []
+    t = 1.0
+    for i, w in enumerate(words):
+        if i == 5:
+            t += 0.4
+            continue
+        heard.append((t, t + 0.3, ("пісні" if w == "пісню" else w).capitalize() + ","))
+        t += 0.4
+    heard.insert(3, (2.15, 2.2, "е"))
+    rows = L.align_lines(lines, heard, 10.0)
+    assert [r["text"] for r in rows] == lines
+    assert abs(rows[0]["t0"] - 1.0) < 1e-6 and rows[0]["ws"][3][0] > rows[0]["ws"][2][0]
+    assert rows[1]["hit"] < 1 and rows[1]["ws"][1][0] > rows[1]["ws"][0][1] - 1e-6
+    assert rows[2]["t1"] <= 10.0 and all(r["t0"] < r["t1"] for r in rows)
+    assert all(rows[i]["t1"] <= rows[i + 1]["t0"] + 1e-6 for i in range(2))
+    assert L.align_lines(["щось"], [], 5.0)[0]["t0"] is None
+    assert L.norm("Пісню,") == "пісню" and L.norm("п’ять") == "п'ять"
+
+
+def test_drum_parts_events(tmp_path):
+    from app.engine import drumnet as D
+
+    sr = 44100
+    n = sr * 4
+    t = np.arange(n) / sr
+    rng = np.random.default_rng(5)
+    kick = np.zeros(n, np.float32)
+    snare = np.zeros(n, np.float32)
+    cym = np.zeros(n, np.float32)
+    for k in range(8):
+        a = int((0.25 + k * 0.5) * sr)
+        seg = np.arange(int(0.25 * sr))
+        if k % 2 == 0:
+            kick[a:a + len(seg)] += np.sin(2 * np.pi * (55 + 120 * np.exp(-seg / 900)) * seg / sr) * np.exp(-seg / 4000)
+        else:
+            snare[a:a + len(seg)] += (rng.standard_normal(len(seg)) * 0.6 + np.sin(2 * np.pi * 190 * seg / sr)) * np.exp(-seg / 2500)
+    for k in range(15):
+        a = int((0.25 + k * 0.25) * sr)
+        seg = np.arange(int(0.05 * sr))
+        hp = np.diff(rng.standard_normal(len(seg) + 1))
+        cym[a:a + len(seg)] += hp * np.exp(-seg / 400) * 0.4
+    parts = {"kick": kick, "snare": snare, "cymbals": cym, "toms": np.zeros(n, np.float32)}
+    D.save_parts(tmp_path, "d1", {k: np.stack([v, v]) for k, v in parts.items()})
+    back = D.load_parts(tmp_path, "d1")
+    assert back is not None and set(back) == set(D.PARTS)
+    ev = D.events(back, D.STORE_SR, 0.5)
+    kicks = [e for e in ev if e["note"] == 36]
+    snares = [e for e in ev if e["note"] == 38]
+    hats = [e for e in ev if e["note"] in (42, 46)]
+    assert len(kicks) == 4 and len(snares) == 4 and 12 <= len(hats) <= 15
+    assert not [e for e in ev if e["note"] in (45, 47, 50)]
+    assert D.load_parts(tmp_path, "missing") is None
+
+
+def test_drum_model_loads_safely():
+    pytest.importorskip("demucs")
+    p = Path("/tmp/th2/inkbeat/ib_drums_a.th")
+    if not p.exists():
+        pytest.skip("drum model not available")
+    from app.engine import drumnet as D
+
+    os.environ["TORCH_HOME"], old = "/tmp/th2", os.environ["TORCH_HOME"]
+    try:
+        m = D._model("cpu")
+        assert [D.ALIAS[s] for s in m.sources] == ["kick", "snare", "cymbals", "toms"]
+    finally:
+        os.environ["TORCH_HOME"] = old
+        D._CACHE.clear()
+
+
+def test_auto_install_queue(monkeypatch):
+    import time
+
+    from app.engine import extra_models as X
+
+    done = []
+    monkeypatch.setattr(X, "has_engine", lambda: True)
+    monkeypatch.setattr(X, "path", lambda k: Path("x") if k in done else None)
+
+    def worker(k):
+        done.append(k)
+        X.STATE[k].update(running=False, progress=1.0, error="мережа" if k == "dereverb" else None)
+
+    monkeypatch.setattr(X, "_worker", worker)
+    X.set_auto(False)
+    assert X.auto_start() is False
+    X._cfg().write_text('{"auto": true}', encoding="utf-8")
+    assert X.auto_start() is True
+    for _ in range(100):
+        if not X.AUTO["running"]:
+            break
+        time.sleep(0.05)
+    assert done == X.ORDER
+    st = X.auto_state()
+    assert not st["running"] and st["done"] == len(X.ORDER) and any("реверберації" in e for e in st["errors"])
+    assert X.auto_start() is False
+    X.set_auto(False)

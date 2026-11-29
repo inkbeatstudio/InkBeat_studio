@@ -15,7 +15,7 @@ from . import cleanup, drums, harmony, midi_export, rhythm, samples, separation,
 from .jsonio import read_json, write_json
 from .transcribe import Note, Transcriber
 
-VERSION = "3.9.1"
+VERSION = "3.10.0"
 ANALYSIS_SR = 22050
 
 GRIDS = {"off": 0, "1/4": 1.0, "1/8": 0.5, "1/16": 0.25, "1/32": 0.125, "1/8T": 1 / 3, "1/16T": 1 / 6}
@@ -459,7 +459,16 @@ def transcribe_track(pdir: Path, t: dict, y: np.ndarray, sr: int, tr=None, progr
     y22 = to_mono_sr(y, sr)
     if t["role"] == "drums":
         y44 = np.atleast_2d(y).mean(axis=0)
-        ev = drums.transcribe_drums(y44, sr)
+        ev = None
+        from . import drumnet
+
+        if drumnet.available():
+            try:
+                ev = drumnet.transcribe(np.atleast_2d(y), sr, 0.5, pdir / "cache", t["id"])
+            except Exception:
+                ev = None
+        if ev is None:
+            ev = drums.transcribe_drums(y44, sr)
         write_json(pdir / "cache" / f"{t['id']}_drums.json", ev, None)
         t["raw_count"] = len(ev)
         return
@@ -639,8 +648,14 @@ def build(pid: str, settings_patch: dict | None = None) -> dict:
             if abs(ts["sensitivity"] - 0.5) > 1e-3:
                 ck = (pid, t["id"], "drums", round(ts["sensitivity"], 3))
                 if ck not in _notes_cache:
-                    y, sr = load_audio(pdir / "stems" / f"{t['id']}.wav", mono=True)
-                    _notes_cache[ck] = drums.transcribe_drums(y[0], sr, ts["sensitivity"])
+                    from . import drumnet
+
+                    parts = drumnet.load_parts(pdir / "cache", t["id"])
+                    if parts:
+                        _notes_cache[ck] = drumnet.events(parts, drumnet.STORE_SR, ts["sensitivity"])
+                    else:
+                        y, sr = load_audio(pdir / "stems" / f"{t['id']}.wav", mono=True)
+                        _notes_cache[ck] = drums.transcribe_drums(y[0], sr, ts["sensitivity"])
                 ev = _notes_cache[ck]
             else:
                 ev = read_json(f, [])

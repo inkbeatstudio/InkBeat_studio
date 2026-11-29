@@ -7,7 +7,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 OUT = Path(os.environ.get("OUT", REPO / "dist"))
-ITEMS = ["app", "run.py", "requirements.txt", "update.json", "fl_scripts", "installer", "ПРОЧИТАЙ МЕНЕ.txt", "THIRD_PARTY_NOTICES.txt"]
+ITEMS = ["app", "run.py", "requirements.txt", "update.json", "fl_scripts", "installer", "THIRD_PARTY_NOTICES.txt"]
 
 
 def main():

@@ -1870,3 +1870,7 @@ kbd{font-family:var(--mono);font-size:12px;background:var(--bg2);border:1px soli
 .ve-tcard.t-neon i::before { left: 10px; right: auto; top: 6px; width: 6px; height: 22px; background: #20c9de; box-shadow: 14px 8px 0 #9467ff, 28px -2px 0 #ff467d, 42px 6px 0 #3d85ff; border-radius: 3px; }
 .ve-tcard.t-neon i::after { content: ""; position: absolute; left: 0; right: 0; bottom: auto; top: 60%; height: 2px; background: #a855f7; box-shadow: 0 0 8px #a855f7; }
 #vp-show .vs-sec { padding: 0; border: 0; }
+#xm-chip { position: fixed; left: 14px; bottom: 14px; z-index: 900; display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 999px; border: 1px solid var(--line); background: rgba(16,18,24,.92); color: var(--text); font-size: 12px; cursor: pointer; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
+#xm-chip b { color: var(--amber); font-weight: 700; }
+#xm-chip em { font-style: normal; opacity: .6; }
+.xm-auto { margin: 6px 0 4px; }

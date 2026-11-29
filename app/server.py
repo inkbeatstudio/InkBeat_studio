@@ -319,6 +319,8 @@ def modules_extra_act(key, act):
     from .engine import extra_models as XM
 
     try:
+        if key == "auto":
+            return jsonify(XM.set_auto(act == "on"))
         if act == "install":
             return jsonify(XM.start(key))
         if act == "remove":
@@ -572,6 +574,42 @@ def project_process(pid):
             p = P.load_project(pid)
             job["result"] = PR.run_op(d, p, data["base"], data.get("source"), data["op"], data.get("params", {}),
                                       progress=lambda f: job.__setitem__("progress", float(f)))
+            job["status"] = "done"
+        except Exception as e:
+            job["status"] = "error"
+            job["error"] = _friendly(e)
+            job["trace"] = traceback.format_exc()[-1500:]
+
+    threading.Thread(target=work, daemon=True).start()
+    return jsonify({"job": jid})
+
+
+@app.post("/api/project/<pid>/lyrics_sync")
+def project_lyrics_sync(pid):
+    d = _pdir(pid)
+    data = request.get_json(force=True) or {}
+    from .engine import lyricsync
+
+    if not lyricsync.available():
+        return jsonify({"error": "Потрібен модуль «Синхронізація тексту». Він встановлюється автоматично; стан видно в Налаштування → Додаткові модулі."}), 400
+    lines = [str(x) for x in data.get("lines") or []]
+    jid = uuid.uuid4().hex[:10]
+    job = {"id": jid, "status": "running", "progress": 0.0, "result": None, "error": None}
+    PROC_JOBS[jid] = job
+
+    def work():
+        try:
+            p = P.load_project(pid)
+            base, source = data["base"], data.get("source")
+            V = PR.Versions(d)
+            y, sr = P.load_audio(V.path(source) if source else d / "stems" / f"{Path(base).name}.wav")
+            rows = lyricsync.sync(y, sr, lines, data.get("lang") or None, lambda f: job.__setitem__("progress", float(f)))
+            tm = P.timing(p)
+            for r in rows:
+                if r["t0"] is not None:
+                    r["b0"], r["b1"] = P.sec_to_beat(r["t0"], tm), P.sec_to_beat(r["t1"], tm)
+                    r["wb"] = [[round(P.sec_to_beat(a, tm), 4), round(P.sec_to_beat(b, tm), 4)] for a, b in r["ws"]]
+            job["result"] = {"lines": rows}
             job["status"] = "done"
         except Exception as e:
             job["status"] = "error"

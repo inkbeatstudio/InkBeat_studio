@@ -455,12 +455,24 @@ function veDrawLyrics(g, l, fr, u, t, alphaIn) {
     if (anim === "slideUp") g.translate(0, (1 - e) * 40);
     if (anim === "zoom" || anim === "pop") { const s = anim === "pop" ? 0.7 + 0.3 * e + Math.sin(e * Math.PI) * 0.08 : 0.8 + 0.2 * e; g.scale(s, s); }
   }
-  const prog = veClamp((beat - ln.b0) / Math.max(1e-6, ln.b1 - ln.b0 - 0.4 / period()), 0, 1);
+  let prog = veClamp((beat - ln.b0) / Math.max(1e-6, ln.b1 - ln.b0 - 0.4 / period()), 0, 1);
+  const wsOk = Array.isArray(ln.wb) && ln.wb.length;
+  if (wsOk) {
+    const ws = ln.text.split(/\s+/).filter(Boolean), n = Math.min(ws.length, ln.wb.length);
+    const total = ws.reduce((a, w) => a + [...w].length, 0) + Math.max(0, ws.length - 1);
+    let acc = 0, lit = 0;
+    for (let i = 0; i < n; i++) {
+      const len = [...ws[i]].length, [a, b] = ln.wb[i];
+      if (beat >= a) lit = acc + len * veClamp((beat - a) / Math.max(1e-4, b - a), 0, 1);
+      acc += len + 1;
+    }
+    prog = veClamp(lit / Math.max(1, total), 0, 1);
+  }
   const main = { ...m, h: m.next ? m.h - (m.next.h - m.next.pad * 2 + l.size * 0.2) : m.h };
   g.translate(0, -(m.h - main.h) / 2);
   if (l.mode === "word") {
     const words = (l.upper ? ln.text.toLocaleUpperCase() : ln.text).split(/\s+/).filter(Boolean);
-    const k = Math.max(1, Math.ceil(prog * words.length + 0.001));
+    const k = wsOk ? Math.max(1, ln.wb.filter((w) => beat >= w[0]).length) : Math.max(1, Math.ceil(prog * words.length + 0.001));
     const part = words.slice(0, k).join(" ");
     const mm = veTextLayout(g, l, part);
     veDrawTextBlock(g, l, mm, u);

@@ -47,7 +47,7 @@ need_net() {
 copy_app() {
   mkdir -p "$DEST"
   if [ "$SRC" != "$DEST" ]; then
-    for item in app run.py requirements.txt update.json fl_scripts installer "ПРОЧИТАЙ МЕНЕ.txt" THIRD_PARTY_NOTICES.txt; do
+    for item in app run.py requirements.txt update.json fl_scripts installer THIRD_PARTY_NOTICES.txt; do
       if [ -e "$SRC/$item" ]; then
         rm -rf "$DEST/$item"
         cp -R "$SRC/$item" "$DEST/$item" || die "Не вдалося скопіювати файли програми в $DEST"

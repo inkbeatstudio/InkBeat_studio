@@ -312,9 +312,13 @@ async function setExtra(box) {
     return `<div class="xm-card"><div><b>${escapeHtml(tr(m.title))}</b><p class="muted small">${escapeHtml(tr(m.about))}</p><div class="small">${state}</div></div><div class="xm-act">${btn}</div></div>`;
   }).join("");
   box.innerHTML = setHead("Додаткові модулі" + qhBtn("extra"), "Необов'язкові нейромережі для найвищої якості. Кожен модуль завантажується окремо й лише тоді, коли він вам потрібен.")
-    + (st.engine ? "" : `<p class="warn small">${tr("Спершу встановіть модуль розбору пісні (вкладка «Розбір пісні») — додаткові модулі працюють на його обчислювальному рушії.")}</p>`)
+    + `<label class="chk xm-auto" data-hint="${escapeHtml(tr("Після встановлення або оновлення програма сама у фоні завантажить обчислювальний рушій і всі модулі по черзі. Працювати можна одразу — модулі вмикаються, щойно завантажаться"))}"><input type="checkbox" id="xm-auto" ${st.auto && st.auto.enabled ? "checked" : ""}> ${tr("Встановлювати все автоматично")}</label>`
+    + (st.auto && st.auto.running ? `<p class="small">${tr("Автовстановлення")}: ${escapeHtml(tr(st.auto.title || "готую"))}${st.auto.total ? ` · ${Math.min(st.auto.done + 1, st.auto.total)} ${tr("з")} ${st.auto.total}` : ""}</p>` : "")
+    + (st.engine ? "" : `<p class="warn small">${tr("Модулі працюють на обчислювальному рушії розбору пісні. Якщо автовстановлення вимкнене, встановіть його у вкладці «Розбір пісні».")}</p>`)
     + `<div class="xm-list">${cards}</div>`
-    + `<p class="muted small">${tr("Де використовуються: «Студійний вокал» — якість розбору «Студія» на головному екрані й нейро-очищення вокалу; «Музичне шумоочищення» — метод «Нейро-музика» у шумоприбиранні та «Нейромережа» в реставрації; «Прибирання реверберації» — метод «Нейромережа» в придушенні відлуння. Без відеокарти обробка повільна: пісня на 3 хвилини — 10–30 хвилин.")}</p>`;
+    + `<p class="muted small">${tr("Де використовуються: «Студійний вокал» — якість розбору «Студія» на головному екрані й нейро-очищення вокалу; «Музичне шумоочищення» — метод «Нейро-музика» у шумоприбиранні та «Нейромережа» в реставрації; «Прибирання реверберації» — метод «Нейромережа» в придушенні відлуння; «Точні барабани» — ноти барабанів під час розбору; «Синхронізація тексту» — кнопка «Синхронізувати за голосом» у субтитрах відеоредактора. Без відеокарти найважчі модулі працюють повільно: пісня на 3 хвилини — 10–30 хвилин.")}</p>`;
+  const ax = $("#xm-auto", box);
+  if (ax) ax.onchange = async () => { await api.post(`/api/modules/extra/auto/${ax.checked ? "on" : "off"}`, {}).catch(() => {}); setExtra(box); setExtraWatch(box); xmChipWatch(); };
   $$("[data-xi]", box).forEach((b) => b.onclick = async () => {
     const r = await api.post(`/api/modules/extra/${b.dataset.xi}/install`, {}).catch((e) => ({ error: e.message }));
     if (r.error) toast(r.error, true);
@@ -326,14 +330,14 @@ async function setExtra(box) {
     await api.post(`/api/modules/extra/${b.dataset.xr}/remove`, {}).catch(() => {});
     setExtra(box);
   });
-  if (Object.values(st.models).some((m) => m.running)) setExtraWatch(box);
+  if (Object.values(st.models).some((m) => m.running) || (st.auto && st.auto.running)) setExtraWatch(box);
 }
 function setExtraWatch(box) {
   clearInterval(XMS.poll);
   XMS.poll = setInterval(async () => {
     if (!box.isConnected || SET.tab !== "extra") { clearInterval(XMS.poll); return; }
     await setExtra(box);
-    if (!Object.values(XMS.st ? XMS.st.models : {}).some((m) => m.running)) {
+    if (!Object.values(XMS.st ? XMS.st.models : {}).some((m) => m.running) && !(XMS.st && XMS.st.auto && XMS.st.auto.running)) {
       clearInterval(XMS.poll);
       if (Object.values(XMS.st.models).some((m) => m.ready)) toast(tr("Модуль готовий до роботи."));
     }

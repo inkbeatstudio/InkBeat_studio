@@ -43,6 +43,10 @@ notices to be distributed together with the program.
    removal model (anvuew). Beat This! beat tracker (Foscarin, Schlüter, Widmer,
    2024), Copyright (c) 2024 Institute of Computational Perception, JKU Linz, MIT
    License — installed as the beat-this package with its checkpoint on request.
+   Drum separation model (drumsep by inagoy, MIT License), downloaded on request and
+   loaded with the HDemucs architecture of the Demucs package (MIT License).
+   faster-whisper (SYSTRAN, MIT License) with the Whisper small model weights
+   (MIT License), installed as a Python package and model files on request.
    torchcrepe (Max Morrison), MIT License, including the CREPE model weights (Kim,
    Salamon, Li, Bello, 2018) — installed as a Python package on request.
 

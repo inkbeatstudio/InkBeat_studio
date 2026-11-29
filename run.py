@@ -266,6 +266,15 @@ def warm_engine():
     boot_stage(100, "Відкриваю студію…")
 
 
+def auto_modules():
+    try:
+        from app.engine import extra_models
+
+        extra_models.auto_start(True)
+    except Exception:
+        pass
+
+
 def server_main(port):
     import logging
 
@@ -291,6 +300,9 @@ def server_main(port):
     boot_stage(62, "Запускаю рушій…")
     threading.Thread(target=watchdog, args=(server_mod,), daemon=True).start()
     threading.Thread(target=warm_engine, daemon=True).start()
+    t = threading.Timer(25, auto_modules)
+    t.daemon = True
+    t.start()
     logging.getLogger("werkzeug").setLevel(logging.WARNING)
     app.run(host="127.0.0.1", port=port, threaded=True, debug=False, use_reloader=False)
 
@@ -474,6 +486,9 @@ def main():
     logging.getLogger("werkzeug").setLevel(logging.WARNING)
     if "--no-window" not in sys.argv:
         threading.Timer(1.2, open_window, args=(url,)).start()
+    t = threading.Timer(25, auto_modules)
+    t.daemon = True
+    t.start()
     app.run(host="127.0.0.1", port=port, threaded=True, debug=False, use_reloader=False)
 
 

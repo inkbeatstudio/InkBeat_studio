@@ -625,6 +625,41 @@ function veLyrMaterialize(l) {
   if (!l.lines || !l.lines.length) l.lines = vsPhrases().map((p) => ({ b0: +p.start.toFixed(3), b1: +p.end.toFixed(3), text: p.text }));
   return l.lines;
 }
+async function veHearSync(l, box) {
+  const lines = veLyricsLines(l).map((x) => x.text).filter((x) => x && x.trim());
+  if (!lines.length) return toast(tr("Спершу додайте текст: «Вставити текст…» або вкладка «Текст» у вокальній студії."), true);
+  const cands = tracksAll().filter((t) => t.has_audio !== false && !t.is_drums);
+  const voc = cands.find((t) => t.kind === "vocals" || /vocal|вокал|голос|vox/i.test(t.name)) || cands[0];
+  if (!voc) return toast(tr("Немає аудіодоріжки з голосом."), true);
+  const btn = $("#vp-hear", box);
+  const old = btn.textContent;
+  btn.disabled = true;
+  try {
+    const src = S.mix && S.mix.tracks[voc.id] ? S.mix.tracks[voc.id].source || null : null;
+    const r = await api.post(`/api/project/${S.pid}/lyrics_sync`, { base: voc.id, source: src, lines });
+    let j;
+    for (;;) {
+      await new Promise((res) => setTimeout(res, 700));
+      j = await api.get(`/api/process/${r.job}`);
+      btn.textContent = `${tr("Слухаю вокал")}… ${Math.round((j.progress || 0) * 100)}%`;
+      if (j.status !== "running") break;
+    }
+    if (j.status !== "done") throw new Error(j.error || tr("Не вдалося"));
+    const rows = j.result.lines.filter((x) => x.b0 != null);
+    if (!rows.length) throw new Error(tr("Слова в доріжці не збіглися з текстом. Перевірте, що вибрано правильний текст пісні."));
+    const hit = rows.reduce((a, x) => a + x.hit, 0) / rows.length;
+    l.lines = rows.map((x) => ({ b0: +x.b0.toFixed(3), b1: +x.b1.toFixed(3), text: x.text, wb: x.wb }));
+    veChanged(true);
+    veTimeline();
+    vePLyrics(box);
+    toast(`${tr("Готово: рядків")} ${rows.length} · ${tr("розчуто слів")} ${Math.round(hit * 100)}% · ${tr("доріжка")} «${voc.name}»`);
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+}
 function vePLyrics(box) {
   const l = veLyrLayer(false);
   if (!l) {
@@ -638,6 +673,7 @@ function vePLyrics(box) {
     `<div class="np-seg ve-seg" id="vp-mode">${[["karaoke", "Караоке"], ["two", "Караоке + наступний"], ["line", "Рядок"], ["word", "По слову"]].map(([k, n]) => `<button data-m="${k}" class="${l.mode === k ? "on" : ""}">${n}</button>`).join("")}</div>
     <div class="ve-lyr-acts">
       <button class="btn ghost sm" id="vp-sync" data-hint="Програвання з початку: натискайте пробіл на початку кожного рядка — і текст ляже точно під голос">⏱ Синхронізувати пробілом</button>
+      <button class="btn primary sm" id="vp-hear" data-hint="Програма розчує слова у вокальній доріжці й сама поставить кожен рядок і кожне слово точно під голос. Текст береться з рядків нижче (або з вокальної студії). Займає від пів хвилини до кількох хвилин">🎤 Синхронізувати за голосом</button>
       <button class="btn ghost sm" id="vp-auto" data-hint="Заново розставити рядки за нотами вокальної доріжки">Авто за вокалом</button>
       <button class="btn ghost sm" id="vp-paste" data-hint="Вставити свій текст: кожен рядок — окремий субтитр">Вставити текст…</button>
       <button class="btn ghost sm" id="vp-shift" data-hint="Зсунути всі рядки раніше чи пізніше">Зсув…</button>
@@ -654,13 +690,14 @@ function vePLyrics(box) {
   const commit = () => { veChanged(true); veTimeline(); };
   $$("#vp-mode [data-m]", box).forEach((b) => b.onclick = () => { l.mode = b.dataset.m; commit(); vePLyrics(box); veInspector(); });
   $("#vp-auto", box).onclick = () => { VS.phr = null; l.lines = []; veLyrMaterialize(l); commit(); vePLyrics(box); if (!l.lines.length) toast("Не вдалося розставити: потрібні текст пісні у вокальній студії й вокальна доріжка з нотами.", true); };
+  $("#vp-hear", box).onclick = () => veHearSync(l, box);
   $("#vp-sync", box).onclick = () => veSyncStart(l);
   $("#vp-paste", box).onclick = () => vePasteLyrics(l);
   $("#vp-shift", box).onclick = async () => {
     const v = await vePrompt("Зсув субтитрів", "На скільки секунд зсунути всі рядки? Від'ємне значення — раніше.", "0.2");
     const sec = parseFloat(String(v || "").replace(",", "."));
     if (!isFinite(sec) || !sec) return;
-    veLyrMaterialize(l).forEach((x) => { x.b0 += sec / P; x.b1 += sec / P; });
+    veLyrMaterialize(l).forEach((x) => { x.b0 += sec / P; x.b1 += sec / P; if (x.wb) x.wb = x.wb.map(([a, b]) => [a + sec / P, b + sec / P]); });
     commit();
     vePLyrics(box);
   };
@@ -672,12 +709,13 @@ function vePLyrics(box) {
     vePLyrics(box);
   };
   $$("[data-go]", box).forEach((b) => b.onclick = () => { const x = lines[+b.dataset.go]; veSeekT((x.b0 - vsRange()[0]) * P + 0.01); });
-  $$("[data-ln-text]", box).forEach((inp) => { inp.oninput = () => { const L = veLyrMaterialize(l); L[+inp.dataset.lnText].text = inp.value; veChanged(); }; });
+  $$("[data-ln-text]", box).forEach((inp) => { inp.oninput = () => { const L = veLyrMaterialize(l); L[+inp.dataset.lnText].text = inp.value; delete L[+inp.dataset.lnText].wb; veChanged(); }; });
   const tset = (inp, key) => inp.onchange = () => {
     const s = vsParseTime(inp.value);
     if (s == null) { toast("Час вводиться як хв:сек, наприклад 0:12.5", true); return vePLyrics(box); }
     const L = veLyrMaterialize(l), x = L[+inp.dataset[key === "b0" ? "t0" : "t1"]];
     x[key] = vsRange()[0] + s / P;
+    delete x.wb;
     if (x.b1 <= x.b0) x.b1 = x.b0 + 0.5 / P;
     L.sort((a, c) => a.b0 - c.b0);
     commit();

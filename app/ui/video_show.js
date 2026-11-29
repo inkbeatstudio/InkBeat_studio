@@ -375,7 +375,7 @@ function vshHeader(g, W, H, fr, ins, top, cx0) {
   if (hook) {
     const shown = Math.max(0, Math.min(hook.length, Math.floor(t * 30)));
     const txt = hook.slice(0, shown);
-    g.font = vsFont(800, (H > W ? 58 : 50) * u);
+    g.font = vsFont(800, (H > W ? 58 : H > W * 0.8 ? 42 : 50) * u);
     const maxW = cx0 ? (W - ins.r - cx) * 2 : W - ins.l - ins.r, lines = [];
     let line = "";
     for (const w of txt.split(/\s+/)) {
@@ -455,8 +455,8 @@ function vsShow(g, W, H, fr) {
   } else {
     cardH = 170 * u;
     card = { x: ins.l, y: ins.t, w: Math.min(680 * u, W * (H >= W * 0.95 ? 0.52 : 0.42)), h: cardH };
-    vshHeader(g, W, H, fr, ins, ins.t + 40 * u, (card.x + card.w + W - ins.r) / 2);
-    top = card.y + cardH + 24 * u;
+    const hy = vshHeader(g, W, H, fr, ins, ins.t + 40 * u, (card.x + card.w + W - ins.r) / 2);
+    top = Math.max(card.y + cardH, hy - 30 * u) + 24 * u;
     keyH = 150 * u;
     keyY = H - ins.b - keyH - (fx.mirror ? 60 : 10) * u - ((VS.cta2 || "").trim() ? 50 * u : 0);
   }
