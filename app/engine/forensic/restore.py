@@ -28,8 +28,10 @@ ALGOS = {
                       params=[P("sens", "Чутливість", min=0.3, max=3, step=0.05, default=1.6, hint="Більше — прибирає дрібніший тріск")]),
     "depop": dict(name="Прибирання хлопків", group="Імпульсні й цифрові дефекти", desc="Інтерполює довші поштовхи (до 20 мс), зокрема низькочастотні.",
                   params=[P("sens", "Чутливість", min=0.3, max=3, step=0.05, default=1.0), P("maxlen", "Найдовший хлопок", min=3, max=30, step=1, default=20, unit="мс")]),
-    "dropfill": dict(name="Заповнення випадінь", group="Імпульсні й цифрові дефекти", desc="Заповнює короткі «дірки» у звуці: до 6 мс — інтерполяцією, довші — спектральним продовженням сусіднього звуку. Довгі заповнення — наближення, а не оригінал.",
-                     params=[P("thr", "Поріг тиші", min=-90, max=-50, step=1, default=-70, unit="дБFS")]),
+    "dropfill": dict(name="Заповнення випадінь", group="Імпульсні й цифрові дефекти", desc="Заповнює «дірки» у звуці. До 6 мс — інтерполяцією. Довші — шукає в пісні таке саме місце (повтор приспіву, такту, лупу) і вставляє його з підгонкою гучності й плавними стиками: у музиці з повторами результат майже не відрізняється від оригіналу. Якщо повтору немає — спектральне продовження сусіднього звуку, це наближення.",
+                     params=[P("thr", "Поріг тиші", min=-90, max=-50, step=1, default=-70, unit="дБFS"),
+                             P("method", "Спосіб", "select", options=[["auto", "Повтор з пісні, інакше продовження"], ["interp", "Лише продовження сусіднього звуку"]], default="auto",
+                               hint="«Повтор з пісні» дає найточніший результат у музиці, де фрагменти повторюються")]),
     "dc": dict(name="Прибрати зміщення нуля (DC)", group="Сигнал і стерео", desc="Фільтр верхніх частот 5 Гц без зсуву фази: прибирає постійну складову.", params=[]),
     "phasefix": dict(name="Виправлення фази й полярності", group="Сигнал і стерео", desc="Інвертує полярність каналу, вирівнює затримку між каналами або звужує протифазну складову.",
                      params=[P("mode", "Дія", "select", options=[["auto", "Автоматично"], ["flipR", "Інвертувати правий канал"], ["flipL", "Інвертувати лівий канал"], ["align", "Вирівняти затримку між каналами"], ["narrow", "Звузити протифазну складову"]], default="auto"),
@@ -43,7 +45,7 @@ ALGOS = {
                             P("profile", "Відбиток шуму з виділення", "toggle", default=False, hint="Увімкніть і виділіть ділянку, де звучить лише шум")]),
     "dehiss": dict(name="Прибирання шипіння", group="Шум і фон", desc="Шумоподавлення, зосереджене на високих частотах (вище 4–5 кГц).",
                    params=[P("amount", "Сила", min=3, max=30, step=0.5, default=12, unit="дБ"), P("hiss", "Акцент на шипінні", min=0, max=1, step=0.01, default=1.0, pct=True)]),
-    "dehum": dict(name="Прибирання гулу", group="Шум і фон", desc="Оцінює стабільний тон гулу та його гармоніки (частота уточнюється до 0,01 Гц) і віднімає саме їх — музика на сусідніх частотах не зачіпається. Альтернатива — вузькі вирізи.",
+    "dehum": dict(name="Прибирання гулу", group="Шум і фон", desc="Оцінює тон гулу та його гармоніки (частота уточнюється до 0,01 Гц) і стежить, як їхні рівень і фаза змінюються в часі. Оцінка береться з проміжків між ударами, тому бочка й бас не збивають її. Віднімається саме гул — музика на сусідніх частотах не зачіпається. Альтернатива — вузькі вирізи.",
                   params=[P("base", "Частота мережі", "select", options=[["auto", "Автоматично"], ["50", "50 Гц"], ["60", "60 Гц"]], default="auto"),
                           P("mode", "Метод", "select", options=[["subtract", "Віднімання оціненого гулу"], ["notch", "Вузькі вирізи"]], default="subtract"),
                           P("harm", "Гармонік (до)", min=1, max=16, step=1, default=8, hint="Вирізаються лише ті гармоніки, які реально чути в доріжці"),
@@ -55,9 +57,10 @@ ALGOS = {
                   params=[P("lo", "Від", min=3000, max=8000, step=50, default=5000, unit="Гц"), P("hi", "До", min=6000, max=14000, step=50, default=10000, unit="Гц"),
                           P("thr", "Поріг", min=-30, max=0, step=0.5, default=-12, unit="дБ", hint="Рівень смуги відносно всього звуку, вище якого починається приглушення"),
                           P("max", "Найбільше приглушення", min=1, max=24, step=0.5, default=10, unit="дБ")]),
-    "dereverb": dict(name="Придушення відлуння", group="Тон і простір", desc="Спектральне віднімання пізньої реверберації за оцінкою часу затухання (метод Лебара).",
-                     params=[P("t60", "Час затухання", min=0.2, max=6, step=0.05, default=1.2, unit="с", hint="Підставляється з аналізу, якщо він виявив відлуння"),
-                             P("amount", "Сила", min=0, max=1, step=0.01, default=0.6, pct=True), P("floor", "Найбільше приглушення", min=3, max=30, step=0.5, default=14, unit="дБ")]),
+    "dereverb": dict(name="Придушення відлуння", group="Тон і простір", desc="Лінійне передбачення пізнього відлуння в частотних смугах (метод WPE): відлуння віднімається як передбачуване продовження попереднього звуку, тому не з'являються «булькання» й тремтіння висоти. Для стерео обидва канали обробляються разом, і стереокартина зберігається. Альтернатива — швидке спектральне віднімання.",
+                     params=[P("method", "Метод", "select", options=[["wpe", "Лінійне передбачення (чисто, повільніше)"], ["spectral", "Спектральне віднімання (швидко)"]], default="wpe"),
+                             P("t60", "Час затухання", min=0.2, max=6, step=0.05, default=1.2, unit="с", hint="Підставляється з аналізу, якщо він виявив відлуння"),
+                             P("amount", "Сила", min=0, max=1, step=0.01, default=0.6, pct=True), P("floor", "Найбільше приглушення", min=3, max=30, step=0.5, default=14, unit="дБ", hint="Лише для спектрального віднімання")]),
     "resonance": dict(name="Придушення резонансу", group="Тон і простір", desc="Динамічний вузький виріз: приглушує частоту лише тоді, коли вона виступає над сусідніми.",
                       params=[P("freq", "Частота", min=100, max=18000, step=1, default=3000, unit="Гц"), P("width", "Ширина", min=0.02, max=1, step=0.01, default=0.12, unit="окт"),
                               P("thr", "Поріг виступу", min=3, max=24, step=0.5, default=8, unit="дБ"), P("max", "Найбільше приглушення", min=1, max=24, step=0.5, default=9, unit="дБ")]),
@@ -72,9 +75,11 @@ ALGOS = {
                       params=[P("gain", "Приглушення", min=-60, max=0, step=0.5, default=-18, unit="дБ"), P("soft", "М'які краї", min=0, max=1, step=0.01, default=0.5, pct=True)]),
     "specinterp": dict(name="Спектральне відновлення", group="Спектральні інструменти", desc="Замінює вміст виділеної області інтерполяцією з сусіднього в часі звуку: прибирає дзвінки, кашель, свист, шви.",
                        params=[P("blend", "Сила", min=0, max=1, step=0.01, default=1.0, pct=True)]),
-    "bwext": dict(name="Розширення смуги (реконструкція верхів)", group="Спектральні інструменти", desc="Синтезує приблизні високі частоти вище зрізу кодека з гармонік нижче зрізу. Це наближення, а не відновлення втраченої інформації.",
+    "bwext": dict(name="Розширення смуги (реконструкція верхів)", group="Спектральні інструменти", desc="Домальовує високі частоти вище зрізу кодека. Для кожного моменту програма вимірює, як спадає спектр під зрізом, і продовжує цей нахил угору, а дрібну структуру бере з сусідньої смуги — тому яскравість змінюється разом із музикою, удари лишаються чіткими. Втраченої інформації у файлі вже немає, тож це правдоподібна реконструкція, а не відновлення оригіналу.",
                   params=[P("cutoff", "Частота зрізу", min=3000, max=21000, step=10, default=16000, unit="Гц", hint="Підставляється з аналізу"),
-                          P("amount", "Рівень", min=-24, max=6, step=0.5, default=-6, unit="дБ"), P("slope", "Додатковий спад", min=0, max=24, step=0.5, default=6, unit="дБ/окт")]),
+                          P("method", "Метод", "select", options=[["adaptive", "Адаптивний (за нахилом спектра)"], ["simple", "Простий (фіксований рівень)"]], default="adaptive"),
+                          P("amount", "Рівень", min=-24, max=6, step=0.5, default=0, unit="дБ", hint="0 — точно за продовженим нахилом спектра; мінус — обережніше"),
+                          P("slope", "Додатковий спад", min=0, max=24, step=0.5, default=0, unit="дБ/окт", hint="Робить домальовані верхи м'якшими")]),
     "lowpass": dict(name="Фільтр високих частот (зріз)", group="Спектральні інструменти", desc="Прибирає складові вище частоти, без зсуву фази.",
                     params=[P("freq", "Частота", min=1000, max=22000, step=10, default=19000, unit="Гц")]),
     "tplimit": dict(name="Лімітер справжнього піку", group="Динаміка", desc="М'яко приглушує короткі піки, щоб справжній пік не перевищував межу.",
@@ -294,31 +299,112 @@ def a_depop(y, sr, p, ctx):
     return _impulse_fix(y, sr, p, ctx, float(p.get("maxlen", 20)) / 1000, 0.0015)
 
 
+def repeat_fill(y, s0, s1, sr, min_score=0.6):
+    from scipy.signal import fftconvolve, resample_poly
+
+    n = y.shape[1]
+    q = max(1, int(sr // 11025))
+    fs = sr / q
+    m = dsp.mono(y).astype(np.float64)
+    md = resample_poly(m, 1, q) if q > 1 else m
+    a0, a1 = s0 // q, -(-s1 // q)
+    G = a1 - a0
+    P = min(int(1.0 * fs), a0)
+    Q = min(int(0.5 * fs), md.size - a1)
+    if P < int(0.2 * fs) or Q < int(0.1 * fs):
+        return 0.0
+    T, U = md[a0 - P:a0], md[a1:a1 + Q]
+    eT, eU = np.sqrt((T * T).sum()) + 1e-12, np.sqrt((U * U).sum()) + 1e-12
+    cs = np.r_[0.0, np.cumsum(md * md)]
+    cp = fftconvolve(md, T[::-1], mode="valid")
+    ep = np.sqrt(np.maximum(cs[P:P + cp.size] - cs[:cp.size], 0)) + 1e-12
+    ncp = cp / (ep * eT)
+    cq = fftconvolve(md, U[::-1], mode="valid")
+    eq = np.sqrt(np.maximum(cs[Q:Q + cq.size] - cs[:cq.size], 0)) + 1e-12
+    ncq = cq / (eq * eU)
+    g = np.arange(P, md.size - G - Q + 1)
+    if g.size == 0:
+        return 0.0
+    sc = (P * ncp[g - P] + Q * ncq[g + G]) / (P + Q)
+    gap_e = cs[np.minimum(g + G, md.size)] - cs[g]
+    ctx_e = (eT ** 2 / P + eU ** 2 / Q) / 2 * G
+    sc[gap_e < 0.2 * ctx_e] = -1
+    sc[np.abs(g - a0) < P + G + Q] = -1
+    k = int(np.argmax(sc))
+    if sc[k] < min_score:
+        return 0.0
+    c0 = g[k] * q
+    L = s1 - s0
+    best, bo = -2.0, 0
+    W = min(int(0.2 * sr), s0)
+    ref = m[s0 - W:s0]
+    for o in range(-2 * q, 2 * q + 1):
+        cc = c0 + o
+        if cc - W < 0 or cc + L > n:
+            continue
+        seg = m[cc - W:cc]
+        v = float(np.dot(ref, seg) / (np.linalg.norm(ref) * np.linalg.norm(seg) + 1e-12))
+        if v > best:
+            best, bo = v, o
+    c0 += bo
+    if c0 - W < 0 or c0 + L + int(0.2 * sr) > n:
+        return 0.0
+    F = max(16, int(0.004 * sr))
+    for ch in range(y.shape[0]):
+        x = y[ch]
+        pre_o = x[max(0, s0 - W):s0]
+        pre_c = x[max(0, c0 - W):c0]
+        post_o = x[s1:s1 + W]
+        post_c = x[c0 + L:c0 + L + W]
+        num = np.sqrt((pre_o ** 2).mean() + (post_o ** 2).mean() + 1e-20)
+        den = np.sqrt((pre_c ** 2).mean() + (post_c ** 2).mean() + 1e-20)
+        gain = float(np.clip(num / den, 0.5, 2.0))
+        lo, hi = max(0, s0 - F), min(n, s1 + F)
+        src = x[c0 - (s0 - lo):c0 + (hi - s0)].astype(np.float64) * gain
+        w = np.ones(hi - lo)
+        r = np.sin(np.linspace(0, np.pi / 2, s0 - lo)) ** 2 if s0 > lo else np.zeros(0)
+        w[:s0 - lo] = r
+        e = hi - s1
+        if e > 0:
+            w[hi - lo - e:] = np.cos(np.linspace(0, np.pi / 2, e)) ** 2
+        x[lo:hi] = (x[lo:hi] * (1 - w) + src[:hi - lo] * w).astype(x.dtype)
+    return float(sc[k])
+
+
 def a_dropfill(y, sr, p, ctx):
     y = y.copy()
     k = max(1, sr // 1000)
     thr = 10 ** (float(p.get("thr", -70)) / 20)
+    use_rep = p.get("method", "auto") != "interp"
     m = dsp.mono(y)
     n = m.size // k
     env = np.abs(m[: n * k]).reshape(n, k).max(axis=1)
     edb = dsp.db(env)
-    cnt = 0
+    cnt, rep = 0, 0
     for a, b in runs(env < thr):
         L = b - a
-        if L < 2 or L > 500:
+        if L < 2 or L > 2000:
             continue
         pre, post = edb[max(0, a - 50): a], edb[b: b + 50]
         if pre.size < 20 or post.size < 20 or np.median(pre) < -45 or np.median(post) < -45:
             continue
         s0, s1 = a * k, b * k
-        for ch in range(y.shape[0]):
-            if s1 - s0 <= 260:
+        while s0 > 0 and abs(float(m[s0 - 1])) < thr:
+            s0 -= 1
+        while s1 < m.size and abs(float(m[s1])) < thr:
+            s1 += 1
+        if s1 - s0 > 260 and use_rep and repeat_fill(y, s0, s1, sr) > 0:
+            rep += 1
+        elif s1 - s0 <= 260:
+            for ch in range(y.shape[0]):
                 ar_interp(y[ch], s0, s1, 32)
-            else:
+        else:
+            for ch in range(y.shape[0]):
                 spectral_fill(y[ch], s0, s1, sr)
         cnt += 1
     if ctx is not None:
         ctx["fixed"] = cnt
+        ctx["repeat"] = rep
     return y
 
 
@@ -460,41 +546,116 @@ def _refine_base(x, sr, base, harm):
     return float(bf)
 
 
-def hum_subtract(y, sr, base, harms, block=0.2, span=10.0):
+def hum_subtract(y, sr, base, harms, block=0.2, sigma=2.5, iters=2, min_stab=0.0, info=False):
+    from scipy.signal import fftconvolve, resample_poly
+
     n = y.shape[1]
-    B = max(64, int(block * sr))
-    hop = B // 2
+    top = base * max(harms) + 60
+    fs = int(min(sr, max(1000, 2 ** int(np.ceil(np.log2(2.4 * top))))))
+    g = np.gcd(int(sr), fs)
+    up, dn = fs // g, int(sr) // g
+    B = max(32, int(block * fs))
     win = np.hanning(B)
-    starts = np.arange(0, max(1, n - B + 1), hop)
-    centers = (starts + B / 2) / sr
-    out = y.astype(np.float64).copy()
+    hop = max(1, B // 4)
+    grid_dt = 0.05
     t_all = np.arange(n) / sr
+    out = y.astype(np.float64).copy()
+    used = set()
     for ch in range(y.shape[0]):
         x = y[ch].astype(np.float64)
-        frames = np.lib.stride_tricks.sliding_window_view(x, B)[starts] * win
-        tt = (starts[:, None] + np.arange(B)[None, :]) / sr
+        xd = resample_poly(x, up, dn) if up != dn else x
+        nd_ = xd.size
+        td = np.arange(nd_) / fs
+        starts = np.arange(0, max(1, nd_ - B + 1), hop)
+        tb = (starts + B / 2) / fs
+        grid = np.arange(0, nd_ / fs + grid_dt, grid_dt)
         hum = np.zeros(n)
         for h in harms:
-            z = np.exp(-2j * np.pi * base * h * tt)
-            C = 2 * (frames * z).sum(axis=1) / win.sum()
-            w = 1.0 / (np.abs(C) ** 2 + 1e-14)
-            nodes = np.arange(0, n / sr + span / 2, span / 2)
-            est = []
-            for c0 in nodes:
-                m = np.abs(centers - c0) <= span / 2
-                if not m.any():
-                    m = np.ones_like(centers, bool)
-                ww = w[m]
-                lo = np.percentile(np.abs(C[m]), 30)
-                ww = ww * (np.abs(C[m]) <= max(lo * 3, 1e-9))
-                if ww.sum() <= 0:
-                    ww = w[m]
-                est.append((ww * C[m]).sum() / ww.sum())
-            est = np.array(est)
-            ci = np.interp(t_all, nodes, est.real) + 1j * np.interp(t_all, nodes, est.imag)
-            hum += np.real(ci * np.exp(2j * np.pi * base * h * t_all))
+            f = base * h
+            bb = xd * np.exp(-2j * np.pi * f * td)
+
+            def dem(d):
+                z = bb if d == 0 else bb * np.exp(-2j * np.pi * d * td)
+                c = fftconvolve(z, win[::-1], mode="valid")
+                return 2 * c[starts] / win.sum()
+
+            C = dem(0)
+            nb = np.mean([np.abs(dem(d)) ** 2 for d in (-24, -18, -13, 13, 18, 24) if f + d > 5], axis=0)
+            w = 1.0 / (nb + np.percentile(nb, 5) + 1e-16)
+            est_g = np.zeros(grid.size, complex)
+            for _ in range(iters):
+                est_g = _ksmooth(grid, tb, C, w, sigma)
+                est_b = np.interp(tb, grid, est_g.real) + 1j * np.interp(tb, grid, est_g.imag)
+                r = np.abs(C - est_b) ** 2
+                w = w / (1 + r / (4 * (np.median(r) + 1e-20)))
+            if min_stab > 0 and _stability(est_g, grid_dt) < min_stab:
+                continue
+            used.add(h)
+            ci = np.interp(t_all, grid, est_g.real) + 1j * np.interp(t_all, grid, est_g.imag)
+            hum += np.real(ci * np.exp(2j * np.pi * f * t_all))
         out[ch] = x - hum
-    return out.astype(np.float32)
+    out = out.astype(np.float32)
+    return (out, sorted(used)) if info else out
+
+
+def _stability(est, dt, win=20.0):
+    m = max(2, int(win / dt))
+    if est.size <= m:
+        m = est.size
+    vals = []
+    for i in range(0, est.size - m + 1, max(1, m // 2)):
+        seg = est[i:i + m]
+        ph = np.angle((seg[1:] * np.conj(seg[:-1])).sum())
+        seg = seg * np.exp(-1j * ph * np.arange(seg.size))
+        vals.append(np.abs(seg.sum()) / (np.abs(seg).sum() + 1e-20))
+    return float(np.median(vals)) if vals else 0.0
+
+
+def _ksmooth(grid, tb, C, w, sigma):
+    out = np.zeros(grid.size, complex)
+    step = 2000
+    for i in range(0, grid.size, step):
+        g = grid[i:i + step]
+        lo, hi = np.searchsorted(tb, g[0] - 4 * sigma), np.searchsorted(tb, g[-1] + 4 * sigma)
+        K = np.exp(-0.5 * ((g[:, None] - tb[None, lo:hi]) / sigma) ** 2) * w[None, lo:hi]
+        out[i:i + step] = (K * C[None, lo:hi]).sum(1) / (K.sum(1) + 1e-30)
+    return out
+
+
+def _decim(x, sr, top):
+    from scipy.signal import resample_poly
+
+    fs = int(min(sr, max(1000, 2 ** int(np.ceil(np.log2(2.4 * top))))))
+    g = np.gcd(int(sr), fs)
+    up, dn = fs // g, int(sr) // g
+    return (resample_poly(x.astype(np.float64), up, dn) if up != dn else x.astype(np.float64)), fs
+
+
+def refine_hum(x, sr, base, harms, max_s=240.0):
+    xd, fs = _decim(x, sr, base * max(harms) + 60)
+    xd = xd[: int(fs * max_s)]
+    n = xd.size
+    if n < fs * 2:
+        return base
+    nfft = 1 << int(np.ceil(np.log2(max(n, fs / 0.004))))
+    P = np.abs(np.fft.rfft(xd * np.hanning(n), nfft)) ** 2
+    df = fs / nfft
+    best, bf = -1.0, base
+    norm = {}
+    for h in harms:
+        i0, i1 = int((h * (base - 6)) / df), int((h * (base + 6)) / df)
+        norm[h] = np.median(P[max(0, i0):i1]) + 1e-30
+    for f in np.arange(base - 0.3, base + 0.3001, 0.002):
+        sc = 0.0
+        for h in harms:
+            k = h * f / df
+            j = int(k)
+            if j + 1 >= P.size:
+                continue
+            sc += np.log((P[j] * (1 - (k - j)) + P[j + 1] * (k - j)) / norm[h])
+        if sc > best:
+            best, bf = sc, f
+    return float(bf)
 
 
 def a_dehum(y, sr, p, ctx):
@@ -505,21 +666,27 @@ def a_dehum(y, sr, p, ctx):
     harm = int(p.get("harm", 8))
     present = sorted(_hum_present(y, sr, base, harm)) if not p.get("all") else list(range(1, harm + 1))
     present = [h for h in present if base * h < sr / 2 - 200]
+    if not present:
+        if ctx is not None:
+            ctx["fixed"] = 0
+        return y
+    mono = dsp.mono(y)
+    fb = refine_hum(mono, sr, base, present[:4] if len(present) > 1 else present)
     if ctx is not None:
         ctx["fixed"] = len(present)
-    if not present:
-        return y
     if p.get("mode", "subtract") == "notch":
         bw = float(p.get("bw", 1.2))
         out = y.astype(np.float64)
         for h in present:
-            b, a = ss.iirnotch(base * h, base * h / bw, sr)
+            b, a = ss.iirnotch(fb * h, fb * h / bw, sr)
             out = ss.filtfilt(b, a, out, axis=1, padtype="even", padlen=min(out.shape[1] - 1, int(sr * 0.5)))
         return out.astype(np.float32)
-    fb = _refine_base(dsp.mono(y), sr, base, max(present))
     if ctx is not None:
         ctx["hum_hz"] = round(fb, 3)
-    return hum_subtract(y, sr, fb, present)
+    out, used = hum_subtract(y, sr, fb, present, min_stab=0.0 if p.get("all") else 0.6, info=True)
+    if ctx is not None:
+        ctx["fixed"] = len(used)
+    return out
 
 
 def _hum_present(y, sr, base, harm):
@@ -568,10 +735,50 @@ def a_deess(y, sr, p, ctx):
     return np.stack(out)
 
 
+def wpe_dereverb(y, sr, taps=16, delay=2, iters=3, nf=2048, hop=512, amount=1.0, f_lo=60.0, joint=True, cancel=None):
+    import librosa
+
+    C, n = y.shape
+    X = np.stack([librosa.stft(y[c].astype(np.float64), n_fft=nf, hop_length=hop) for c in range(C)])
+    F, T = X.shape[1], X.shape[2]
+    f = np.fft.rfftfreq(nf, 1 / sr)
+    D = X.copy()
+    groups = [list(range(C))] if joint else [[c] for c in range(C)]
+    for k in range(F):
+        if f[k] < f_lo:
+            continue
+        if cancel and k % 64 == 0 and cancel():
+            raise RuntimeError("Скасовано.")
+        for grp in groups:
+            x = X[grp, k, :]
+            M = len(grp)
+            Kd = taps * M
+            Xt = np.zeros((Kd, T), complex)
+            for d in range(taps):
+                s_ = delay + d
+                if s_ < T:
+                    Xt[d * M:(d + 1) * M, s_:] = x[:, :T - s_]
+            d_ = x.copy()
+            for _ in range(iters):
+                lam = np.mean(np.abs(d_) ** 2, axis=0)
+                lam = np.maximum(lam, 1e-3 * lam.max() + 1e-14)
+                W = Xt / lam
+                Rm = W @ Xt.conj().T
+                Pm = W @ x.conj().T
+                reg = 1e-6 * np.trace(Rm).real / Kd + 1e-14
+                G = np.linalg.solve(Rm + reg * np.eye(Kd), Pm)
+                d_ = x - G.conj().T @ Xt
+            D[grp, k, :] = x - amount * (x - d_)
+    return np.stack([librosa.istft(D[c], hop_length=hop, length=n) for c in range(C)]).astype(np.float32)
+
+
 def a_dereverb(y, sr, p, ctx):
-    nf, hop = 1024, 256
     t60 = float(p.get("t60", 1.2))
     amt = float(p.get("amount", 0.6))
+    if p.get("method", "wpe") == "wpe":
+        taps = int(np.clip(round(10 + 6 * t60), 12, 32))
+        return wpe_dereverb(y, sr, taps=taps, amount=min(1.0, amt / 0.6), joint=y.shape[0] <= 2)
+    nf, hop = 1024, 256
     floor = 10 ** (-float(p.get("floor", 14)) / 20)
     Td = int(0.05 * sr / hop) + 1
     delta = 3 * np.log(10) / t60
@@ -745,6 +952,49 @@ def a_bwext(y, sr, p, ctx):
     cut = float(p.get("cutoff", (ctx or {}).get("cutoff") or 16000))
     if cut >= sr / 2 - 300:
         return y
+    if p.get("method", "adaptive") == "simple":
+        return _bwext_simple(y, sr, cut, p)
+    lvl_db = float(p.get("amount", 0))
+    extra = float(p.get("slope", 0))
+    f = _hz_bins(sr, nf)
+    ci = int(np.searchsorted(f, cut))
+    lo_fit = int(np.searchsorted(f, cut * 0.5))
+    hi_fit = max(lo_fit + 4, int(np.searchsorted(f, cut * 0.97)))
+    span = ci - lo_fit
+    lf = np.log2(np.maximum(f, 1.0) / cut)
+    out = []
+    for ch in range(y.shape[0]):
+        X = _stft(y[ch], nf, hop)
+        mag = np.abs(X)
+        sm = nd.uniform_filter1d(mag, 9, axis=0) + 1e-12
+        ldb = 20 * np.log10(sm[lo_fit:hi_fit])
+        xs = lf[lo_fit:hi_fit]
+        xm = xs.mean()
+        slope = ((xs - xm)[:, None] * (ldb - ldb.mean(axis=0))).sum(0) / (((xs - xm) ** 2).sum() + 1e-12)
+        slope = nd.median_filter(np.clip(slope, -30.0, -3.0), 15)
+        top0 = int(np.searchsorted(f, cut * 0.88))
+        lvl = 20 * np.log10(sm[top0:hi_fit].mean(axis=0) + 1e-12) + slope * (lf[top0:hi_fit].mean())* -1
+        band = ldb.mean(axis=0)
+        active = (band > band.max() - 60).astype(float)
+        active = nd.uniform_filter1d(active, 3)
+        new = np.zeros_like(X)
+        env_src = sm[lo_fit:ci]
+        white = mag[lo_fit:ci] / env_src
+        ph = np.angle(X[lo_fit:ci])
+        for k in range(ci, f.size):
+            j = (k - ci) % max(1, span)
+            e_db = lvl + (slope - extra) * lf[k] + lvl_db
+            g = 10 ** (e_db / 20) * active
+            new[k] = white[j] * g * np.exp(1j * ph[j])
+        ramp = np.clip((np.arange(f.size) - ci + 1) / 4.0, 0, 1)[:, None]
+        Y = X.copy()
+        Y[ci:] = X[ci:] * (1 - ramp[ci:]) + new[ci:] * ramp[ci:]
+        out.append(_istft(Y, y.shape[1], hop))
+    return np.stack(out)
+
+
+def _bwext_simple(y, sr, cut, p):
+    nf, hop = 2048, 512
     lvl = 10 ** (float(p.get("amount", -6)) / 20)
     slope = float(p.get("slope", 6))
     f = _hz_bins(sr, nf)
@@ -758,11 +1008,11 @@ def a_bwext(y, sr, p, ctx):
         new = np.zeros_like(X)
         span = ci - src_lo
         for k in range(ci, f.size):
-            s = src_lo + (k - ci) % max(1, span)
+            s_ = src_lo + (k - ci) % max(1, span)
             octs = np.log2(f[k] / cut)
             g = lvl * 10 ** (-slope * octs / 20)
-            sc = mag[s] / (mag[src_lo:ci].mean(axis=0) + 1e-12)
-            new[k] = ref * sc * g * np.exp(1j * ph[s])
+            sc = mag[s_] / (mag[src_lo:ci].mean(axis=0) + 1e-12)
+            new[k] = ref * sc * g * np.exp(1j * ph[s_])
         out.append(_istft(X + new, y.shape[1], hop))
     return np.stack(out)
 

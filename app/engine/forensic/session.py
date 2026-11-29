@@ -475,7 +475,7 @@ def process(sid, tids, algo, params, sels=None, progress=None, cancel=None, labe
             ctx = _ctx_for(s, t, algo, params, sel)
             y, cx = R.run(algo, y, sr, params, sel, ctx)
             new_ops.append({"algo": algo, "params": params, "sel": sel})
-            info = {k: v for k, v in cx.items() if k in ("fixed", "hum_hz")}
+            info = {k: v for k, v in cx.items() if k in ("fixed", "hum_hz", "repeat")}
         with lock(sid):
             s = load(sid)
             t = track(s, tid)
@@ -520,7 +520,11 @@ def preview(sid, tid, algo, params, sel=None, t0=None, t1=None):
     ctx = _ctx_for(s, t, algo, params, sel)
     if "ref_y" in ctx:
         ctx["ref_y"] = np.atleast_2d(ctx["ref_y"])[:, a:b]
-    out, cx = R.run(algo, seg, sr, params, sel2, ctx)
+    if algo == "dropfill":
+        full, cx = R.run(algo, y, sr, params, sel, ctx)
+        out = full[:, a:b]
+    else:
+        out, cx = R.run(algo, seg, sr, params, sel2, ctx)
     pid = uuid.uuid4().hex[:8]
     d = sdir(sid) / "preview"
     for old in sorted(d.glob("*.wav"), key=lambda p_: p_.stat().st_mtime)[:-40]:
@@ -531,7 +535,7 @@ def preview(sid, tid, algo, params, sel=None, t0=None, t1=None):
     _write(d / f"{pid}_d.wav", diff, sr)
     La = dsp.loudness(seg, sr)["integrated"]
     Lb = dsp.loudness(out, sr)["integrated"]
-    return {"id": pid, "t0": w0, "t1": w1, "lufs_a": La, "lufs_b": Lb, "diff": dinfo, "info": {k: v for k, v in cx.items() if k in ("fixed", "hum_hz")}}
+    return {"id": pid, "t0": w0, "t1": w1, "lufs_a": La, "lufs_b": Lb, "diff": dinfo, "info": {k: v for k, v in cx.items() if k in ("fixed", "hum_hz", "repeat")}}
 
 
 def undo(sid):
@@ -674,7 +678,7 @@ def auto_run(sid, tids, mode, steps_override=None, progress=None, cancel=None):
                 if not np.isfinite(y2).all():
                     raise ValueError("нечислові значення")
                 y = y2
-                applied.append(dict(st, info={k_: v for k_, v in cx.items() if k_ in ("fixed", "hum_hz")}))
+                applied.append(dict(st, info={k_: v for k_, v in cx.items() if k_ in ("fixed", "hum_hz", "repeat")}))
             except Exception as e:
                 skipped.append(dict(st, error=str(e)))
             if progress:

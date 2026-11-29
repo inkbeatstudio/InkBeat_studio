@@ -493,7 +493,7 @@ function fxPanelRestore(body) {
         FXA.lane = "b";
         fxaPlay(r.t0);
         const pv = body.querySelector("#fx-pvres");
-        if (pv) pv.innerHTML = `Фрагмент ${fxTime(r.t0)}–${fxTime(r.t1)} грає по колу. <b>A</b> — до, <b>B</b> — після, <b>Δ</b> — що прибрано. Гучність: ${fxN(r.lufs_a, 1)} → ${fxN(r.lufs_b, 1)} LUFS · рівень різниці ${fxN(r.diff && r.diff.residual_db, 1, " дБ")}${r.info && r.info.fixed !== undefined ? ` · виправлено місць: ${r.info.fixed}` : ""}${r.info && r.info.hum_hz ? ` · гул ${fxN(r.info.hum_hz, 2)} Гц` : ""}`;
+        if (pv) pv.innerHTML = `Фрагмент ${fxTime(r.t0)}–${fxTime(r.t1)} грає по колу. <b>A</b> — до, <b>B</b> — після, <b>Δ</b> — що прибрано. Гучність: ${fxN(r.lufs_a, 1)} → ${fxN(r.lufs_b, 1)} LUFS · рівень різниці ${fxN(r.diff && r.diff.residual_db, 1, " дБ")}${r.info && r.info.fixed !== undefined ? ` · виправлено місць: ${r.info.fixed}` : ""}${r.info && r.info.hum_hz ? ` · гул ${fxN(r.info.hum_hz, 2)} Гц` : ""}${r.info && r.info.repeat ? ` · заповнено повтором з пісні: ${r.info.repeat}` : ""}`;
       } catch (er) { toast("Прослуховування не вдалося: " + er.message, true); }
       return;
     }
@@ -502,8 +502,8 @@ function fxPanelRestore(body) {
       const r = await fxJob(fxReq("POST", fxS("/process"), { tracks, algo: a.id, params, sels }), a.name);
       FXA.cache.clear();
       await fxReload();
-      const info = r.done.map((d) => d.info || {}).find((x) => x.fixed !== undefined || x.hum_hz);
-      toast(`${a.name}: готово${info && info.fixed !== undefined ? `, виправлено місць: ${info.fixed}` : ""}${info && info.hum_hz ? `, гул ${info.hum_hz.toFixed(2)} Гц` : ""}. Порівняйте A/B і перевірте аналізом.`, false, ["Аналізувати", () => fxAnalyze(tracks)]);
+      const info = r.done.map((d) => d.info || {}).find((x) => x.fixed !== undefined || x.hum_hz || x.repeat);
+      toast(`${a.name}: готово${info && info.fixed !== undefined ? `, виправлено місць: ${info.fixed}` : ""}${info && info.hum_hz ? `, гул ${info.hum_hz.toFixed(2)} Гц` : ""}${info && info.repeat ? `, заповнено повтором з пісні: ${info.repeat}` : ""}. Порівняйте A/B і перевірте аналізом.`, false, ["Аналізувати", () => fxAnalyze(tracks)]);
     } catch (er) { toast("Обробка не вдалася: " + er.message, true); }
   };
   const store = (el) => {

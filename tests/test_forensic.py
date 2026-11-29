@@ -401,5 +401,64 @@ def test_api_roundtrip(tmpdir_files):
     assert c.get("/api/forensic/s/..%2F..%2Fetc").status_code == 404
 
 
+def test_dehum_kick_dense_mix():
+    m = music(SR, 30, 1, True)
+    for base, amp in ((50.0, 0.01), (50.03, 0.01), (60.0, 0.005)):
+        y = add_hum(m, SR, base, amp)
+        out, ctx = R.run("dehum", y, SR, {}, None, {"kind": "mix"})
+        assert snr(m, out) > snr(m, y) + 15, base
+    t = np.arange(m.shape[1]) / SR
+    wob = 50 + 0.02 * np.sin(2 * np.pi * t / 20)
+    y = (m + 0.01 * np.sin(2 * np.pi * np.cumsum(wob) / SR)).astype(np.float32)
+    out, _ = R.run("dehum", y, SR, {}, None, {})
+    assert snr(m, out) > snr(m, y) + 10
+
+
+def test_dropout_repeat_fill():
+    bar = music(SR, 8, 3, True)[:, :int(SR * 1.88)]
+    loop = np.tile(bar, (1, 14))
+    for L in (0.04, 0.4, 1.0):
+        y = add_dropout(loop, SR, 17.333, L)
+        out, ctx = R.run("dropfill", y, SR, {}, None, {})
+        i0, i1 = int(17.3 * SR), int((17.333 + L + 0.03) * SR)
+        assert ctx["repeat"] == 1
+        assert snr(loop[:, i0:i1], out[:, i0:i1]) > 30, L
+
+
+def test_dereverb_no_warble():
+    from scipy.signal import fftconvolve
+
+    v = vocal(SR, 16, 3)
+    rng = np.random.default_rng(0)
+    n = int(2.0 * SR)
+    tt = np.arange(n) / SR
+    ir = rng.standard_normal(n) * np.exp(-6.9 * tt / 1.5)
+    ir[0] = 4
+    ir /= np.sqrt((ir ** 2).sum())
+    wet = np.stack([fftconvolve(v[0], ir)[:v.shape[1]]]).astype(np.float32)
+    early = np.stack([fftconvolve(v[0], ir[:int(0.03 * SR)])[:v.shape[1]]]).astype(np.float32)
+    out, _ = R.run("dereverb", wet, SR, {"t60": 1.5, "amount": 0.6}, None, {})
+    assert snr(early, out) > snr(early, wet) + 4
+    res = D.analyze(out, SR, "vocals", "v", "v")
+    assert not found(res, "warble") and not found(res, "musical_noise")
+
+
+def test_bwext_adaptive_better():
+    import librosa
+
+    full = music(SR, 20, 1, True) + (np.random.default_rng(2).standard_normal((2, SR * 20)) * 0.004).astype(np.float32)
+    cut = lowpass(full, SR, 11000)
+    out, _ = R.run("bwext", cut, SR, {"cutoff": 11000}, None, {})
+    A = np.abs(librosa.stft(dsp.mono(full), n_fft=2048)) ** 2 + 1e-10
+    f = np.fft.rfftfreq(2048, 1 / SR)
+    hb = (f > 11500) & (f < 20000)
+    lsd = lambda B: float(np.sqrt(np.mean((10 * np.log10(A[hb]) - 10 * np.log10(np.abs(librosa.stft(dsp.mono(B), n_fft=2048))[hb] ** 2 + 1e-10)) ** 2)))
+    assert lsd(out) < lsd(cut) / 3
+    lo = f < 10500
+    B = np.abs(librosa.stft(dsp.mono(out), n_fft=2048)) ** 2 + 1e-10
+    C = np.abs(librosa.stft(dsp.mono(cut), n_fft=2048)) ** 2 + 1e-10
+    assert float(np.sqrt(np.mean((10 * np.log10(B[lo]) - 10 * np.log10(C[lo])) ** 2))) < 0.5
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q", "-p", "no:cacheprovider", "-rA"]))
