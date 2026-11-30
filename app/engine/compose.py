@@ -260,7 +260,25 @@ def song(args: dict, out_dir: Path, progress=None) -> Path:
             raise ValueError("Виділіть фрагмент для перезапису (щонайменше 1 секунда).")
         payload["ranges"] = rngs
     t0 = time.time()
-    sidecar.run("song", "song", payload, progress)
+    last, reached = None, set()
+    for plan in (None, "gpu_disk", "disk"):
+        if plan in reached:
+            continue
+        if plan:
+            payload["plan"] = plan
+        try:
+            res = sidecar.run("song", "song", payload, progress)
+            if res.get("skip"):
+                continue
+            payload["plan"] = res.get("plan") or plan
+            break
+        except sidecar.CrashError as e:
+            last = e
+            reached.add((e.stage or "").split(" ")[0] or (plan or ""))
+            out.unlink(missing_ok=True)
+            continue
+    else:
+        raise RuntimeError(f"{last} Генерація не вдалася навіть в найекономнішому режимі: закрийте інші програми, збільште файл підкачки Windows до 16 ГБ і спробуйте коротшу тривалість.")
     if not out.exists() or out.stat().st_size < 1000:
         raise RuntimeError("Генерація не дала результату. Спробуйте ще раз з іншим описом.")
     (out.with_suffix(".json")).write_text(json.dumps({**{k: v for k, v in payload.items() if k not in ("models", "out")}, "title": title, "seconds_spent": round(time.time() - t0, 1)},

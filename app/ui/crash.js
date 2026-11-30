@@ -37,7 +37,7 @@ async function crCheck() {
   const r = await api.get("/api/reports").catch(() => null);
   if (!r) return;
   const dismissed = new Set(UIP.crDismissed || []);
-  const fresh = (r.items || []).filter((i) => !i.sent && !CR.seen.has(i.id) && !dismissed.has(i.id));
+  const fresh = (r.items || []).filter((i) => !i.sent && !i.old && !CR.seen.has(i.id) && !dismissed.has(i.id));
   if (!fresh.length) return;
   fresh.forEach((i) => CR.seen.add(i.id));
   if (crMode() === "auto" && r.report_url) {
@@ -103,7 +103,7 @@ function openReports() {
     const r = await api.get("/api/reports").catch(() => ({ items: [] }));
     const its = r.items || [];
     const m = careModalBox("crl-modal", "Журнал помилок", `<p class="muted small">${tr("Помилки, які програма зафіксувала на цьому комп'ютері. Нічого не надсилається без вашої згоди.")}</p>
-      <div class="sb-list">${its.map((i) => `<div class="sb-row"><span class="muted small">${escapeHtml(i.at)}</span><div class="cr-msg"><b>${escapeHtml(i.message.slice(0, 160))}</b>${i.context && i.context.where ? `<span class="muted small">${tr("Дія")}: ${escapeHtml(i.context.where)}</span>` : ""}${i.stack ? `<details><summary class="muted small">${tr("Технічні подробиці")}</summary><pre>${escapeHtml(i.stack.split("\n").slice(-14).join("\n"))}</pre></details>` : ""}</div><span class="spacer"></span>${i.sent ? `<span class="ok small">${tr("надіслано")}</span>` : `<button class="btn ghost sm" data-id="${escapeHtml(i.id)}">${tr("Надіслати")}</button>`}</div>`).join("") || `<div class="dock-empty">${tr("Помилок немає.")}</div>`}</div>
+      <div class="sb-list">${its.map((i) => `<div class="sb-row${i.old ? " cr-old" : ""}"><span class="muted small">${escapeHtml(i.at)}<br>${i.v ? escapeHtml(i.v) : tr("старіша версія")}${i.old ? `<br><span data-hint="${tr("Помилка сталася до оновлення. Якщо вона більше не повторюється, її вже виправлено")}">${tr("до оновлення")}</span>` : ""}</span><div class="cr-msg"><b>${escapeHtml(i.message.slice(0, 160))}</b>${i.context && i.context.where ? `<span class="muted small">${tr("Дія")}: ${escapeHtml(i.context.where)}</span>` : ""}${i.stack ? `<details><summary class="muted small">${tr("Технічні подробиці")}</summary><pre>${escapeHtml(i.stack.split("\n").slice(-14).join("\n"))}</pre></details>` : ""}</div><span class="spacer"></span>${i.sent ? `<span class="ok small">${tr("надіслано")}</span>` : `<button class="btn ghost sm" data-id="${escapeHtml(i.id)}">${tr("Надіслати")}</button>`}</div>`).join("") || `<div class="dock-empty">${tr("Помилок немає.")}</div>`}</div>
       <div class="modal-actions"><button class="btn ghost" id="crl-clear">${tr("Очистити журнал")}</button><button class="btn primary" data-k="x">${tr("Закрити")}</button></div>`);
     $$("[data-id]", m).forEach((b) => b.onclick = () => { m.hidden = true; crReview([b.dataset.id]); });
     $("#crl-clear", m).onclick = async () => { await api.post("/api/reports/clear", {}); m.hidden = true; toast(tr("Журнал очищено.")); };

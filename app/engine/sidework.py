@@ -104,12 +104,12 @@ LADDER_CPU = ["full", "half", "disk"]
 LADDER_GPU = ["gpu", "gpu_low", "gpu_disk"]
 
 
-def song_device():
+def song_device(allow_gpu: bool = True):
     import torch
 
-    if torch.cuda.is_available():
+    if allow_gpu and torch.cuda.is_available():
         p = torch.cuda.get_device_properties(0)
-        if p.total_memory >= 5.5 * 2 ** 30 and (p.major, p.minor) >= (7, 0):
+        if p.total_memory >= 1.8 * 2 ** 30 and (p.major, p.minor) >= (5, 0):
             return "cuda", p.total_memory / 2 ** 30
         return "cpu", 0.0
     mps = getattr(torch.backends, "mps", None)
@@ -122,6 +122,8 @@ def memory_plan(dev: str, vram_gb: float, ram: float) -> str:
     if dev == "cuda":
         if vram_gb >= 15.5:
             return "gpu"
+        if vram_gb < 5.5:
+            return "gpu_disk"
         return "gpu_low" if ram >= 9 else "gpu_disk"
     if ram >= 22:
         return "full"
@@ -183,8 +185,11 @@ def song(a: dict) -> dict:
     import torch
 
     root = a["models"]
-    dev, vram_gb = song_device()
-    plan = a.get("plan") or memory_plan(dev, vram_gb, ram_gb())
+    want = a.get("plan")
+    dev, vram_gb = song_device(allow_gpu=want not in LADDER_CPU)
+    if want in LADDER_GPU and dev != "cuda":
+        return {"skip": True}
+    plan = want if (want in LADDER_GPU and dev == "cuda") or (want in LADDER_CPU and dev != "cuda") else memory_plan(dev, vram_gb, ram_gb())
     say(0.02)
     steps = int(a.get("steps") or 8)
 
@@ -197,7 +202,8 @@ def song(a: dict) -> dict:
     kw = dict(prompt=a.get("prompt") or "", lyrics=a.get("lyrics") or "[Instrumental]", duration=int(a.get("duration") or 60),
               bpm=int(a["bpm"]) if a.get("bpm") else None, keyscale=a.get("key") or None, timesignature=str(a.get("ts") or "4"),
               vocal_language=a.get("lang") or "unknown", seed=int(a["seed"]) if a.get("seed") not in (None, "") else None,
-              num_inference_steps=steps, progress_bar_cmd=bar, cfg_scale=float(a.get("cfg") or 1.0), task_type=a.get("task") or "text2music")
+              num_inference_steps=steps, progress_bar_cmd=bar, cfg_scale=float(a.get("cfg") or 1.0), task_type=a.get("task") or "text2music",
+              tiled=True, tile_size=512 if plan in ("gpu", "full") else 64, tile_stride=448 if plan in ("gpu", "full") else 48)
     if a.get("src"):
         kw["src_audio"] = torch.from_numpy(_load_audio(a["src"], 48000))
     if kw["task_type"] == "cover":
@@ -212,6 +218,8 @@ def song(a: dict) -> dict:
     for step in order:
         pipe = None
         try:
+            print(f"plan {step} on {dev}", file=sys.stderr, flush=True)
+            kw["tile_size"], kw["tile_stride"] = (512, 448) if step in ("gpu", "full") else (64, 48)
             pipe = _song_pipe(root, dev, step)
             say(0.15)
             with torch.no_grad():

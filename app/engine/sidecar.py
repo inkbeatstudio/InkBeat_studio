@@ -189,7 +189,14 @@ def remove(key: str):
     shutil.rmtree(env_dir(key), ignore_errors=True)
 
 
-BOOT = ("import sys,json\n"
+class CrashError(RuntimeError):
+    def __init__(self, msg: str, stage: str = ""):
+        super().__init__(msg)
+        self.stage = stage
+
+
+BOOT = ("import sys,json,faulthandler\n"
+        "faulthandler.enable(file=sys.stderr, all_threads=False)\n"
         "sys.path[:0]=[{env!r},{root!r}]\n"
         "from app.engine.sidework import main\n"
         "main()\n")
@@ -205,9 +212,12 @@ def run(key: str, task: str, args: dict, progress=None, timeout: float = 6 * 360
     p = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                          text=True, encoding="utf-8", errors="replace", creationflags=_flags(), env=e, cwd=str(ROOT_DIR))
     err: list[str] = []
+    stage = [""]
 
     def drain():
         for line in p.stderr:
+            if line.startswith("plan "):
+                stage[0] = line[5:].strip()
             err.append(line.rstrip())
             del err[:-40]
 
@@ -230,8 +240,15 @@ def run(key: str, task: str, args: dict, progress=None, timeout: float = 6 * 360
             raise RuntimeError("Обробка триває задовго й була зупинена.")
     p.wait()
     if result is None:
-        tail = [x for x in err if x.strip()]
-        raise RuntimeError(tail[-1][-300:] if tail else "Обробка несподівано зупинилась.")
+        tail = [x for x in err if x.strip() and not x.startswith("plan ")]
+        code = p.returncode
+        hint = f" (код {code & 0xFFFFFFFF:#x})" if code else ""
+        low = " ".join(tail).lower()
+        if any(w in low for w in ("1455", "paging file", "memoryerror", "bad_alloc", "out of memory", "not enough memory")) or (code or 0) & 0xFFFFFFFF in (0xC0000017, 0xC000012D, 0xE06D7363, 0xC0000409) or code in (-9, 137):
+            raise CrashError("Процес закрився через нестачу пам'яті" + hint + ".", stage[0])
+        raise CrashError(("Обробка несподівано зупинилась" + hint + ". ") + (tail[-1][-240:] if tail else ""), stage[0])
     if result.get("error"):
+        if "пам'яті" in result["error"]:
+            raise CrashError(result["error"], stage[0])
         raise RuntimeError(result["error"])
     return result

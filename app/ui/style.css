@@ -2001,3 +2001,4 @@ kbd{font-family:var(--mono);font-size:12px;background:var(--bg2);border:1px soli
 .lyr-acts{display:flex;gap:8px;margin:6px 0}
 .ly-top{display:flex;gap:12px;align-items:flex-start;justify-content:space-between}
 .ly-top p{margin:0}
+.sb-row.cr-old{opacity:.55}

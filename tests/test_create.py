@@ -290,7 +290,7 @@ def test_song_memory_plans_and_fallback(tmp_path, monkeypatch):
     from app.engine import sidework as W
 
     assert W.memory_plan("cpu", 0, 7.5) == "disk" and W.memory_plan("cpu", 0, 12) == "half" and W.memory_plan("cpu", 0, 32) == "full"
-    assert W.memory_plan("cuda", 8, 16) == "gpu_low" and W.memory_plan("cuda", 8, 6) == "gpu_disk" and W.memory_plan("cuda", 24, 6) == "gpu"
+    assert W.memory_plan("cuda", 8, 16) == "gpu_low" and W.memory_plan("cuda", 8, 6) == "gpu_disk" and W.memory_plan("cuda", 24, 6) == "gpu" and W.memory_plan("cuda", 2, 16) == "gpu_disk"
     assert W._vram("disk", "cpu", torch)["offload_device"] == "disk" and W._vram("half", "cpu", torch)["offload_dtype"] == torch.bfloat16
     assert W.low_memory(RuntimeError("The paging file is too small for this operation to complete. (os error 1455)"))
     assert not W.low_memory(ValueError("bad lyrics"))
@@ -308,7 +308,7 @@ def test_song_memory_plans_and_fallback(tmp_path, monkeypatch):
         return Pipe()
 
     monkeypatch.setattr(W, "_song_pipe", fake_pipe)
-    monkeypatch.setattr(W, "song_device", lambda: ("cpu", 0.0))
+    monkeypatch.setattr(W, "song_device", lambda **kw: ("cpu", 0.0))
     monkeypatch.setattr(W, "ram_gb", lambda: 12.0)
     monkeypatch.setattr(W, "say", lambda f: None)
     out = tmp_path / "s.wav"
@@ -319,3 +319,64 @@ def test_song_memory_plans_and_fallback(tmp_path, monkeypatch):
     with pytest.raises(MemoryError):
         W.song({"models": str(tmp_path), "out": str(out), "prompt": "pop", "duration": 10})
     assert tried == ["half", "disk"]
+
+
+def test_reports_keep_their_version(tmp_path, monkeypatch):
+    from app.engine import reports as R
+
+    monkeypatch.setattr(R, "LOG", tmp_path / "e.jsonl")
+    monkeypatch.setattr(R, "DIR", tmp_path)
+    (tmp_path / "e.jsonl").write_text(json.dumps({"id": "old1", "at": "2026-11-30 15:40:59", "kind": "engine", "message": "RuntimeError: paging", "stack": "", "context": {}, "sent": False}) + "\n", encoding="utf-8")
+    new = R.record("engine", "RuntimeError: fresh")
+    its = {i["id"]: i for i in R.items()}
+    assert its["old1"]["old"] and not its[new["id"]]["old"] and its[new["id"]]["v"] == R.UPD.VERSION
+    txt = R.compose(["old1"])["text"]
+    assert "версія старіша (до оновлення)" in txt
+    assert f"версія {R.UPD.VERSION}]" in R.compose([new["id"]])["text"]
+
+
+def test_song_retries_after_crash(tmp_path, monkeypatch):
+    from app.engine import compose as CM
+    from app.engine import sidecar as SC
+
+    monkeypatch.setattr(CM, "need", lambda k: None)
+    seen = []
+
+    def run(key, task, args, progress=None, **kw):
+        seen.append(args.get("plan"))
+        if args.get("plan") is None:
+            raise SC.CrashError("Процес закрився через нестачу пам'яті (код 0xc0000409).", "gpu_low on cuda")
+        if args["plan"] == "gpu_disk":
+            raise SC.CrashError("Обробка несподівано зупинилась.", "gpu_disk on cuda")
+        Path(args["out"]).write_bytes(b"\0" * 5000)
+        return {"plan": "disk"}
+
+    monkeypatch.setattr(SC, "run", run)
+    out = CM.song({"prompt": "pop", "duration": 20}, tmp_path)
+    assert seen == [None, "gpu_disk", "disk"] and out.exists()
+    seen.clear()
+
+    def run2(key, task, args, progress=None, **kw):
+        seen.append(args.get("plan"))
+        if args.get("plan") == "gpu_disk":
+            return {"skip": True}
+        raise SC.CrashError("Процес закрився через нестачу пам'яті.", "disk on cpu")
+
+    monkeypatch.setattr(SC, "run", run2)
+    with pytest.raises(RuntimeError, match="найекономнішому"):
+        CM.song({"prompt": "pop", "duration": 20}, tmp_path)
+    assert seen == [None, "gpu_disk"]
+
+
+def test_sidecar_reports_native_crash(tmp_path, monkeypatch):
+    from app.engine import sidecar as SC
+
+    monkeypatch.setattr(SC, "base", lambda: tmp_path)
+    d = tmp_path / "c"
+    d.mkdir()
+    (d / "inkbeat_env.json").write_text("{}", encoding="utf-8")
+    (d / "app").mkdir()
+    monkeypatch.setattr(SC, "BOOT", "import sys,os\nsys.stderr.write('plan disk on cpu\\n');sys.stderr.flush()\nos._exit(3)\n")
+    with pytest.raises(SC.CrashError) as e:
+        SC.run("c", "probe", {})
+    assert "код 0x3" in str(e.value) and e.value.stage == "disk on cpu"

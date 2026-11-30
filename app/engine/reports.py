@@ -63,7 +63,7 @@ def system_info() -> dict:
 
 
 def record(kind: str, message: str, stack: str = "", context: dict | None = None) -> dict:
-    item = {"id": uuid.uuid4().hex[:10], "at": time.strftime("%Y-%m-%d %H:%M:%S"), "kind": kind,
+    item = {"id": uuid.uuid4().hex[:10], "at": time.strftime("%Y-%m-%d %H:%M:%S"), "kind": kind, "v": UPD.VERSION,
             "message": _scrub(message)[:600], "stack": _scrub(stack), "context": {k: _scrub(str(v))[:300] for k, v in (context or {}).items()},
             "sent": False}
     with _LOCK:
@@ -86,9 +86,11 @@ def items() -> list:
     out = []
     for line in LOG.read_text(encoding="utf-8", errors="replace").splitlines():
         try:
-            out.append(json.loads(line))
+            it = json.loads(line)
         except Exception:
-            pass
+            continue
+        it["old"] = it.get("v") != UPD.VERSION
+        out.append(it)
     return out[::-1]
 
 
@@ -103,6 +105,7 @@ def _mark_sent(ids):
     with _LOCK:
         its = items()[::-1]
         for it in its:
+            it.pop("old", None)
             if it["id"] in ids:
                 it["sent"] = True
         LOG.write_text("\n".join(json.dumps(i, ensure_ascii=False) for i in its) + ("\n" if its else ""), encoding="utf-8")
@@ -117,7 +120,9 @@ def compose(ids: list, note: str = "") -> dict:
         parts.append("Що робив користувач: " + _scrub(note)[:1000])
     for it in sel:
         ctx = ", ".join(f"{k}={v}" for k, v in it.get("context", {}).items())
-        parts.append(f"[{it['at']}] {it['kind']}: {it['message']}" + (f"\n{ctx}" if ctx else "") + (f"\n{it['stack'][:3000]}" if it.get("stack") else ""))
+        ver = it.get("v") or "старіша"
+        tag = f" · версія {ver}" + (" (до оновлення)" if ver != info["version"] else "")
+        parts.append(f"[{it['at']}{tag}] {it['kind']}: {it['message']}" + (f"\n{ctx}" if ctx else "") + (f"\n{it['stack'][:3000]}" if it.get("stack") else ""))
     return {"text": "\n\n".join(parts), "ids": [i["id"] for i in sel], "title": (sel[0]["message"][:90] if sel else "Помилка")}
 
 
