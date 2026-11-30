@@ -282,3 +282,40 @@ console.log(JSON.stringify([a,b]));
     r = subprocess.run(["node", "-e", script, str(ROOT / "app" / "ui" / "modules.js")], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr[-400:]
     assert json.loads(r.stdout.strip()) == [[], ["clap"]]
+
+
+def test_song_memory_plans_and_fallback(tmp_path, monkeypatch):
+    import torch
+
+    from app.engine import sidework as W
+
+    assert W.memory_plan("cpu", 0, 7.5) == "disk" and W.memory_plan("cpu", 0, 12) == "half" and W.memory_plan("cpu", 0, 32) == "full"
+    assert W.memory_plan("cuda", 8, 16) == "gpu_low" and W.memory_plan("cuda", 8, 6) == "gpu_disk" and W.memory_plan("cuda", 24, 6) == "gpu"
+    assert W._vram("disk", "cpu", torch)["offload_device"] == "disk" and W._vram("half", "cpu", torch)["offload_dtype"] == torch.bfloat16
+    assert W.low_memory(RuntimeError("The paging file is too small for this operation to complete. (os error 1455)"))
+    assert not W.low_memory(ValueError("bad lyrics"))
+    assert "файл підкачки" in W.clean("The paging file is too small for this operation to complete. (os error 1455)")
+    tried = []
+
+    class Pipe:
+        def __call__(self, **kw):
+            return torch.zeros(2, 48000)
+
+    def fake_pipe(root, dev, plan):
+        tried.append(plan)
+        if plan != "disk":
+            raise RuntimeError("The paging file is too small for this operation to complete. (os error 1455)")
+        return Pipe()
+
+    monkeypatch.setattr(W, "_song_pipe", fake_pipe)
+    monkeypatch.setattr(W, "song_device", lambda: ("cpu", 0.0))
+    monkeypatch.setattr(W, "ram_gb", lambda: 12.0)
+    monkeypatch.setattr(W, "say", lambda f: None)
+    out = tmp_path / "s.wav"
+    r = W.song({"models": str(tmp_path), "out": str(out), "prompt": "pop", "duration": 10})
+    assert tried == ["half", "disk"] and r["plan"] == "disk" and out.exists()
+    tried.clear()
+    monkeypatch.setattr(W, "_song_pipe", lambda root, dev, plan: tried.append(plan) or (_ for _ in ()).throw(RuntimeError("os error 1455")))
+    with pytest.raises(MemoryError):
+        W.song({"models": str(tmp_path), "out": str(out), "prompt": "pop", "duration": 10})
+    assert tried == ["half", "disk"]

@@ -188,7 +188,8 @@ def gpu_ok() -> bool:
         import torch
 
         if torch.cuda.is_available():
-            return torch.cuda.get_device_properties(0).total_memory >= 5.5 * 2 ** 30
+            p = torch.cuda.get_device_properties(0)
+            return p.total_memory >= 5.5 * 2 ** 30 and (p.major, p.minor) >= (7, 0)
         mps = getattr(torch.backends, "mps", None)
         return bool(mps is not None and mps.is_available())
     except Exception:

@@ -306,7 +306,7 @@ async function setExtra(box) {
   if (!st) { box.innerHTML = setHead("Додаткові модулі", "") + `<p class="warn">${tr("Не вдалося отримати стан модулів.")}</p>`; return; }
   const cards = (st.order || Object.keys(st.models)).map((k) => [k, st.models[k]]).map(([k, m]) => {
     const size = m.size ? "≈ " + setFmt(m.size) : tr("кілька сотень МБ");
-    const gpuNote = m.gpu && !st.gpu && !m.ready && !m.running ? `<div class="small muted">${tr("Відеокарту не знайдено, тому автоматично не встановлюється. Можна встановити вручну — працюватиме повільно.")}</div>` : "";
+    const gpuNote = m.gpu && !st.gpu && !m.ready && !m.running ? `<div class="small muted">${tr("Підходящої відеокарти немає (потрібна NVIDIA від 6 ГБ), тому автоматично не встановлюється. Можна встановити вручну — працюватиме повільно.")}</div>` : "";
     const state = m.ready ? `<span class="ok">${tr("Встановлено")}</span>` : m.running ? `${tr("Завантажую")}… ${Math.round((m.progress || 0) * 100)}%<div class="pbar"><div style="width:${Math.round((m.progress || 0) * 100)}%"></div></div>` : m.error ? `<span class="warn">${tr("Не вдалося")}: ${escapeHtml(m.error.slice(0, 160))}</span>` : `<span class="muted">${tr("Не встановлено")} · ${size}</span>`;
     const btn = m.ready ? (!m.removable ? "" : `<button class="btn ghost sm" data-xr="${k}" data-hint="${escapeHtml(tr("Видалити файл моделі з диска. Встановити знову можна будь-коли"))}">${tr("Видалити")}</button>`)
       : m.running ? "" : `<button class="btn primary sm" data-xi="${k}" data-hint="${escapeHtml(tr("Завантажити модуль у фоні. Можна закрити вікно і працювати далі; якщо зв'язок обірветься, наступна спроба продовжить з місця зупинки"))}">${m.error ? tr("Спробувати ще раз") : tr("Встановити")}</button>`;

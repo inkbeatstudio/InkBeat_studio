@@ -21,8 +21,10 @@ def clean(msg: str) -> str:
     low = msg.lower()
     if any(w in low for w in ("connection", "timed out", "resolve", "network", "ssl", "proxy", "403", "404", "502", "503")):
         return "Не вдалося завантажити дані: перевірте інтернет і спробуйте ще раз."
-    if "out of memory" in low or "cuda error" in low:
+    if "cuda" in low and ("out of memory" in low or "cuda error" in low):
         return "Не вистачило пам'яті відеокарти. Зменште тривалість або закрийте інші програми й спробуйте ще раз."
+    if any(w in low for w in ("1455", "paging file", "out of memory", "can't allocate", "cannot allocate", "not enough memory", "defaultcpuallocator", "bad_alloc", "memoryerror")):
+        return "Не вистачило оперативної пам'яті навіть в економному режимі. Закрийте браузер та інші програми або збільште файл підкачки Windows (Параметри → Система → Про систему → Додаткові параметри системи → Швидкодія → Параметри → Додатково → Віртуальна пам'ять: «Розмір за вибором системи» або 16 ГБ) і спробуйте ще раз."
     return msg
 
 
@@ -79,29 +81,111 @@ def _load_audio(path: str, sr: int, mono: bool = False):
     return y.astype("float32")
 
 
-def song(a: dict) -> dict:
-    import numpy as np
-    import soundfile as sf
+def ram_gb() -> float:
+    try:
+        if os.name == "nt":
+            import ctypes
+
+            class MS(ctypes.Structure):
+                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong), ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                            ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong), ("ullTotalVirtual", ctypes.c_ulonglong),
+                            ("ullAvailVirtual", ctypes.c_ulonglong), ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+
+            m = MS()
+            m.dwLength = ctypes.sizeof(MS)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+            return min(m.ullAvailPhys + 2 * 2 ** 30, m.ullAvailPageFile) / 2 ** 30
+        return os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 2 ** 30
+    except Exception:
+        return 8.0
+
+
+LADDER_CPU = ["full", "half", "disk"]
+LADDER_GPU = ["gpu", "gpu_low", "gpu_disk"]
+
+
+def song_device():
+    import torch
+
+    if torch.cuda.is_available():
+        p = torch.cuda.get_device_properties(0)
+        if p.total_memory >= 5.5 * 2 ** 30 and (p.major, p.minor) >= (7, 0):
+            return "cuda", p.total_memory / 2 ** 30
+        return "cpu", 0.0
+    mps = getattr(torch.backends, "mps", None)
+    if mps is not None and mps.is_available():
+        return "mps", 0.0
+    return "cpu", 0.0
+
+
+def memory_plan(dev: str, vram_gb: float, ram: float) -> str:
+    if dev == "cuda":
+        if vram_gb >= 15.5:
+            return "gpu"
+        return "gpu_low" if ram >= 9 else "gpu_disk"
+    if ram >= 22:
+        return "full"
+    if ram >= 9:
+        return "half"
+    return "disk"
+
+
+def _gpu_dtype(torch):
+    return torch.bfloat16 if torch.cuda.is_available() and torch.cuda.is_bf16_supported() else torch.float32
+
+
+def _vram(plan: str, dev: str, torch):
+    bf, f32 = torch.bfloat16, torch.float32
+    if plan == "gpu_low":
+        c = _gpu_dtype(torch)
+        return {"offload_device": "cpu", "offload_dtype": bf, "onload_device": "cpu", "onload_dtype": bf,
+                "preparing_device": dev, "preparing_dtype": c, "computation_device": dev, "computation_dtype": c}
+    if plan == "gpu_disk":
+        c = _gpu_dtype(torch)
+        return {"offload_device": "disk", "offload_dtype": "disk", "onload_device": "disk", "onload_dtype": "disk",
+                "preparing_device": "disk", "preparing_dtype": "disk", "computation_device": dev, "computation_dtype": c}
+    if plan == "half":
+        return {"offload_device": "cpu", "offload_dtype": bf, "onload_device": "cpu", "onload_dtype": bf,
+                "preparing_device": "cpu", "preparing_dtype": bf, "computation_device": dev, "computation_dtype": f32}
+    if plan == "disk":
+        return {"offload_device": "disk", "offload_dtype": "disk", "onload_device": "disk", "onload_dtype": "disk",
+                "preparing_device": "disk", "preparing_dtype": "disk", "computation_device": dev, "computation_dtype": f32}
+    return {}
+
+
+def _song_pipe(root: str, dev: str, plan: str):
     import torch
     from diffsynth.core.loader.config import ModelConfig
     from diffsynth.pipelines.ace_step import AceStepPipeline
 
-    root = a["models"]
-    dev = device()
-    dtype = torch.bfloat16 if dev == "cuda" else torch.float32
-    low = dev == "cuda" and torch.cuda.get_device_properties(0).total_memory < 15.5 * 2 ** 30
-    vram = {"offload_device": "cpu", "offload_dtype": dtype, "onload_device": "cpu", "onload_dtype": dtype,
-            "preparing_device": dev, "preparing_dtype": dtype, "computation_device": dev, "computation_dtype": dtype} if low else {}
+    dtype = _gpu_dtype(torch) if dev == "cuda" else torch.float32
+    vram = _vram(plan, dev, torch)
     cfg = lambda pat: ModelConfig(model_id=SONG_REPO, origin_file_pattern=pat, local_model_path=root, skip_download=True, **vram)
-    say(0.02)
-    pipe = AceStepPipeline.from_pretrained(
+    return AceStepPipeline.from_pretrained(
         torch_dtype=dtype, device=dev,
         model_configs=[cfg("acestep-v15-turbo/model.safetensors"), cfg("Qwen3-Embedding-0.6B/model.safetensors"), cfg("vae/diffusion_pytorch_model.safetensors")],
         text_tokenizer_config=ModelConfig(model_id=SONG_REPO, origin_file_pattern="Qwen3-Embedding-0.6B/", local_model_path=root, skip_download=True),
         silence_latent_config=ModelConfig(model_id=SONG_REPO, origin_file_pattern="acestep-v15-turbo/silence_latent.pt", local_model_path=root, skip_download=True),
-        vram_limit=(torch.cuda.mem_get_info()[1] / 2 ** 30 - 0.8) if low else None,
+        vram_limit=(torch.cuda.mem_get_info()[1] / 2 ** 30 - 0.8) if plan in ("gpu_low", "gpu_disk") else None,
     )
-    say(0.15)
+
+
+def low_memory(e: BaseException) -> bool:
+    t = f"{type(e).__name__} {e}".lower()
+    return isinstance(e, MemoryError) or any(w in t for w in ("1455", "paging file", "out of memory", "can't allocate", "cannot allocate", "not enough memory", "defaultcpuallocator", "bad_alloc"))
+
+
+def song(a: dict) -> dict:
+    import gc
+
+    import numpy as np
+    import soundfile as sf
+    import torch
+
+    root = a["models"]
+    dev, vram_gb = song_device()
+    plan = a.get("plan") or memory_plan(dev, vram_gb, ram_gb())
+    say(0.02)
     steps = int(a.get("steps") or 8)
 
     def bar(it):
@@ -122,8 +206,27 @@ def song(a: dict) -> dict:
     if kw["task_type"] == "repaint":
         kw["repainting_ranges"] = [tuple(map(float, r)) for r in a.get("ranges") or []]
         kw["repainting_strength"] = float(a.get("strength", 1.0))
-    with torch.no_grad():
-        audio = pipe(**kw)
+    ladder = LADDER_GPU if plan in LADDER_GPU else LADDER_CPU
+    order = ladder[ladder.index(plan):] if plan in ladder else [plan]
+    audio, last = None, None
+    for step in order:
+        pipe = None
+        try:
+            pipe = _song_pipe(root, dev, step)
+            say(0.15)
+            with torch.no_grad():
+                audio = pipe(**kw)
+            plan = step
+            break
+        except Exception as e:
+            if not low_memory(e):
+                raise
+            last = e
+            pipe = None
+            gc.collect()
+            say(0.03)
+    if audio is None:
+        raise MemoryError(str(last) if last else "out of memory")
     y = audio.detach().float().cpu().numpy()
     while y.ndim > 2:
         y = y[0]
@@ -131,7 +234,7 @@ def song(a: dict) -> dict:
         y = y.T
     sf.write(a["out"], np.ascontiguousarray(y.T), 48000, subtype="PCM_24")
     say(1.0)
-    return {"path": a["out"], "sr": 48000, "seconds": round(y.shape[-1] / 48000, 2)}
+    return {"path": a["out"], "sr": 48000, "seconds": round(y.shape[-1] / 48000, 2), "plan": plan}
 
 
 def _clap(a: dict):
@@ -266,9 +369,11 @@ def main():
     req = json.loads(sys.stdin.read() or "{}")
     try:
         res = TASKS[req["task"]](req.get("args") or {})
-    except Exception as e:
+    except BaseException as e:
         msg = str(e).strip().splitlines()[-1] if str(e).strip() else type(e).__name__
-        res = {"error": clean(msg)[-300:]}
+        if isinstance(e, MemoryError):
+            msg = "MemoryError " + msg
+        res = {"error": clean(msg)[-600:]}
     sys.stdout.write("@@R " + json.dumps(res, ensure_ascii=False) + "\n")
     sys.stdout.flush()
     os._exit(0)
