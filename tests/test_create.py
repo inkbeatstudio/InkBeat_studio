@@ -248,9 +248,9 @@ console.log(JSON.stringify(out));
 def test_create_code_has_no_comments():
     import re
 
-    for f in ("tabs.js", "create.js"):
+    for f in ("tabs.js", "create.js", "launchpad.js", "loopstation.js"):
         src = (ROOT / "app" / "ui" / f).read_text(encoding="utf-8")
-        assert not re.search(r"(^|\s)//\s", src) and "/*" not in src, f
+        assert not re.search(r"(^|\s)//\s", src) and not re.search(r"/\*(?![\"'`])", src), f
 
 
 def test_new_scripts_do_not_clash_with_globals():
@@ -264,7 +264,7 @@ def test_new_scripts_do_not_clash_with_globals():
             continue
         for name in rx.findall(f.read_text(encoding="utf-8")):
             owners.setdefault(name, set()).add(f.name)
-    clash = {n: o for n, o in owners.items() if len(o) > 1 and o & {"tabs.js", "create.js", "hear.js"}}
+    clash = {n: o for n, o in owners.items() if len(o) > 1 and o & {"tabs.js", "create.js", "hear.js", "launchpad.js", "loopstation.js"}}
     assert not clash, clash
 
 
@@ -289,9 +289,11 @@ def test_song_memory_plans_and_fallback(tmp_path, monkeypatch):
 
     from app.engine import sidework as W
 
-    assert W.memory_plan("cpu", 0, 7.5) == "disk" and W.memory_plan("cpu", 0, 12) == "half" and W.memory_plan("cpu", 0, 32) == "full"
-    assert W.memory_plan("cuda", 8, 16) == "gpu_low" and W.memory_plan("cuda", 8, 6) == "gpu_disk" and W.memory_plan("cuda", 24, 6) == "gpu" and W.memory_plan("cuda", 2, 16) == "gpu_disk"
-    assert W._vram("disk", "cpu", torch)["offload_device"] == "disk" and W._vram("half", "cpu", torch)["offload_dtype"] == torch.bfloat16
+    assert W.memory_plan("cpu", 0, 7.5) == "fp8" and W.memory_plan("cpu", 0, 12) == "half" and W.memory_plan("cpu", 0, 32) == "full"
+    assert W.memory_plan("cuda", 8, 16) == "gpu_low" and W.memory_plan("cuda", 8, 6) == "gpu_fp8" and W.memory_plan("cuda", 24, 16) == "gpu" and W.memory_plan("cuda", 2, 16) == "gpu_low"
+    assert W._vram("fp8", "cpu", torch)["offload_dtype"] == torch.float8_e4m3fn and W._vram("fp8", "cpu", torch, True)["offload_dtype"] == torch.bfloat16
+    assert W._vram("half", "cpu", torch)["offload_dtype"] == torch.bfloat16 and W._vram("gpu_fp8", "cuda", torch)["computation_device"] == "cuda"
+    assert not any(v == "disk" for p in ("fp8", "half", "gpu_low", "gpu_fp8") for v in W._vram(p, "cpu", torch).values())
     assert W.low_memory(RuntimeError("The paging file is too small for this operation to complete. (os error 1455)"))
     assert not W.low_memory(ValueError("bad lyrics"))
     assert "файл підкачки" in W.clean("The paging file is too small for this operation to complete. (os error 1455)")
@@ -303,7 +305,7 @@ def test_song_memory_plans_and_fallback(tmp_path, monkeypatch):
 
     def fake_pipe(root, dev, plan):
         tried.append(plan)
-        if plan != "disk":
+        if plan != "fp8":
             raise RuntimeError("The paging file is too small for this operation to complete. (os error 1455)")
         return Pipe()
 
@@ -313,12 +315,12 @@ def test_song_memory_plans_and_fallback(tmp_path, monkeypatch):
     monkeypatch.setattr(W, "say", lambda f: None)
     out = tmp_path / "s.wav"
     r = W.song({"models": str(tmp_path), "out": str(out), "prompt": "pop", "duration": 10})
-    assert tried == ["half", "disk"] and r["plan"] == "disk" and out.exists()
+    assert tried == ["half", "fp8"] and r["plan"] == "fp8" and out.exists()
     tried.clear()
     monkeypatch.setattr(W, "_song_pipe", lambda root, dev, plan: tried.append(plan) or (_ for _ in ()).throw(RuntimeError("os error 1455")))
     with pytest.raises(MemoryError):
         W.song({"models": str(tmp_path), "out": str(out), "prompt": "pop", "duration": 10})
-    assert tried == ["half", "disk"]
+    assert tried == ["half", "fp8"]
 
 
 def test_reports_keep_their_version(tmp_path, monkeypatch):
@@ -346,26 +348,26 @@ def test_song_retries_after_crash(tmp_path, monkeypatch):
         seen.append(args.get("plan"))
         if args.get("plan") is None:
             raise SC.CrashError("Процес закрився через нестачу пам'яті (код 0xc0000409).", "gpu_low on cuda")
-        if args["plan"] == "gpu_disk":
-            raise SC.CrashError("Обробка несподівано зупинилась.", "gpu_disk on cuda")
+        if args["plan"] == "gpu_fp8":
+            raise SC.CrashError("Обробка несподівано зупинилась.", "gpu_fp8 on cuda")
         Path(args["out"]).write_bytes(b"\0" * 5000)
-        return {"plan": "disk"}
+        return {"plan": "fp8"}
 
     monkeypatch.setattr(SC, "run", run)
     out = CM.song({"prompt": "pop", "duration": 20}, tmp_path)
-    assert seen == [None, "gpu_disk", "disk"] and out.exists()
+    assert seen == [None, "gpu_fp8", "fp8"] and out.exists()
     seen.clear()
 
     def run2(key, task, args, progress=None, **kw):
         seen.append(args.get("plan"))
-        if args.get("plan") == "gpu_disk":
+        if args.get("plan") == "gpu_fp8":
             return {"skip": True}
-        raise SC.CrashError("Процес закрився через нестачу пам'яті.", "disk on cpu")
+        raise SC.CrashError("Процес закрився через нестачу пам'яті.", "fp8 on cpu")
 
     monkeypatch.setattr(SC, "run", run2)
     with pytest.raises(RuntimeError, match="найекономнішому"):
         CM.song({"prompt": "pop", "duration": 20}, tmp_path)
-    assert seen == [None, "gpu_disk"]
+    assert seen == [None, "gpu_fp8"]
 
 
 def test_sidecar_reports_native_crash(tmp_path, monkeypatch):
@@ -376,7 +378,37 @@ def test_sidecar_reports_native_crash(tmp_path, monkeypatch):
     d.mkdir()
     (d / "inkbeat_env.json").write_text("{}", encoding="utf-8")
     (d / "app").mkdir()
-    monkeypatch.setattr(SC, "BOOT", "import sys,os\nsys.stderr.write('plan disk on cpu\\n');sys.stderr.flush()\nos._exit(3)\n")
+    monkeypatch.setattr(SC, "BOOT", "import sys,os\nsys.stderr.write('plan fp8 on cpu\\n');sys.stderr.flush()\nos._exit(3)\n")
     with pytest.raises(SC.CrashError) as e:
         SC.run("c", "probe", {})
-    assert "код 0x3" in str(e.value) and e.value.stage == "disk on cpu"
+    assert "код 0x3" in str(e.value) and e.value.stage == "fp8 on cpu"
+
+
+def test_fp8_storage_on_real_layers(tmp_path):
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("diffsynth")
+    import importlib
+
+    from safetensors.torch import save_file
+    from diffsynth.configs.vram_management_module_maps import VRAM_MANAGEMENT_MODULE_MAPS as MAPS
+    from diffsynth.core.loader.model import load_model
+    from diffsynth.models.ace_step_dit import AceStepDiTModel
+
+    from app.engine import sidework as W
+
+    imp = lambda p: getattr(importlib.import_module(p.rsplit(".", 1)[0]), p.rsplit(".", 1)[1])
+    torch.manual_seed(0)
+    cfg = dict(hidden_size=64, intermediate_size=128, num_hidden_layers=2, num_attention_heads=4, num_key_value_heads=2, head_dim=16)
+    ref = AceStepDiTModel(**cfg).eval()
+    path = str(tmp_path / "d.safetensors")
+    save_file({k: v.contiguous() for k, v in ref.state_dict().items()}, path)
+    a = dict(hidden_states=torch.randn(1, 16, 64), timestep=torch.tensor([0.5]), timestep_r=torch.tensor([0.5]), attention_mask=torch.ones(1, 16),
+             encoder_hidden_states=torch.randn(1, 5, 64), encoder_attention_mask=torch.ones(1, 5), context_latents=torch.randn(1, 16, 128))
+    with torch.no_grad():
+        want = ref(**a)[0]
+    mm = {imp(x): imp(y) for x, y in MAPS["diffsynth.models.ace_step_dit.AceStepDiTModel"].items()}
+    m = load_model(AceStepDiTModel, path, config=cfg, torch_dtype=torch.float32, device="cpu", module_map=mm, vram_config=W._vram("fp8", "cpu", torch))
+    W.fix_roots(m, "cpu", torch.float32)
+    with torch.no_grad():
+        got = m(**a)[0]
+    assert torch.isfinite(got).all() and (got - want).abs().max() / want.abs().max() < 0.1

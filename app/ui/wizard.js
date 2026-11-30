@@ -18,6 +18,8 @@ function openWizard() {
       <button class="wiz-card" data-w="split"><i>🎧</i><b>${tr("Розібрати пісню на доріжки")}</b><span>${tr("Додай MP3 чи WAV — отримаєш окремо вокал, барабани, бас та інше, а також ноти й акорди.")}</span></button>
       <button class="wiz-card" data-w="song"><i>🎶</i><b>${tr("Створити пісню")}</b><span>${tr("Напиши текст і опиши стиль — вийде готова пісня з вокалом або інструменталка, яку можна розкласти на доріжки й змінювати.")}</span></button>
       <button class="wiz-card" data-w="voice"><i>🎤</i><b>${tr("Записати голос")}</b><span>${tr("Під свій мінус або під метроном: дублі, відлік, чистка шуму й ефекти для вокалу.")}</span></button>
+      <button class="wiz-card" data-w="pad"><i>🟪</i><b>${tr("Пограти на лончпаді")}</b><span>${tr("64 кольорові пади з готовими лупами в різних жанрах. Грай мишею, пальцями або клавіатурою — справжній контролер не потрібен.")}</span></button>
+      <button class="wiz-card" data-w="beatbox"><i>🎙</i><b>${tr("Бітбокс і лупи")}</b><span>${tr("Лупстанція: записуй голос шарами в такт, додавай ефекти, а бітбокс перетворюй на справжні барабани.")}</span></button>
       <button class="wiz-card" data-w="explore"><i>✨</i><b>${tr("Просто подивитися")}</b><span>${tr("Відкрити готовий демо-біт і покрутити все самому. Підказки внизу екрана пояснюють кожну кнопку.")}</span></button>
     </div>
     <div class="wiz-foot"><label class="chk small"><input type="checkbox" id="wiz-hide" ${UIP.wizDone ? "checked" : ""}> ${tr("Не показувати під час запуску")}</label><span class="muted small">${tr("Майстер завжди можна відкрити: «Довідка» → «Майстер: з чого почати».")}</span></div>`, true);
@@ -28,6 +30,8 @@ function openWizard() {
     else if (w === "split") wizSplit();
     else if (w === "voice") wizVoice();
     else if (w === "song") { m.hidden = true; wizDone(); openSongStudio({ task: "text2music" }); }
+    else if (w === "pad") { m.hidden = true; wizDone(); openLaunchpad(); }
+    else if (w === "beatbox") { m.hidden = true; wizDone(); openBeatbox(); }
     else wizExplore();
   });
 }

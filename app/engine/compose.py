@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 import uuid
 from pathlib import Path
@@ -261,7 +262,7 @@ def song(args: dict, out_dir: Path, progress=None) -> Path:
         payload["ranges"] = rngs
     t0 = time.time()
     last, reached = None, set()
-    for plan in (None, "gpu_disk", "disk"):
+    for plan in (None, "gpu_fp8", "fp8"):
         if plan in reached:
             continue
         if plan:
@@ -277,6 +278,11 @@ def song(args: dict, out_dir: Path, progress=None) -> Path:
             reached.add((e.stage or "").split(" ")[0] or (plan or ""))
             out.unlink(missing_ok=True)
             continue
+        except RuntimeError as e:
+            msg = str(e)
+            if re.search(r"[а-яіїєґ]", msg, re.I):
+                raise
+            raise RuntimeError("Не вдалося створити пісню. Спробуйте коротшу тривалість або закрийте інші програми. Технічна причина: " + msg[:200]) from e
     else:
         raise RuntimeError(f"{last} Генерація не вдалася навіть в найекономнішому режимі: закрийте інші програми, збільште файл підкачки Windows до 16 ГБ і спробуйте коротшу тривалість.")
     if not out.exists() or out.stat().st_size < 1000:

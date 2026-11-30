@@ -100,8 +100,8 @@ def ram_gb() -> float:
         return 8.0
 
 
-LADDER_CPU = ["full", "half", "disk"]
-LADDER_GPU = ["gpu", "gpu_low", "gpu_disk"]
+LADDER_CPU = ["full", "half", "fp8"]
+LADDER_GPU = ["gpu", "gpu_low", "gpu_fp8"]
 
 
 def song_device(allow_gpu: bool = True):
@@ -120,39 +120,57 @@ def song_device(allow_gpu: bool = True):
 
 def memory_plan(dev: str, vram_gb: float, ram: float) -> str:
     if dev == "cuda":
-        if vram_gb >= 15.5:
+        if vram_gb >= 15.5 and ram >= 9:
             return "gpu"
-        if vram_gb < 5.5:
-            return "gpu_disk"
-        return "gpu_low" if ram >= 9 else "gpu_disk"
+        return "gpu_low" if ram >= 9 else "gpu_fp8"
     if ram >= 22:
         return "full"
     if ram >= 9:
         return "half"
-    return "disk"
+    return "fp8"
 
 
 def _gpu_dtype(torch):
     return torch.bfloat16 if torch.cuda.is_available() and torch.cuda.is_bf16_supported() else torch.float32
 
 
-def _vram(plan: str, dev: str, torch):
-    bf, f32 = torch.bfloat16, torch.float32
-    if plan == "gpu_low":
+def _vram(plan: str, dev: str, torch, light: bool = False):
+    bf, f32, f8 = torch.bfloat16, torch.float32, torch.float8_e4m3fn
+    if plan == "gpu":
+        return {}
+    if plan in ("gpu_low", "gpu_fp8"):
         c = _gpu_dtype(torch)
-        return {"offload_device": "cpu", "offload_dtype": bf, "onload_device": "cpu", "onload_dtype": bf,
-                "preparing_device": dev, "preparing_dtype": c, "computation_device": dev, "computation_dtype": c}
-    if plan == "gpu_disk":
-        c = _gpu_dtype(torch)
-        return {"offload_device": "disk", "offload_dtype": "disk", "onload_device": "disk", "onload_dtype": "disk",
-                "preparing_device": "disk", "preparing_dtype": "disk", "computation_device": dev, "computation_dtype": c}
-    if plan == "half":
-        return {"offload_device": "cpu", "offload_dtype": bf, "onload_device": "cpu", "onload_dtype": bf,
-                "preparing_device": "cpu", "preparing_dtype": bf, "computation_device": dev, "computation_dtype": f32}
-    if plan == "disk":
-        return {"offload_device": "disk", "offload_dtype": "disk", "onload_device": "disk", "onload_dtype": "disk",
-                "preparing_device": "disk", "preparing_dtype": "disk", "computation_device": dev, "computation_dtype": f32}
+        store = bf if plan == "gpu_low" or light else f8
+        return {"offload_device": "cpu", "offload_dtype": store, "onload_device": "cpu", "onload_dtype": store,
+                "preparing_device": "cpu", "preparing_dtype": store, "computation_device": dev, "computation_dtype": c}
+    if plan in ("half", "fp8"):
+        store = bf if plan == "half" or light else f8
+        return {"offload_device": "cpu", "offload_dtype": store, "onload_device": "cpu", "onload_dtype": store,
+                "preparing_device": "cpu", "preparing_dtype": store, "computation_device": dev, "computation_dtype": f32}
     return {}
+
+
+def fix_roots(model, dev, dtype):
+    import torch
+    from diffsynth.core.vram.layers import AutoTorchModule
+
+    def walk(m):
+        if isinstance(m, AutoTorchModule):
+            return
+        for name, prm in list(m.named_parameters(recurse=False)):
+            if prm.device.type == "meta":
+                continue
+            if prm.device != torch.device(dev) or prm.dtype != dtype and prm.is_floating_point():
+                m._parameters[name] = torch.nn.Parameter(prm.detach().to(device=dev, dtype=dtype if prm.is_floating_point() else prm.dtype), requires_grad=False)
+        for name, buf in list(m.named_buffers(recurse=False)):
+            if buf is None or buf.device.type == "meta":
+                continue
+            m._buffers[name] = buf.to(device=dev, dtype=dtype if buf.is_floating_point() else buf.dtype)
+        for c in m.children():
+            walk(c)
+
+    walk(model)
+    return model
 
 
 def _song_pipe(root: str, dev: str, plan: str):
@@ -161,15 +179,20 @@ def _song_pipe(root: str, dev: str, plan: str):
     from diffsynth.pipelines.ace_step import AceStepPipeline
 
     dtype = _gpu_dtype(torch) if dev == "cuda" else torch.float32
-    vram = _vram(plan, dev, torch)
-    cfg = lambda pat: ModelConfig(model_id=SONG_REPO, origin_file_pattern=pat, local_model_path=root, skip_download=True, **vram)
-    return AceStepPipeline.from_pretrained(
+    cfg = lambda pat, light=False: ModelConfig(model_id=SONG_REPO, origin_file_pattern=pat, local_model_path=root, skip_download=True, **_vram(plan, dev, torch, light))
+    pipe = AceStepPipeline.from_pretrained(
         torch_dtype=dtype, device=dev,
-        model_configs=[cfg("acestep-v15-turbo/model.safetensors"), cfg("Qwen3-Embedding-0.6B/model.safetensors"), cfg("vae/diffusion_pytorch_model.safetensors")],
+        model_configs=[cfg("acestep-v15-turbo/model.safetensors"), cfg("Qwen3-Embedding-0.6B/model.safetensors"), cfg("vae/diffusion_pytorch_model.safetensors", True)],
         text_tokenizer_config=ModelConfig(model_id=SONG_REPO, origin_file_pattern="Qwen3-Embedding-0.6B/", local_model_path=root, skip_download=True),
         silence_latent_config=ModelConfig(model_id=SONG_REPO, origin_file_pattern="acestep-v15-turbo/silence_latent.pt", local_model_path=root, skip_download=True),
-        vram_limit=(torch.cuda.mem_get_info()[1] / 2 ** 30 - 0.8) if plan in ("gpu_low", "gpu_disk") else None,
+        vram_limit=None,
     )
+    if plan not in ("gpu", "full"):
+        cdt = _gpu_dtype(torch) if dev == "cuda" else torch.float32
+        for v in list(vars(pipe).values()):
+            if isinstance(v, torch.nn.Module):
+                fix_roots(v, dev, cdt)
+    return pipe
 
 
 def low_memory(e: BaseException) -> bool:
@@ -189,7 +212,18 @@ def song(a: dict) -> dict:
     dev, vram_gb = song_device(allow_gpu=want not in LADDER_CPU)
     if want in LADDER_GPU and dev != "cuda":
         return {"skip": True}
-    plan = want if (want in LADDER_GPU and dev == "cuda") or (want in LADDER_CPU and dev != "cuda") else memory_plan(dev, vram_gb, ram_gb())
+    ram = ram_gb()
+    if want in LADDER_GPU or want in LADDER_CPU:
+        plan = want
+    else:
+        plan = memory_plan(dev, vram_gb, ram)
+    order = []
+    if plan in LADDER_GPU:
+        order += [(x, dev) for x in LADDER_GPU[LADDER_GPU.index(plan):]]
+        cpu = memory_plan("cpu", 0.0, ram)
+        order += [(x, "cpu") for x in LADDER_CPU[LADDER_CPU.index(cpu):]]
+    else:
+        order += [(x, "cpu" if dev == "cuda" else dev) for x in LADDER_CPU[LADDER_CPU.index(plan):]]
     say(0.02)
     steps = int(a.get("steps") or 8)
 
@@ -203,7 +237,7 @@ def song(a: dict) -> dict:
               bpm=int(a["bpm"]) if a.get("bpm") else None, keyscale=a.get("key") or None, timesignature=str(a.get("ts") or "4"),
               vocal_language=a.get("lang") or "unknown", seed=int(a["seed"]) if a.get("seed") not in (None, "") else None,
               num_inference_steps=steps, progress_bar_cmd=bar, cfg_scale=float(a.get("cfg") or 1.0), task_type=a.get("task") or "text2music",
-              tiled=True, tile_size=512 if plan in ("gpu", "full") else 64, tile_stride=448 if plan in ("gpu", "full") else 48)
+              tiled=True, tile_size=512 if plan in ("gpu", "full") else 128, tile_stride=448 if plan in ("gpu", "full") else 96)
     if a.get("src"):
         kw["src_audio"] = torch.from_numpy(_load_audio(a["src"], 48000))
     if kw["task_type"] == "cover":
@@ -212,29 +246,32 @@ def song(a: dict) -> dict:
     if kw["task_type"] == "repaint":
         kw["repainting_ranges"] = [tuple(map(float, r)) for r in a.get("ranges") or []]
         kw["repainting_strength"] = float(a.get("strength", 1.0))
-    ladder = LADDER_GPU if plan in LADDER_GPU else LADDER_CPU
-    order = ladder[ladder.index(plan):] if plan in ladder else [plan]
     audio, last = None, None
-    for step in order:
+    for step, sdev in order:
         pipe = None
         try:
-            print(f"plan {step} on {dev}", file=sys.stderr, flush=True)
-            kw["tile_size"], kw["tile_stride"] = (512, 448) if step in ("gpu", "full") else (64, 48)
-            pipe = _song_pipe(root, dev, step)
+            print(f"plan {step} on {sdev}", file=sys.stderr, flush=True)
+            kw["tile_size"], kw["tile_stride"] = (512, 448) if step in ("gpu", "full") else (128, 96)
+            pipe = _song_pipe(root, sdev, step)
             say(0.15)
             with torch.no_grad():
                 audio = pipe(**kw)
             plan = step
             break
+        except ValueError:
+            raise
         except Exception as e:
-            if not low_memory(e):
-                raise
             last = e
+            print(f"fallback after {step}: {type(e).__name__}: {e}"[:400], file=sys.stderr, flush=True)
             pipe = None
             gc.collect()
+            if sdev == "cuda":
+                torch.cuda.empty_cache()
             say(0.03)
     if audio is None:
-        raise MemoryError(str(last) if last else "out of memory")
+        if last is not None and low_memory(last):
+            raise MemoryError(str(last))
+        raise RuntimeError(str(last) if last else "generation failed")
     y = audio.detach().float().cpu().numpy()
     while y.ndim > 2:
         y = y[0]
