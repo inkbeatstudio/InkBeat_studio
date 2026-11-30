@@ -1,0 +1,430 @@
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+os.environ["HOME"] = os.environ.get("INKBEAT_TEST_HOME") or tempfile.mkdtemp(prefix="inkbeat_create_")
+os.environ["USERPROFILE"] = os.environ["HOME"]
+os.environ.setdefault("TORCH_HOME", tempfile.mkdtemp(prefix="inkbeat_models_"))
+
+import pytest
+
+HOST = {"Host": "127.0.0.1:47800"}
+OWN = {**HOST, "Origin": "http://127.0.0.1:47800", "Sec-Fetch-Site": "same-origin"}
+
+
+def test_plan_keeps_shared_packages():
+    from app.engine import sidecar as SC
+
+    rows = [("torch", "2.0.0", ""), ("numpy", "1.26.4", ""), ("transformers", "4.45.1", ""), ("mido", "1.3.3", ""),
+            ("nvidia-cublas-cu12", "12.1", ""), ("anticipation", "", "https://example.org/a.zip"), ("filelock", "3.0", "")]
+    have = {"torch": "2.7.1+cu128", "numpy": "2.2.0", "mido": "1.3.3", "filelock": "3.18.0"}
+    assert SC.plan(rows, have) == ["transformers==4.45.1", "anticipation @ https://example.org/a.zip"]
+
+
+def test_torch_pin_uses_matching_index():
+    from app.engine import sidecar as SC
+
+    assert SC._torch_pin({"torch": "2.7.1+cpu"}) == (["torch==2.7.1"], [])
+    assert SC._torch_pin({"torch": "2.7.1+cu124"}) == (["torch==2.7.1"], [])
+    assert SC._torch_pin({}) == ([], [])
+    assert SC._torch_local({"torch": "2.7.1+cu124"}) == "cu124" and SC._torch_local({"torch": "2.7.1"}) == ""
+
+
+def test_tied_packages_follow_torch_build(tmp_path, monkeypatch):
+    from app.engine import sidecar as SC
+
+    monkeypatch.setattr(SC, "base", lambda: tmp_path)
+    monkeypatch.setattr(SC, "_uv", lambda: None)
+    monkeypatch.setattr(SC, "_installed", lambda: {"torch": "2.7.1+cpu"})
+    monkeypatch.setattr(SC, "resolve", lambda specs: [("torch", "2.7.1", ""), ("torchvision", "0.22.1", ""), ("diffsynth", "2.2.3", "")])
+    calls = []
+    monkeypatch.setattr(SC, "_run", lambda cmd, **kw: calls.append(cmd[cmd.index("--quiet") + 1:]) or "")
+    SC.install("t", ["diffsynth==2.2.3"])
+    assert calls[0][-1] == "diffsynth==2.2.3"
+    assert "torchvision==0.22.1+cpu" in calls[1] and calls[1][-1].endswith("/whl/cpu")
+    assert not any(any(x.startswith("torch==") for x in c) for c in calls)
+
+
+def test_sidecar_runs_tasks_in_isolated_env(tmp_path, monkeypatch):
+    from app.engine import sidecar as SC
+
+    monkeypatch.setattr(SC, "base", lambda: tmp_path)
+    d = tmp_path / "t"
+    (d / "fakepkg").mkdir(parents=True)
+    (d / "fakepkg" / "__init__.py").write_text("__version__ = '9.9'\n", encoding="utf-8")
+    (d / "inkbeat_env.json").write_text(json.dumps({"specs": []}), encoding="utf-8")
+    seen = []
+    r = SC.run("t", "probe", {"modules": ["fakepkg", "json", "missing_pkg_x"]}, seen.append)
+    assert r["modules"]["fakepkg"]["version"] == "9.9" and str(d) in r["modules"]["fakepkg"]["file"]
+    assert "error" in r["modules"]["missing_pkg_x"] and "json" in r["modules"]
+    with pytest.raises(RuntimeError):
+        SC.run("t", "nope", {})
+    with pytest.raises(RuntimeError):
+        SC.run("absent", "probe", {})
+
+
+def test_new_catalog_entries_and_gpu_rule(monkeypatch):
+    from app.engine import extra_models as X
+
+    for k in ("piano", "clap", "accomp", "song"):
+        assert k in X.CATALOG and k in X.ORDER and X.CATALOG[k]["title"]
+        assert X.path(k) is None
+    monkeypatch.setattr(X, "gpu_ok", lambda: False)
+    assert "song" not in X.auto_list() and "accomp" in X.auto_list() and "multi" not in X.CATALOG
+    monkeypatch.setattr(X, "gpu_ok", lambda: True)
+    assert X.auto_list()[-1] == "song"
+    st = X.status()
+    assert st["models"]["song"]["gpu"] and "free" in st
+    assert "diffsynth==2.2.0" in X.CATALOG["song"]["env"]
+
+
+def test_download_refuses_without_space(monkeypatch):
+    from app.engine import extra_models as X
+
+    monkeypatch.setattr(X, "free_bytes", lambda: 10)
+    with pytest.raises(RuntimeError, match="місця"):
+        X.download("song")
+
+
+def test_env_download_flow(tmp_path, monkeypatch):
+    from app.engine import extra_models as X
+    from app.engine import sidecar as SC
+
+    monkeypatch.setattr(X, "folder", lambda: tmp_path)
+    monkeypatch.setattr(X, "free_bytes", lambda: 1 << 50)
+    calls = []
+
+    def install(key, specs, progress=None):
+        calls.append(("install", key))
+        d = tmp_path / "envs" / key
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "inkbeat_env.json").write_text("{}", encoding="utf-8")
+        return d
+
+    def run(key, task, args, progress=None, **kw):
+        calls.append((task, key))
+        if task == "probe":
+            return {"modules": {m: {"version": "1"} for m in args["modules"]}}
+        Path(args["dir"]).mkdir(parents=True, exist_ok=True)
+        return {"ok": True}
+
+    monkeypatch.setattr(SC, "install", install)
+    monkeypatch.setattr(SC, "run", run)
+    monkeypatch.setattr(SC, "env_dir", lambda k: tmp_path / "envs" / k)
+    X.download("clap")
+    assert [c[0] for c in calls] == ["install", "probe", "fetch"]
+    assert X.path("clap") == tmp_path / "ib_clap"
+    X.remove("clap")
+    assert X.path("clap") is None and not (tmp_path / "envs" / "clap").exists()
+
+
+def test_midi_roundtrip_groups_instruments(tmp_path):
+    from app.engine import compose as CM
+
+    parts = [{"program": 33, "notes": [[0.0, 0.5, 40, 100], [0.5, 0.5, 43, 90]]},
+             {"program": 0, "notes": [[0.0, 1.0, 60, 80], [0.0, 1.0, 64, 80]]},
+             {"drums": True, "program": 0, "notes": [[0.0, 0.1, 36, 120], [0.5, 0.1, 38, 110]]}]
+    f = tmp_path / "x.mid"
+    CM.write_midi(f, parts, 120)
+    back = CM.read_midi(f)
+    kinds = {(g["kind"], g["drums"]): g for g in back}
+    assert ("bass", False) in kinds and ("piano", False) in kinds and ("drums", True) in kinds
+    bass = kinds[("bass", False)]
+    assert [n[2] for n in bass["notes"]] == [40, 43]
+    assert abs(bass["notes"][1][0] - 0.5) < 0.01 and abs(bass["notes"][0][1] - 0.5) < 0.01
+    assert CM.family(41) == ("Струнні", "strings") and CM.family(0, True)[1] == "drums"
+
+
+def test_sound_search_ranks_by_similarity(tmp_path, monkeypatch):
+    from app.engine import compose as CM
+    from app.engine import extra_models as X
+    from app.engine import sidecar as SC
+
+    monkeypatch.setattr(X, "folder", lambda: tmp_path)
+    (tmp_path / "ib_clap").mkdir()
+    monkeypatch.setattr(CM, "need", lambda k: None)
+    files = []
+    for i, name in enumerate(["bass.wav", "guitar.wav", "choir.wav"]):
+        f = tmp_path / name
+        f.write_bytes(b"x")
+        files.append(f)
+    vec = {"bass.wav": [1, 0, 0], "guitar.wav": [0, 1, 0], "choir.wav": [0.6, 0.8, 0]}
+    asked = []
+
+    def run(key, task, args, progress=None, **kw):
+        asked.append(task)
+        if task == "clap_index":
+            return {"vectors": {f: vec[Path(f).name] for f in args["files"]}}
+        return {"vectors": [[0, 1, 0]]}
+
+    monkeypatch.setattr(SC, "run", run)
+    hits = CM.search("гітара", files)
+    assert [h["name"] for h in hits] == ["guitar.wav", "choir.wav", "bass.wav"]
+    asked.clear()
+    CM.search("бас", files)
+    assert asked == ["clap_text"]
+
+
+def test_song_validates_and_writes_meta(tmp_path, monkeypatch):
+    from app.engine import compose as CM
+    from app.engine import sidecar as SC
+
+    monkeypatch.setattr(CM, "need", lambda k: None)
+    seen = {}
+
+    def run(key, task, args, progress=None, **kw):
+        seen.update(args)
+        Path(args["out"]).write_bytes(b"\0" * 5000)
+        return {"path": args["out"]}
+
+    monkeypatch.setattr(SC, "run", run)
+    out = CM.song({"title": 'Літо: "мрія"', "prompt": "pop", "lyrics": "", "duration": 999, "steps": 100}, tmp_path)
+    assert out.name == "Літо мрія.wav" and seen["lyrics"] == "[Instrumental]" and seen["duration"] == 285 and seen["steps"] == 32
+    assert json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))["prompt"] == "pop"
+    with pytest.raises(ValueError):
+        CM.song({"task": "repaint", "src": str(out), "ranges": [[1, 1.5]]}, tmp_path)
+    with pytest.raises(ValueError):
+        CM.song({"task": "explode"}, tmp_path)
+
+
+def test_create_api_guards(monkeypatch):
+    from app.server import app
+
+    c = app.test_client()
+    c.get("/", headers=HOST)
+    r = c.get("/api/song/options", headers={**HOST, "Sec-Fetch-Site": "same-origin"})
+    j = r.get_json()
+    assert r.status_code == 200 and j["ready"] is False and any(k == "uk" for k, _ in j["langs"])
+    r = c.post("/api/song/generate", json={"task": "text2music", "prompt": "pop"}, headers=OWN)
+    assert r.status_code == 400 and "Генерація пісень" in r.get_json()["error"]
+    r = c.post("/api/sound_search", json={"text": ""}, headers=OWN)
+    assert r.status_code == 400
+    r = c.post("/api/sound_search", json={"text": "бас"}, headers=OWN)
+    assert r.status_code == 400 and "Пошук звуків" in r.get_json()["error"]
+
+
+def test_create_ui_wired():
+    ui = ROOT / "app" / "ui"
+    html = (ui / "index.html").read_text(encoding="utf-8")
+    assert "/ui/tabs.js" in html and "/ui/create.js" in html and 'id="mode-song"' in html
+    src = (ui / "create.js").read_text(encoding="utf-8")
+    for name in ("function openSongStudio", "function openSoundSearch", "function openAccomp", "function sgPianoNotes", "function openTagger"):
+        assert name in src
+    assert "sgTrackItems" in (ui / "editor.js").read_text(encoding="utf-8")
+    vend = ui / "vendor" / "alphatab"
+    for f in ("alphaTab.min.js", "font/Bravura.woff2", "soundfont/sonivox.sf2", "LICENSE.txt"):
+        assert (vend / f).exists(), f
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node")
+def test_tabs_text_parses_in_renderer():
+    script = r"""
+const fs=require('fs'),vm=require('vm');const R=process.argv[1];
+const at=require(R+'/vendor/alphatab/alphaTab.min.js');
+const tracks=[{id:'g',name:'Гітара',kind:'guitar',program:25,notes:[[0,1,64,90],[0,1,60,90],[0,1,55,90],[1,0.5,67,90],[1.5,2.5,69,90],[4,0.75,40,80],[4.75,0.25,43,80],[5,3,45,80]]},
+{id:'b',name:'Бас',kind:'bass',program:33,notes:[[0,2,28,90],[2,2,31,90],[4,6,33,90],[10,1,20,90]]},{id:'p',name:'Клавіші',kind:'piano',program:0,notes:[[0,4,60,90],[0,4,64,90],[4,1.5,61,90]]}];
+const ctx={S:{B:{timing:{bpb:4,bpm:118},key:{tonic:3,mode:'minor'},project:{title:'Т "x"'}},mix:{}},MENUS:{"Інструменти":()=>[]},needProject:f=>f,trackNotes:t=>t.notes,arranged:t=>t.notes,tmM:x=>x,findT:id=>tracks.find(t=>t.id===id)};
+vm.createContext(ctx);vm.runInContext(fs.readFileSync(R+'/score.js','utf8')+fs.readFileSync(R+'/tabs.js','utf8')+';this.tbTex=tbTex;this.TB=TB;',ctx);
+const out=[];
+for(const v of ['both','tabs','score']){ctx.TB.view.g=v;ctx.TB.tune.b=v==='tabs'?'five':'std';const imp=new at.importer.AlphaTexImporter();imp.initFromString(ctx.tbTex(['g','b','p'],1,3),new at.Settings());const sc=imp.readScore();
+const g=sc.tracks[0].staves[0].bars.flatMap(b=>b.voices[0].beats.flatMap(x=>x.notes.map(n=>n.realValue)));new at.exporter.Gp7Exporter().export(sc,new at.Settings());
+out.push({v,bars:sc.masterBars.length,tabs:sc.tracks[0].staves[0].showTablature,g});}
+console.log(JSON.stringify(out));
+"""
+    r = subprocess.run(["node", "-e", script, str(ROOT / "app" / "ui")], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+    assert r.returncode == 0, r.stderr[-800:]
+    res = json.loads(r.stdout.strip().splitlines()[-1])
+    assert [x["bars"] for x in res] == [3, 3, 3]
+    assert res[0]["tabs"] and res[1]["tabs"] and not res[2]["tabs"]
+    assert sorted(res[0]["g"][:3]) == [55, 60, 64] and res[0]["g"][3:5] == [67, 69]
+
+
+def test_create_code_has_no_comments():
+    import re
+
+    for f in ("tabs.js", "create.js", "launchpad.js", "loopstation.js"):
+        src = (ROOT / "app" / "ui" / f).read_text(encoding="utf-8")
+        assert not re.search(r"(^|\s)//\s", src) and not re.search(r"/\*(?![\"'`])", src), f
+
+
+def test_new_scripts_do_not_clash_with_globals():
+    import re
+
+    ui = ROOT / "app" / "ui"
+    rx = re.compile(r"^(?:const|let|var|function|async function|class)\s+([A-Za-z_$][\w$]*)", re.M)
+    owners = {}
+    for f in sorted(ui.glob("*.js")):
+        if f.name.startswith("i18n_"):
+            continue
+        for name in rx.findall(f.read_text(encoding="utf-8")):
+            owners.setdefault(name, set()).add(f.name)
+    clash = {n: o for n, o in owners.items() if len(o) > 1 and o & {"tabs.js", "create.js", "hear.js", "launchpad.js", "loopstation.js"}}
+    assert not clash, clash
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node")
+def test_install_window_ignores_gpu_only_modules():
+    script = r"""
+const fs=require('fs'),vm=require('vm');
+const src=fs.readFileSync(process.argv[1],'utf8');
+const body=src.slice(src.indexOf('function xmmMissing'),src.indexOf('async function xmmStart'));
+const ctx={};vm.createContext(ctx);vm.runInContext(body+';this.f=xmmMissing;',ctx);
+const st={engine:true,order:['piano','clap','song'],install:['piano','clap'],models:{piano:{ready:true},clap:{ready:true},song:{ready:false}}};
+const a=ctx.f(st);st.models.clap.ready=false;const b=ctx.f(st);
+console.log(JSON.stringify([a,b]));
+"""
+    r = subprocess.run(["node", "-e", script, str(ROOT / "app" / "ui" / "modules.js")], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+    assert r.returncode == 0, r.stderr[-400:]
+    assert json.loads(r.stdout.strip()) == [[], ["clap"]]
+
+
+def test_weak_gpu_is_not_used_for_songs(monkeypatch):
+    import types
+
+    from app.engine import sidework as W
+
+    def fake(gb, cc):
+        props = types.SimpleNamespace(total_memory=gb * 2 ** 30, major=cc[0], minor=cc[1])
+        cuda = types.SimpleNamespace(is_available=lambda: True, get_device_properties=lambda i: props)
+        return types.SimpleNamespace(cuda=cuda, backends=types.SimpleNamespace())
+
+    for gb, cc, want in ((2, (6, 1), "cpu"), (3, (7, 5), "cpu"), (4, (6, 1), "cuda"), (8, (8, 6), "cuda"), (8, (5, 2), "cpu")):
+        monkeypatch.setitem(sys.modules, "torch", fake(gb, cc))
+        assert W.song_device()[0] == want, (gb, cc)
+
+
+def test_song_memory_plans_and_fallback(tmp_path, monkeypatch):
+    torch = pytest.importorskip("torch")
+
+    from app.engine import sidework as W
+
+    assert W.memory_plan("cpu", 0, 7.5) == "fp8" and W.memory_plan("cpu", 0, 12) == "half" and W.memory_plan("cpu", 0, 32) == "full"
+    assert W.memory_plan("cuda", 8, 16) == "gpu_low" and W.memory_plan("cuda", 8, 6) == "gpu_fp8" and W.memory_plan("cuda", 24, 16) == "gpu" and W.memory_plan("cuda", 2, 16) == "gpu_low"
+    assert W._vram("fp8", "cpu", torch)["offload_dtype"] == torch.float8_e4m3fn and W._vram("fp8", "cpu", torch, True)["offload_dtype"] == torch.bfloat16
+    assert W._vram("half", "cpu", torch)["offload_dtype"] == torch.bfloat16 and W._vram("gpu_fp8", "cuda", torch)["computation_device"] == "cuda"
+    assert not any(v == "disk" for p in ("fp8", "half", "gpu_low", "gpu_fp8") for v in W._vram(p, "cpu", torch).values())
+    assert W.low_memory(RuntimeError("The paging file is too small for this operation to complete. (os error 1455)"))
+    assert not W.low_memory(ValueError("bad lyrics"))
+    assert "файл підкачки" in W.clean("The paging file is too small for this operation to complete. (os error 1455)")
+    tried = []
+
+    class Pipe:
+        def __call__(self, **kw):
+            return torch.zeros(2, 48000)
+
+    def fake_pipe(root, dev, plan):
+        tried.append(plan)
+        if plan != "fp8":
+            raise RuntimeError("The paging file is too small for this operation to complete. (os error 1455)")
+        return Pipe()
+
+    monkeypatch.setattr(W, "_song_pipe", fake_pipe)
+    monkeypatch.setattr(W, "song_device", lambda **kw: ("cpu", 0.0))
+    monkeypatch.setattr(W, "ram_gb", lambda: 12.0)
+    monkeypatch.setattr(W, "say", lambda f: None)
+    out = tmp_path / "s.wav"
+    r = W.song({"models": str(tmp_path), "out": str(out), "prompt": "pop", "duration": 10})
+    assert tried == ["half", "fp8"] and r["plan"] == "fp8" and out.exists()
+    tried.clear()
+    monkeypatch.setattr(W, "_song_pipe", lambda root, dev, plan: tried.append(plan) or (_ for _ in ()).throw(RuntimeError("os error 1455")))
+    with pytest.raises(MemoryError):
+        W.song({"models": str(tmp_path), "out": str(out), "prompt": "pop", "duration": 10})
+    assert tried == ["half", "fp8"]
+
+
+def test_reports_keep_their_version(tmp_path, monkeypatch):
+    from app.engine import reports as R
+
+    monkeypatch.setattr(R, "LOG", tmp_path / "e.jsonl")
+    monkeypatch.setattr(R, "DIR", tmp_path)
+    (tmp_path / "e.jsonl").write_text(json.dumps({"id": "old1", "at": "2026-11-30 15:40:59", "kind": "engine", "message": "RuntimeError: paging", "stack": "", "context": {}, "sent": False}) + "\n", encoding="utf-8")
+    new = R.record("engine", "RuntimeError: fresh")
+    its = {i["id"]: i for i in R.items()}
+    assert its["old1"]["old"] and not its[new["id"]]["old"] and its[new["id"]]["v"] == R.UPD.VERSION
+    txt = R.compose(["old1"])["text"]
+    assert "версія старіша (до оновлення)" in txt
+    assert f"версія {R.UPD.VERSION}]" in R.compose([new["id"]])["text"]
+
+
+def test_song_retries_after_crash(tmp_path, monkeypatch):
+    from app.engine import compose as CM
+    from app.engine import sidecar as SC
+
+    monkeypatch.setattr(CM, "need", lambda k: None)
+    seen = []
+
+    def run(key, task, args, progress=None, **kw):
+        seen.append(args.get("plan"))
+        if args.get("plan") is None:
+            raise SC.CrashError("Процес закрився через нестачу пам'яті (код 0xc0000409).", "gpu_low on cuda")
+        if args["plan"] == "gpu_fp8":
+            raise SC.CrashError("Обробка несподівано зупинилась.", "gpu_fp8 on cuda")
+        Path(args["out"]).write_bytes(b"\0" * 5000)
+        return {"plan": "fp8"}
+
+    monkeypatch.setattr(SC, "run", run)
+    out = CM.song({"prompt": "pop", "duration": 20}, tmp_path)
+    assert seen == [None, "gpu_fp8", "fp8"] and out.exists()
+    seen.clear()
+
+    def run2(key, task, args, progress=None, **kw):
+        seen.append(args.get("plan"))
+        if args.get("plan") == "gpu_fp8":
+            return {"skip": True}
+        raise SC.CrashError("Процес закрився через нестачу пам'яті.", "fp8 on cpu")
+
+    monkeypatch.setattr(SC, "run", run2)
+    with pytest.raises(RuntimeError, match="найекономнішому"):
+        CM.song({"prompt": "pop", "duration": 20}, tmp_path)
+    assert seen == [None, "gpu_fp8"]
+
+
+def test_sidecar_reports_native_crash(tmp_path, monkeypatch):
+    from app.engine import sidecar as SC
+
+    monkeypatch.setattr(SC, "base", lambda: tmp_path)
+    d = tmp_path / "c"
+    d.mkdir()
+    (d / "inkbeat_env.json").write_text("{}", encoding="utf-8")
+    (d / "app").mkdir()
+    monkeypatch.setattr(SC, "BOOT", "import sys,os\nsys.stderr.write('plan fp8 on cpu\\n');sys.stderr.write('Windows fatal exception: access violation\\n');sys.stderr.write('  File \"<string>\", line 5 in <module>\\n');sys.stderr.flush()\nos._exit(3)\n")
+    with pytest.raises(SC.CrashError) as e:
+        SC.run("c", "probe", {})
+    assert "код 0x3" in str(e.value) and e.value.stage == "fp8 on cpu"
+    assert "<string>" not in str(e.value) and "access violation" not in str(e.value)
+
+
+def test_fp8_storage_on_real_layers(tmp_path):
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("diffsynth")
+    import importlib
+
+    from safetensors.torch import save_file
+    from diffsynth.configs.vram_management_module_maps import VRAM_MANAGEMENT_MODULE_MAPS as MAPS
+    from diffsynth.core.loader.model import load_model
+    from diffsynth.models.ace_step_dit import AceStepDiTModel
+
+    from app.engine import sidework as W
+
+    imp = lambda p: getattr(importlib.import_module(p.rsplit(".", 1)[0]), p.rsplit(".", 1)[1])
+    torch.manual_seed(0)
+    cfg = dict(hidden_size=64, intermediate_size=128, num_hidden_layers=2, num_attention_heads=4, num_key_value_heads=2, head_dim=16)
+    ref = AceStepDiTModel(**cfg).eval()
+    path = str(tmp_path / "d.safetensors")
+    save_file({k: v.contiguous() for k, v in ref.state_dict().items()}, path)
+    a = dict(hidden_states=torch.randn(1, 16, 64), timestep=torch.tensor([0.5]), timestep_r=torch.tensor([0.5]), attention_mask=torch.ones(1, 16),
+             encoder_hidden_states=torch.randn(1, 5, 64), encoder_attention_mask=torch.ones(1, 5), context_latents=torch.randn(1, 16, 128))
+    with torch.no_grad():
+        want = ref(**a)[0]
+    mm = {imp(x): imp(y) for x, y in MAPS["diffsynth.models.ace_step_dit.AceStepDiTModel"].items()}
+    m = load_model(AceStepDiTModel, path, config=cfg, torch_dtype=torch.float32, device="cpu", module_map=mm, vram_config=W._vram("fp8", "cpu", torch))
+    W.fix_roots(m, "cpu", torch.float32)
+    with torch.no_grad():
+        got = m(**a)[0]
+    assert torch.isfinite(got).all() and (got - want).abs().max() / want.abs().max() < 0.1
