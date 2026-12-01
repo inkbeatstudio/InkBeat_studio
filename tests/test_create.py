@@ -510,3 +510,32 @@ def test_update_download_resumes_after_drop(tmp_path):
     assert dest.read_bytes() == blob
     assert h.hexdigest() == hashlib.sha256(blob).hexdigest()
     assert hits["n"] == 2
+
+
+def test_song_pipeline_models_are_found_for_root_fix():
+    torch = pytest.importorskip("torch")
+    from app.engine import sidework as W
+
+    class Pipe(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.dit = torch.nn.Linear(2, 2)
+            self.vae = torch.nn.Conv1d(2, 2, 1)
+            self.extra = None
+
+    p = Pipe()
+    p.tokenizer = object()
+    found = W.pipe_models(p)
+    assert p.dit in found and p.vae in found and len(found) == 2
+
+
+def test_fp8_root_params_become_float_for_cpu():
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("diffsynth")
+    from app.engine import sidework as W
+
+    m = torch.nn.Module()
+    m.table = torch.nn.Parameter(torch.ones(1, 2, 4).to(torch.float8_e4m3fn), requires_grad=False)
+    W.fix_roots(m, "cpu", torch.float32)
+    assert m.table.dtype == torch.float32
+    assert (m.table + torch.zeros(4)).dtype == torch.float32

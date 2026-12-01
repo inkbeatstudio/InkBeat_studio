@@ -157,6 +157,15 @@ def fix_roots(model, dev, dtype):
 
     def walk(m):
         if isinstance(m, AutoTorchModule):
+            inner = getattr(m, "module", None)
+            if isinstance(inner, torch.nn.Module) and not any(True for _ in inner.parameters()):
+                for k in ("offload_dtype", "onload_dtype", "preparing_dtype", "computation_dtype"):
+                    if getattr(m, k, None) not in (None, "disk"):
+                        setattr(m, k, torch.float32)
+                for sub in inner.modules():
+                    for name, buf in list(sub.named_buffers(recurse=False)):
+                        if buf is not None and buf.device.type != "meta" and buf.is_floating_point():
+                            sub._buffers[name] = buf.to(dtype=torch.float32)
             return
         for name, prm in list(m.named_parameters(recurse=False)):
             if prm.device.type == "meta":
@@ -284,6 +293,19 @@ def patch_safetensors():
     lf.safe_open = StFile
 
 
+def pipe_models(pipe):
+    import torch
+
+    seen, out = set(), []
+    found = list(pipe.named_children()) if isinstance(pipe, torch.nn.Module) else []
+    found += list(vars(pipe).items())
+    for _, v in found:
+        if isinstance(v, torch.nn.Module) and id(v) not in seen:
+            seen.add(id(v))
+            out.append(v)
+    return out
+
+
 def _song_pipe(root: str, dev: str, plan: str):
     import torch
     from diffsynth.core.loader.config import ModelConfig
@@ -303,9 +325,8 @@ def _song_pipe(root: str, dev: str, plan: str):
     )
     if plan not in ("gpu", "full"):
         cdt = _gpu_dtype(torch) if dev == "cuda" else torch.float32
-        for v in list(vars(pipe).values()):
-            if isinstance(v, torch.nn.Module):
-                fix_roots(v, dev, cdt)
+        for v in pipe_models(pipe):
+            fix_roots(v, dev, cdt)
     return pipe
 
 
