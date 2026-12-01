@@ -1173,7 +1173,18 @@ def soundbank_file():
     f = SBK.path(request.args.get("f", ""))
     if not f:
         abort(404)
-    return send_file(f, mimetype="audio/wav", max_age=3600)
+    mt = {".flac": "audio/flac", ".mid": "audio/midi", ".ogg": "audio/ogg", ".mp3": "audio/mpeg"}.get(f.suffix.lower(), "audio/wav")
+    return send_file(f, mimetype=mt, max_age=3600)
+
+
+@app.get("/api/soundbank/notes")
+def soundbank_notes():
+    from .engine import genrebank as GB
+
+    r = GB.notes(request.args.get("f", ""))
+    if not r:
+        abort(404)
+    return jsonify(r)
 
 
 @app.get("/api/soundbank/fit")

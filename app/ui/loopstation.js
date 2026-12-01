@@ -1371,6 +1371,7 @@ function lsMore(e, tr) {
     items.push(["Луп у проєкт", async () => { try { await IB.toProject(await lsMix(Math.max(1, LS.set.reps), tr), tr.name, tr.kind === "drums" ? "drums" : "other"); toast("Луп додано в проєкт."); } catch (er) { toast(er.message, true); } }]);
     items.push(["Зберегти WAV", async () => IB.save(new Blob([DSP.encodeWav(await lsMix(1, tr))], { type: "audio/wav" }), `${tr.name}.wav`)]);
   }
+  if (typeof libPick === "function") items.push(["Луп або звук із бібліотеки InkBeat…", () => lsFromLib(tr)]);
   items.push(["Завантажити звук із файлу…", () => {
     const inp = document.createElement("input");
     inp.type = "file"; inp.accept = "audio/*";
@@ -1378,23 +1379,41 @@ function lsMore(e, tr) {
       const f = inp.files[0];
       if (!f) return;
       try {
-        const b = await LS.ctx.decodeAudioData(await f.arrayBuffer());
-        const ch = b.getChannelData(0), d = new Float32Array(ch.length);
-        for (let c = 0; c < b.numberOfChannels; c++) { const x = b.getChannelData(c); for (let k = 0; k < d.length; k++) d[k] += x[k] / b.numberOfChannels; }
-        let data = d;
-        if (LS.M) { const L = Math.max(1, Math.round(b.duration / LS.M)) * LS.M, n = Math.round(L * LS.ctx.sampleRate); data = new Float32Array(n); data.set(d.subarray(0, n)); }
-        lsSetBuf(tr, data, false);
-        tr.len = data.length / LS.ctx.sampleRate;
-        if (!LS.M) { LS.M = tr.len; LS.bpm = LS.bpm || lsBpmFromLen(tr.len).bpm; }
-        tr.org = LS.running ? LS.t0 : LS.ctx.currentTime;
-        tr.name = f.name.replace(/\.[^.]+$/, "").slice(0, 30);
-        tr.state = "stop";
-        lsRender(); lsAutoSave();
+        lsPutAudio(tr, await LS.ctx.decodeAudioData(await f.arrayBuffer()), f.name.replace(/\.[^.]+$/, ""));
       } catch (er) { toast("Не вдалося прочитати файл.", true); }
     };
     inp.click();
   }]);
   menu(e, items);
+}
+function lsPutAudio(tr, b, name, bpm) {
+  const d = new Float32Array(b.length);
+  for (let c = 0; c < b.numberOfChannels; c++) { const x = b.getChannelData(c); for (let k = 0; k < d.length; k++) d[k] += x[k] / b.numberOfChannels; }
+  let data = d;
+  if (LS.M) { const L = Math.max(1, Math.round(b.duration / LS.M)) * LS.M, n = Math.round(L * LS.ctx.sampleRate); data = new Float32Array(n); data.set(d.subarray(0, n)); }
+  lsSetBuf(tr, data, false);
+  tr.len = data.length / LS.ctx.sampleRate;
+  if (!LS.M) { LS.M = tr.len; LS.bpm = bpm || LS.bpm || lsBpmFromLen(tr.len).bpm; }
+  tr.org = LS.running ? LS.t0 : LS.ctx.currentTime;
+  tr.name = String(name || "Звук").slice(0, 30);
+  tr.state = "stop";
+  lsRender(); lsAutoSave();
+}
+async function lsFromLib(t) {
+  const r = await libPick({ title: t.i != null ? `${tr("Звук для лупа")} ${t.i + 1}` : tr("Звук із бібліотеки") });
+  if (!r || !r.item) return;
+  const it = r.item, loop = it.kind === "loop" && it.bpm;
+  const fit = loop && LS.M && LS.bpm && Math.abs(it.bpm - LS.bpm) > 0.5 ? { factor: it.bpm / LS.bpm, semis: 0 } : null;
+  try {
+    toast(fit ? `${tr("Підганяю луп під темп")} ${Math.round(LS.bpm)} BPM…` : tr("Завантажую звук…"));
+    const res = await fetch(libUrl(it.id, fit));
+    if (!res.ok) throw new Error(tr("Звук не знайдено — можливо, набір перестворюється. Спробуйте за хвилину."));
+    const b = await LS.ctx.decodeAudioData(await res.arrayBuffer());
+    if (!loop && LS.M && b.duration > LS.M) return toast(tr("Звук довший за луп — оберіть коротший або спершу запишіть довший перший луп."), true);
+    lsPutAudio(t, b, it.name.split(" · ").slice(1, 2).join("") || it.name, loop ? it.bpm : null);
+    if (it.role === "drums" || it.role === "full" || it.role === "top" || it.role === "perc_loop") t.kind = "drums";
+    lsRender();
+  } catch (er) { toast(er.message, true); }
 }
 function lsClose() {
   if (!LS.m) return;

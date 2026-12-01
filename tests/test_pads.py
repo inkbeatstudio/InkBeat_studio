@@ -172,3 +172,40 @@ console.log(JSON.stringify({names,ring:lm.size>0&&!lm.has(27),diag,sc}));
 """)
     assert out["names"] == ["Launchpad X", None, None, "Launchpad Mini MK3", "Launchpad Pro MK3", "Launchpad MK2", "Launchpad Pro", "Launchpad", "APC mini", None]
     assert out["ring"] and not out["diag"] and out["sc"]
+
+
+LIBPRE = PRE.replace("setTimeout,clearTimeout,", "setTimeout:()=>0,clearTimeout:()=>{},").replace(
+    "for(const f of ['launchpad.js','loopstation.js'])", "ctx.api={get:async()=>({items:[],genres:[]})};ctx.tr=(s)=>s;ctx.escapeHtml=(s)=>String(s);\nfor(const f of ['library.js','launchpad.js','loopstation.js'])")
+
+
+def run_lib(body):
+    if not shutil.which("node"):
+        pytest.skip("node")
+    r = subprocess.run(["node", "-e", LIBPRE + body, str(UI)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+    assert r.returncode == 0, r.stderr[-800:]
+    return json.loads(r.stdout.strip().splitlines()[-1])
+
+
+def test_library_roles_and_kit_mapping():
+    out = run_lib(r"""
+const roles = ['kick','hat','drums','808','chords','arp','vox_loop','fx','full'].map((r)=>vm.runInContext('libRole',ctx)({role:r}));
+const mk=(n)=>Array.from({length:n},(_,i)=>({b:'B'+i,it:{name:'x · '+i}}));
+const kit={kick:mk(5),snare:mk(3),clap:mk(3),hat:mk(3),open:mk(2),perc:[{b:'R',it:{name:'Трап · Рімшот'}}],crash:mk(1),ride:mk(1)};
+const pick=vm.runInContext('libKitPick',ctx);
+const lay=vm.runInContext('lpPackLayout',ctx)(kit,0);
+const inst=vm.runInContext('lpInstCached',ctx)('pk:808');
+console.log(JSON.stringify({roles,k:pick(kit,36),k2:pick(kit,35),rim:pick(kit,37),oh:pick(kit,46),lay:lay.length,first:lay[0].b,inst}));
+""")
+    assert out["roles"] == ["oneshot", "oneshot", "drums", "bass", "chords", "melody", "vox", "fx", "full"]
+    assert out["k"] == "B0" and out["k2"] == "B1" and out["rim"] == "R" and out["oh"] == "B0"
+    assert out["lay"] == 16 and out["first"] == "B0"
+    assert out["inst"] == {"type": "lpsample", "role": "808"}
+
+
+def test_library_wired_everywhere():
+    html = (UI / "index.html").read_text(encoding="utf-8")
+    assert html.index("/ui/hear.js") < html.index("/ui/library.js") < html.index("/ui/launchpad.js")
+    lp = (UI / "launchpad.js").read_text(encoding="utf-8")
+    ls = (UI / "loopstation.js").read_text(encoding="utf-8")
+    assert "lpLibPick(slot)" in lp and "lpLoadPack(" in lp and 'id="lp-pack"' in lp
+    assert "lsFromLib(tr)" in ls

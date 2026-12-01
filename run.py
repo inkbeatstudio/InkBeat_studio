@@ -266,6 +266,15 @@ def warm_engine():
     boot_stage(100, "Відкриваю студію…")
 
 
+def auto_sounds():
+    try:
+        from app.engine import genrebank
+
+        genrebank.autobuild(30.0)
+    except Exception as e:
+        print("sounds:", e)
+
+
 def auto_modules():
     try:
         from app.engine import extra_models
@@ -303,6 +312,7 @@ def server_main(port):
     t = threading.Timer(4, auto_modules)
     t.daemon = True
     t.start()
+    threading.Thread(target=auto_sounds, daemon=True).start()
     logging.getLogger("werkzeug").setLevel(logging.WARNING)
     app.run(host="127.0.0.1", port=port, threaded=True, debug=False, use_reloader=False)
 

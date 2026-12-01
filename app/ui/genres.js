@@ -17,14 +17,14 @@ async function openGenrePacks() {
   m.innerHTML = `<div class="modal-card gnr-card">
     <div class="modal-head"><h3>${tr("Жанрові набори")}</h3><button class="x" data-g="close">&times;</button></div>
     <div class="modal-body">
-      <p class="muted">${tr("Готові звуки під конкретний жанр: набір ударних (бочки, малі, клепи, хети, перкусія), лупи ударних і хетів, 808 або бас, лупи басу, акордів, мелодій і арпеджіо, ефекти. Усе в темпі й тональності жанру, а при вставці в проєкт підганяється під ваш темп і тональність.")}</p>
-      <div class="nz-tip">${tr("Звуки створюються прямо на вашому комп'ютері за кілька секунд, без інтернету. Їх можна вільно використовувати у своїй музиці, зокрема комерційно.")}</div>
+      <p class="muted">${tr("У кожному жанрі 56 звуків: 5 бочок, малі, клепи, хети, тарілки, перкусія, 808 і баси, вокальні чопи, акорд-стаби, ефекти й переходи, а також лупи: 7 ударних, бас, три акордові, дві мелодії, арпеджіо, вокальні чопи, атмосфера й готовий біт. До кожного мелодичного лупа є MIDI-файл — ноти можна змінювати. Усе в темпі й тональності жанру, а при вставці підганяється під ваш проєкт.")}</p>
+      <div class="nz-tip">${tr("Звуки створюються прямо на вашому комп'ютері, без інтернету, і з'являються самі у фоні після запуску програми. Їх можна вільно використовувати у своїй музиці, зокрема комерційно.")}</div>
       <div class="gnr-list">${list.map((g) => `<div class="gnr-row${g.built ? " on" : ""}" data-gid="${escapeHtml(g.id)}">
-        <div class="gnr-name"><b>${escapeHtml(tr(g.name))}</b><span class="muted small">${g.bpm} BPM · ${escapeHtml(tr(g.key))}${g.built ? ` · ${g.count} ${tr("звуків")}` : ""}</span></div>
+        <div class="gnr-name"><b>${escapeHtml(tr(g.name))}</b><span class="muted small">${g.bpm} BPM · ${escapeHtml(tr(g.key))}${g.built ? ` · ${g.count} ${tr("звуків")}` : g.building ? ` · ${tr("створюється у фоні")} ${Math.round((g.progress || 0) * 100)}%` : g.old ? ` · ${tr("є нова версія звуків")}` : ""}</span></div>
         ${g.built ? `<button class="btn ghost sm" data-show="${escapeHtml(g.id)}" data-hint="Закрити це вікно й показати звуки цього жанру">${tr("Показати")}</button><button class="sb2-fav" data-rm="${escapeHtml(g.id)}" data-hint="Видалити звуки цього жанру з диска (можна створити знову будь-коли)">✕</button>`
-          : `<button class="btn primary sm" data-build="${escapeHtml(g.id)}" data-hint="Створити звуки цього жанру (кілька секунд, ≈ 20 МБ)">${tr("Створити")}</button>`}
+          : g.building ? `<span class="muted small">⏳</span>` : `<button class="btn primary sm" data-build="${escapeHtml(g.id)}" data-hint="${g.old ? "Замінити старі звуки цього жанру новими: сучасніший звук, більше лупів і MIDI" : "Створити звуки цього жанру (≈ 10–30 секунд, ≈ 15 МБ)"}">${tr(g.old ? "Оновити" : "Створити")}</button>`}
       </div>`).join("")}</div>
-      <div class="proc-run"><button class="btn primary" data-g="all"${built === list.length ? " disabled" : ""} data-hint="Створити звуки всіх 16 жанрів одразу: ≈ 15–30 секунд і ≈ 290 МБ на диску">${tr("Створити всі жанри")}</button>
+      <div class="proc-run"><button class="btn primary" data-g="all"${built === list.length ? " disabled" : ""} data-hint="Створити звуки всіх 18 жанрів одразу: кілька хвилин і ≈ 270 МБ на диску">${tr("Створити всі жанри")}</button>
         ${built ? `<button class="btn ghost" data-g="rmall" data-hint="Видалити з диска звуки всіх жанрів">${tr("Видалити всі")}</button>` : ""}
         <span class="muted" id="gnr-st"></span><div class="pbar"><div id="gnr-bar"></div></div></div>
     </div></div>`;

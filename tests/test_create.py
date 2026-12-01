@@ -264,7 +264,7 @@ def test_new_scripts_do_not_clash_with_globals():
             continue
         for name in rx.findall(f.read_text(encoding="utf-8")):
             owners.setdefault(name, set()).add(f.name)
-    clash = {n: o for n, o in owners.items() if len(o) > 1 and o & {"tabs.js", "create.js", "hear.js", "launchpad.js", "loopstation.js"}}
+    clash = {n: o for n, o in owners.items() if len(o) > 1 and o & {"tabs.js", "create.js", "hear.js", "launchpad.js", "loopstation.js", "library.js"}}
     assert not clash, clash
 
 
@@ -428,3 +428,34 @@ def test_fp8_storage_on_real_layers(tmp_path):
     with torch.no_grad():
         got = m(**a)[0]
     assert torch.isfinite(got).all() and (got - want).abs().max() / want.abs().max() < 0.1
+
+
+def test_safetensors_reader_handles_unicode_paths(tmp_path):
+    torch = pytest.importorskip("torch")
+    import struct
+
+    from app.engine import sidework as W
+
+    d = tmp_path / "Коля" / "моделі"
+    d.mkdir(parents=True)
+    ts = {"w": torch.randn(4, 3).to(torch.bfloat16), "q": torch.randn(5).to(torch.float8_e4m3fn), "i": torch.arange(6, dtype=torch.int32), "z": torch.empty(0, 2)}
+    head, blobs, off = {"__metadata__": {"format": "pt"}}, [], 0
+    names = {torch.bfloat16: "BF16", torch.float8_e4m3fn: "F8_E4M3", torch.int32: "I32", torch.float32: "F32"}
+    for k, t in ts.items():
+        b = t.contiguous().view(torch.uint8).numpy().tobytes() if t.numel() else b""
+        head[k] = {"dtype": names[t.dtype], "shape": list(t.shape), "data_offsets": [off, off + len(b)]}
+        blobs.append(b)
+        off += len(b)
+    h = json.dumps(head).encode()
+    p = d / "model.safetensors"
+    p.write_bytes(struct.pack("<Q", len(h)) + h + b"".join(blobs))
+    with W.StFile(str(p)) as f:
+        assert sorted(f.keys()) == sorted(ts) and f.metadata() == {"format": "pt"} and f.get_slice("w").get_shape() == [4, 3]
+        for k, t in ts.items():
+            g = f.get_tensor(k)
+            assert g.dtype == t.dtype and g.shape == t.shape
+            if t.numel():
+                assert torch.equal(g.view(torch.uint8), t.view(torch.uint8))
+    p.write_bytes(p.read_bytes()[:-3])
+    with pytest.raises(ValueError, match="обрізаний"):
+        W.StFile(str(p)).get_tensor("i")

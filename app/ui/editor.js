@@ -885,6 +885,7 @@ async function loadInstrumentBuffers(ctx) {
   ctx = ctx || A.ctx;
   const need = [];
   const kit = await loadKitSilent();
+  if (typeof libKitLoad === "function") await Promise.all(tracksAll().map((t) => mt(t.id).inst).filter((i) => i && i.type === "drums" && String(i.kit || "").startsWith("pk:")).map((i) => libKitLoad(i.kit.slice(3)).catch(() => {})));
   for (const t of tracksAll()) {
     const inst = mt(t.id).inst;
     if (!inst) continue;
@@ -1611,7 +1612,8 @@ async function renderDrums(box, T) {
   const drumSmp = kit ? kit.tracks.flatMap((k) => k.samples.filter((s) => s.kind === "drum")) : [];
   S.selPad = S.selPad || "kick";
   box.innerHTML = `<div class="drums">
-    <div><h6>Набір</h6><div class="seg small" id="kit-seg">${DRUM_KITS.map(([k, l]) => `<button data-kit="${k}" class="${inst.kit === k ? "active" : ""}">${l}</button>`).join("")}</div>
+    <div><h6>Набір</h6><div class="seg small" id="kit-seg">${DRUM_KITS.filter(([k]) => !k.startsWith("pk:")).map(([k, l]) => `<button data-kit="${k}" class="${inst.kit === k ? "active" : ""}">${l}</button>`).join("")}</div>
+      ${DRUM_KITS.some(([k]) => k.startsWith("pk:")) ? `<h6>${tr("Набори InkBeat (семпли)")}</h6><div class="seg small" id="kit-seg2" data-hint="${escapeHtml(tr("Справжні семпли з жанрових наборів: бочки, малі, клепи, хети, тарілки й перкусія саме цього жанру"))}">${DRUM_KITS.filter(([k]) => k.startsWith("pk:")).map(([k, l]) => `<button data-kit="${k}" class="${inst.kit === k ? "active" : ""}">${escapeHtml(l.replace(" · InkBeat", ""))}</button>`).join("")}</div>` : ""}
       <div class="pads">${Plugins.DRUM_PADS.map(([g, l, n]) => `<button class="pad ${S.selPad === g ? "sel" : ""} ${(inst.pads[g] || {}).mute ? "muted" : ""}" data-pad="${g}" data-n="${n}" data-hint="Клік — послухати і налаштувати пад «${l}»">${l}</button>`).join("")}</div></div>
     <div><h6>Пад: ${escapeHtml((Plugins.DRUM_PADS.find((p) => p[0] === S.selPad) || [])[1] || "")}</h6><div class="ctls mini" id="pad-ctls"></div>
       ${inst.kit === "song" && drumSmp.length ? `<select id="pad-smp" data-hint="Який семпл з пісні грає цей пад"><option value="">авто (найкращий удар)</option>${drumSmp.map((s) => `<option value="${escapeHtml(s.file)}" ${(inst.pads[S.selPad] || {}).sample === s.file ? "selected" : ""}>${escapeHtml(s.name)}</option>`).join("")}</select>` : ""}

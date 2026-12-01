@@ -230,7 +230,7 @@ const LP_DRUM_NAMES = { 36: "Бочка", 37: "Рімшот", 38: "Малий", 
 const LP_DRUM_SET = [36, 37, 38, 39, 42, 44, 46, 49, 41, 43, 45, 47, 51, 56, 50, 57];
 
 const LP = {
-  open: false, ctx: null, out: null, comp: null, colG: [], fxIn: null, mode: "session", genre: "trap", bank: null, bpm: 140, key: 5, scale: "minor",
+  open: false, ctx: null, out: null, comp: null, colG: [], fxIn: null, mode: "session", genre: "trap", pack: null, bank: null, bpm: 140, key: 5, scale: "minor",
   kits: ["trap", "909", "perc", "lofi"], preset: "Плак", oct: 3, layout: "scale", chord: false, playing: false, t0: 0, step: 0, nextT: 0, timer: 0, raf: 0,
   quant: 4, swing: 0, upper: false, showKeys: true, vel: 0.85, velMode: "human", repeat: 0, held: new Map(), heldFx: new Set(),
   col: [], seq: null, seqPage: 0, seqLen: 16, mixRow: 0, rec: null, midiRec: null, hw: null, xy: null, userPads: {}, buffers: new Map(), master: 0.85, lit: new Map(),
@@ -274,20 +274,22 @@ function lpInit() {
   if (!LP.seqP) LP.seqP = LP_LANES.map(() => Array(32).fill(1));
   lpApplyMix();
   if (DSP.ensureWorklets) DSP.ensureWorklets(C).catch(() => {});
-  lpRestoreUser();
+  if (LP.pack) lpLoadPack(LP.pack, true).then(() => lpRestoreUser()).catch(() => { LP.pack = null; lpRestoreUser(); });
+  else lpRestoreUser();
 }
 function lpSaveState() {
   const s = { genre: LP.genre, key: LP.key, scale: LP.scale, bpm: LP.bpm, kits: LP.kits, preset: LP.preset, oct: LP.oct, layout: LP.layout, chord: LP.chord, quant: LP.quant, swing: LP.swing,
     showKeys: LP.showKeys, velMode: LP.velMode, vel: LP.vel, seq: LP.seq, seqP: LP.seqP, seqLen: LP.seqLen, master: LP.master, mode: LP.mode, vols: LP.col.map((c) => c.vol),
     rowStep: LP.rowStep, arp: LP.arp, arpRate: LP.arpRate, lights: LP.lights, launch: LP.launch, capBars: LP.capBars, capQ: LP.capQ, midiOut: LP.midiOut, capRow: LP.capRow,
-    user: Object.fromEntries(Object.entries(LP.userPads).map(([k, v]) => [k, v.type === "pattern" ? { type: "pattern", user: true, name: v.name, drums: v.drums, kit: v.kit, inst: v.inst, bars: v.bars, notes: v.notes, color: v.color } : { name: v.name, key: v.key, color: v.color, oneshot: v.oneshot }])) };
+    pack: LP.pack || null,
+    user: Object.fromEntries(Object.entries(LP.userPads).map(([k, v]) => [k, v.type === "pattern" ? { type: "pattern", user: true, name: v.name, drums: v.drums, kit: v.kit, inst: v.inst, bars: v.bars, notes: v.notes, color: v.color } : v.lib ? { lib: v.lib, name: v.name, color: v.color, oneshot: v.oneshot, bpm: v.bpm, bars: v.bars } : { name: v.name, key: v.key, color: v.color, oneshot: v.oneshot }])) };
   try { localStorage.setItem("inkbeat.lp", JSON.stringify(s)); } catch (e) {}
 }
 function lpLoadState() {
   let s = null;
   try { s = JSON.parse(localStorage.getItem("inkbeat.lp") || "null"); } catch (e) {}
   if (!s) return;
-  for (const k of ["genre", "key", "scale", "bpm", "kits", "preset", "oct", "layout", "chord", "quant", "swing", "showKeys", "velMode", "vel", "seq", "seqP", "seqLen", "master", "mode", "rowStep", "arp", "arpRate", "lights", "launch", "capBars", "capQ", "midiOut", "capRow"]) if (s[k] != null) LP[k] = s[k];
+  for (const k of ["genre", "key", "scale", "bpm", "kits", "preset", "oct", "layout", "chord", "quant", "swing", "showKeys", "velMode", "vel", "seq", "seqP", "seqLen", "master", "mode", "rowStep", "arp", "arpRate", "lights", "launch", "capBars", "capQ", "midiOut", "capRow", "pack"]) if (s[k] != null) LP[k] = s[k];
   if (s.vols) s.vols.forEach((v, i) => { if (LP.col[i]) LP.col[i].vol = v; });
   LP.userMeta = s.user || {};
   LP.bank = lpGenBank(LP.genre, LP.key, LP.scale);
@@ -295,6 +297,14 @@ function lpLoadState() {
 async function lpRestoreUser() {
   for (const [k, v] of Object.entries(LP.userMeta || {})) {
     if (v.type === "pattern") { const [c, r] = k.split(":").map(Number); if (LP.bank.cols[c]) { LP.userPads[k] = v; LP.bank.cols[c][r] = v; } continue; }
+    if (v.lib && typeof libBuffer === "function") {
+      try {
+        const b = await libBuffer(v.lib);
+        if (k.startsWith("drum:")) LP.userPads[k] = { buf: b, name: v.name, lib: v.lib, oneshot: true, color: v.color };
+        else { const [c, r] = k.split(":").map(Number); const cl = { type: "audio", buf: b, name: v.name, bars: v.bars || 1, color: v.color, oneshot: v.oneshot, bpm: v.bpm, lib: v.lib }; LP.userPads[k] = cl; if (LP.bank.cols[c]) LP.bank.cols[c][r] = cl; }
+      } catch (e) {}
+      continue;
+    }
     const ab = await IB.get(v.key);
     if (!ab) continue;
     try { await lpAttachAudio(k, ab.slice(0), v.name, v.oneshot, true); } catch (e) {}
@@ -304,6 +314,8 @@ async function lpRestoreUser() {
 function lpSetGenre(g, keepKey) {
   const G = LP_GENRES[g] || LP_GENRES.trap;
   LP.genre = g;
+  LP.pack = null;
+  LP.kits = LP.kits.map((k) => (String(k).startsWith("pk:") ? G.kit : k));
   if (!keepKey) { LP.key = G.key; LP.scale = G.scale; }
   LP.bpm = G.bpm; LP.swing = G.swing; LP.kits[0] = G.kit;
   LP.bank = lpGenBank(g, LP.key, LP.scale);
@@ -362,16 +374,42 @@ function lpInst(name) {
   return { type: "synth", preset: real, params: p };
 }
 const LP_INST = new Map();
-function lpInstCached(name) { if (!LP_INST.has(name)) LP_INST.set(name, lpInst(name)); return LP_INST.get(name); }
+const LP_PKS = [["pk:808", "808 бас з набору", "808"], ["pk:stab", "Акорд-стаб з набору", "stab"], ["pk:vox", "Вокал з набору", "vox"]];
+function lpPackRole(role, pick) {
+  const ready = LP.pack && typeof SLIB !== "undefined" && SLIB.ready.get(LP.pack);
+  const list = ready && ready[role];
+  if (!list || !list.length) return null;
+  return list[Math.min(list.length - 1, pick || 0)];
+}
+function lpNote(dest, inst, p, v, t, dur) {
+  if (inst && inst.type === "lpsample") {
+    const x = lpPackRole(inst.role, inst.role === "stab" ? 2 : 0);
+    if (!x) return DSP.playNote(LP.ctx, dest, lpInstCached("Плак"), p, v, t, dur, LP.buffers);
+    const s = LP.ctx.createBufferSource(), g = LP.ctx.createGain(), root = x.it.root || 60;
+    s.buffer = x.b;
+    s.playbackRate.value = Math.pow(2, (p - root) / 12);
+    g.gain.setValueAtTime(v * 1.1, t);
+    g.gain.setTargetAtTime(0, t + Math.max(0.05, dur), 0.08);
+    s.connect(g); g.connect(dest);
+    s.start(t);
+    s.stop(t + Math.max(0.05, dur) + 0.8);
+    return;
+  }
+  DSP.playNote(LP.ctx, dest, inst, p, v, t, dur, LP.buffers);
+}
+function lpInstCached(name) {
+  if (typeof name === "string" && name.startsWith("pk:")) { const x = LP_PKS.find((k) => k[0] === name); return { type: "lpsample", role: x ? x[2] : "stab" }; }
+  if (!LP_INST.has(name)) LP_INST.set(name, lpInst(name)); return LP_INST.get(name); }
 function lpHit(dest, kit, pitch, vel, t) {
   const pad = LP.userPads["drum:" + kit + ":" + pitch];
   if (pad && pad.buf) return lpPlayBuf(dest, pad.buf, vel, t);
   if (KIT_SYN.has(kit)) kitSynth(LP.ctx, dest, kit, pitch, vel, t, {});
   else DSP.playNote(LP.ctx, dest, { type: "drums", kit, pads: {} }, pitch, vel, t, 0.2, LP.buffers);
 }
-function lpPlayBuf(dest, buf, vel, t, loop) {
+function lpPlayBuf(dest, buf, vel, t, loop, rate) {
   const s = LP.ctx.createBufferSource(), g = LP.ctx.createGain();
   s.buffer = buf; s.loop = !!loop; g.gain.value = vel;
+  if (rate && Math.abs(rate - 1) > 1e-4) s.playbackRate.value = rate;
   s.connect(g); g.connect(dest); s.start(t);
   return s;
 }
@@ -384,7 +422,7 @@ function lpPlayClipNotes(i, cl, from, to, base) {
       const sw = LP.swing && Math.abs(((b * 4) % 2) - 1) < 1e-6 ? LP.swing * 0.25 : 0;
       const t = LP.t0 + (beat + sw) * lpBeatDur();
       if (cl.drums) lpHit(dest, kit || cl.kit || LP.kits[0], p, v, t);
-      else DSP.playNote(LP.ctx, dest, lpInstCached(cl.inst || LP.preset), p, v * 0.8, t, d * lpBeatDur(), LP.buffers);
+      else lpNote(dest, lpInstCached(cl.inst || LP.preset), p, v * 0.8, t, d * lpBeatDur());
       lpLog(cl.drums ? "drums" : cl.inst || LP.preset, beat, d, p, v, !!cl.drums);
     }
   }
@@ -392,6 +430,7 @@ function lpPlayClipNotes(i, cl, from, to, base) {
 function lpLog(name, beat, d, p, v, drums) {
   const R = LP.midiRec;
   if (!R) return;
+  if (String(name).startsWith("pk:")) name = (LP_PKS.find((k) => k[0] === name) || [0, "Семпл з набору"])[1];
   const b = beat - R.b0;
   if (b < 0) return;
   const tr = R.tracks[name] || (R.tracks[name] = { name, drums, notes: [] });
@@ -462,7 +501,7 @@ function lpArpSeq() {
 function lpVoice(p, v, t, inst) {
   const g = LP.ctx.createGain();
   g.connect(LP.colG[8]);
-  DSP.playNote(LP.ctx, g, inst, p, v * 0.8, t, 8, LP.buffers);
+  lpNote(g, inst, p, v * 0.8, t, 8);
   return g;
 }
 function lpRelease(gs) {
@@ -496,7 +535,7 @@ function lpTick() {
       if (c.queue >= 0) {
         c.play = c.queue; c.start = at; c.queue = -1;
         const cl = LP.bank.cols[i][c.play];
-        if (cl && cl.type === "audio") c.src = lpPlayBuf(LP.colG[i], cl.buf, 0.9, LP.t0 + at * bd, !cl.oneshot), cl.oneshot && (c.src.onended = () => { if (c.play >= 0 && LP.bank.cols[i][c.play] === cl) { c.play = -1; lpPaint(); } });
+        if (cl && cl.type === "audio") c.src = lpPlayBuf(LP.colG[i], cl.buf, 0.9, LP.t0 + at * bd, !cl.oneshot, cl.bpm && !cl.oneshot ? LP.bpm / cl.bpm : 1), cl.oneshot && (c.src.onended = () => { if (c.play >= 0 && LP.bank.cols[i][c.play] === cl) { c.play = -1; lpPaint(); } });
       }
       lpPaint();
     }
@@ -515,7 +554,7 @@ function lpTick() {
       const seq = lpArpSeq();
       if (!seq.length) break;
       const n = seq[LP.arpI++ % seq.length], t = LP.t0 + b * bd;
-      DSP.playNote(LP.ctx, LP.colG[8], inst, n.p, n.v * 0.8, t, rate * bd * 0.85, LP.buffers);
+      lpNote(LP.colG[8], inst, n.p, n.v * 0.8, t, rate * bd * 0.85);
       lpLog(LP.preset, b, rate * 0.85, n.p, n.v, false);
       const e = lpHist(false, n.p, n.v, LP.preset, null, t);
       e.d = rate * 0.85;
@@ -559,6 +598,15 @@ function lpPadDown(r, c, velPos, src) {
   if (m === "drums") {
     const { q, note, idx } = lpDrumNote(r, c), kit = LP.kits[q] || "trap", v = lpVel(velPos);
     const pitch = q === 3 ? LP_DRUM_SET[idx] : note;
+    const pp = lpPackPad(kit, q, idx);
+    if (pp) {
+      const fire = (t, b) => { lpPlayBuf(LP.colG[8], pp.b, v * (pp.mel ? 0.9 : 1), t, false, pp.rate); lpLog("drums", b ?? lpBeatNow(), 0.12, pitch, v, true); lpHist(true, pitch, v, null, kit, t); };
+      fire(now);
+      LP.held.set(key, { repeat: true, at: LP.playing ? lpNow() : 0, fire });
+      lpFlash(r, c);
+      lpLight(r, c, ["#ff8a00", "#2fa8ff", "#7ed957", "#ff4fd8"][q]);
+      return;
+    }
     const fire = (t, b) => { lpHit(LP.colG[8], kit, pitch, v, t); lpLog("drums", b ?? lpBeatNow(), 0.12, pitch, v, true); lpHist(true, pitch, v, null, kit, t); lpOut(true, pitch, v, true); };
     fire(now);
     LP.held.set(key, { repeat: true, at: LP.playing ? lpNow() : 0, fire });
@@ -577,7 +625,7 @@ function lpPadDown(r, c, velPos, src) {
       lpPaint();
       return;
     }
-    const fire = (t, b) => notes.forEach((p) => { DSP.playNote(LP.ctx, LP.colG[8], inst, p, v * 0.8, t, LP.repeat * lpBeatDur() * 0.9, LP.buffers); lpLog(LP.preset, b ?? lpBeatNow(), LP.repeat, p, v, false); const e = lpHist(false, p, v, LP.preset, null, t); e.d = LP.repeat; });
+    const fire = (t, b) => notes.forEach((p) => { lpNote(LP.colG[8], inst, p, v * 0.8, t, LP.repeat * lpBeatDur() * 0.9); lpLog(LP.preset, b ?? lpBeatNow(), LP.repeat, p, v, false); const e = lpHist(false, p, v, LP.preset, null, t); e.d = LP.repeat; });
     let voices = null, hist = null;
     if (LP.repeat) fire(now);
     else { voices = notes.map((p) => lpVoice(p, v, now, inst)); hist = notes.map((p) => lpHist(false, p, v, LP.preset, null, now)); notes.forEach((p) => lpOut(true, p, v, false)); }
@@ -611,6 +659,91 @@ function lpPadDown(r, c, velPos, src) {
     LP.held.set(key, { repeat: false });
     lpPaint();
   }
+}
+function lpPackLayout(ready, q) {
+  const take = (role, n) => (ready[role] || []).slice(0, n);
+  if (q === 0) return [...take("kick", 5), ...take("snare", 3), ...take("clap", 3), ...take("hat", 3), ...take("open", 2)].slice(0, 16);
+  if (q === 1) return [...take("perc", 4), ...take("crash", 1), ...take("ride", 1), ...take("vox", 3), ...take("fx", 7)].slice(0, 16);
+  return null;
+}
+function lpPackPad(kit, q, idx) {
+  if (typeof kit !== "string" || !kit.startsWith("pk:") || typeof SLIB === "undefined") return null;
+  const gid = kit.slice(3), ready = SLIB.ready.get(gid);
+  if (!ready) { libKitLoad(gid).then(() => lpPaint()).catch(() => {}); return null; }
+  if (q >= 2) {
+    const role = q === 2 ? "808" : "stab", list = ready[role] || [];
+    const x = role === "stab" ? list.find((y) => /Дзвін/.test(y.it.name)) || list[0] : list[0];
+    if (!x) return null;
+    return { b: x.b, rate: Math.pow(2, idx / 12), mel: true, name: `${role === "808" ? "808" : tr("Дзвін")} ${["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"][((x.it.root || 36) + idx) % 12]}` };
+  }
+  const lay = lpPackLayout(ready, q), x = lay && lay[idx];
+  return x ? { b: x.b, rate: 1, name: x.it.name.split(" · ").slice(1).join(" · ") } : null;
+}
+async function lpLoadPack(gid, quiet) {
+  if (typeof libLoad !== "function") return;
+  await libLoad();
+  const g = libGenreOf(gid), its = SLIB.items.filter((i) => i.genre === gid);
+  if (!its.length) return quiet || toast(tr("Цей набір ще не створено. Він з'явиться сам у фоні, або створіть його у «Бібліотека звуків» → «Жанрові набори…»."), true);
+  if (!quiet) toast(`${tr("Ставлю набір")} «${tr(g ? g.name : gid)}» ${tr("на лончпад…")}`);
+  const by = (roles) => its.filter((i) => roles.includes(i.role));
+  const lists = [by(["drums"]), by(["top", "perc_loop", "full"]), by(["bass"]), by(["chords"]), by(["melody", "arp"]), by(["vox_loop", "pad"]), by(["stab"]).concat(by(["808"])), by(["fx"]).concat(by(["vox"]))];
+  const cols = lists.map(() => Array(8).fill(null));
+  const short = (n) => n.split(" · ").slice(1, 2).join("").replace(/\s*\(.*\)$/, "");
+  await Promise.all(lists.flatMap((list, c) => list.slice(0, 8).map(async (it, r) => {
+    try {
+      const b = await libBuffer(it.id);
+      const loop = it.kind === "loop";
+      cols[c][r] = { type: "audio", buf: b, name: short(it.name), bars: loop ? it.bars || Math.max(1, Math.round(b.duration / (240 / (it.bpm || LP.bpm)))) : 1, color: LP_COLS[c], oneshot: !loop, bpm: loop ? it.bpm : null, lib: it.id };
+    } catch (e) {}
+  })));
+  LP.bank = { cols, bpm: g ? g.bpm : LP.bpm, kit: "pk:" + gid, swing: 0 };
+  LP.pack = gid;
+  if (g) LP.bpm = g.bpm;
+  const ki = its.find((i) => i.key);
+  if (ki) { LP.key = ki.key.tonic; LP.scale = ki.key.mode === "major" ? "major" : "minor"; }
+  LP.kits = ["pk:" + gid, "pk:" + gid, "pk:" + gid, "pk:" + gid];
+  await libKitLoad(gid).catch(() => {});
+  lpUserToBank();
+  lpStopAll(true);
+  if (!quiet) lpSaveState();
+  if (LP.m && !LP.m.hidden) { lpRenderSide(); lpPaint(true); }
+  if (!quiet) toast(`${tr("Набір на лончпаді")}: ${tr("стовпці — лупи ударних, хети й готовий біт, бас, акорди, мелодії, вокал і пади, стаби й 808, ефекти. У режимі «Барабани» — удари набору, внизу праворуч перкусія й ефекти, вгорі 808 і дзвін по нотах.")}`);
+}
+function lpRateUpdate() {
+  LP.col.forEach((c, i) => {
+    const cl = c.play >= 0 ? LP.bank.cols[i][c.play] : null;
+    if (c.src && cl && cl.type === "audio" && cl.bpm && !cl.oneshot) c.src.playbackRate.setTargetAtTime(LP.bpm / cl.bpm, LP.ctx.currentTime, 0.02);
+  });
+}
+async function lpLibPick(slot) {
+  if (typeof libPick !== "function") return;
+  const isDrum = slot.startsWith("drum:");
+  const r = await libPick({ title: isDrum ? tr("Звук для пада") : tr("Луп або звук для пада"), midi: !isDrum, filter: isDrum ? (i) => i.kind !== "loop" : null });
+  if (!r || !r.item) return;
+  const it = r.item, short = it.name.split(" · ").slice(1, 2).join("").replace(/\s*\(.*\)$/, "") || it.name;
+  try {
+    if (isDrum) {
+      const b = await libBuffer(it.id);
+      LP.userPads[slot] = { buf: b, name: short, lib: it.id, oneshot: true, color: "#ff4fd8" };
+    } else {
+      const [c, rr] = slot.split(":").map(Number);
+      let cl;
+      if (r.midi) {
+        const nd = await libNotes(it.id);
+        let semis = 0;
+        if (nd.key) { semis = ((LP.key - nd.key.tonic) % 12 + 12) % 12; if (semis > 6) semis -= 12; }
+        cl = { type: "pattern", user: true, name: "★ " + short, inst: LP.preset, bars: nd.bars || 4, notes: (nd.notes || []).map((n) => [n[0], n[1], n[2] + semis, n[3]]), color: LP_COLS[c] };
+      } else {
+        const b = await libBuffer(it.id), loop = it.kind === "loop";
+        cl = { type: "audio", buf: b, name: short, bars: loop ? it.bars || Math.max(1, Math.round(b.duration / (240 / (it.bpm || LP.bpm)))) : 1, color: LP_COLS[c], oneshot: !loop, bpm: loop ? it.bpm : null, lib: it.id };
+      }
+      LP.userPads[slot] = cl;
+      LP.bank.cols[c][rr] = cl;
+    }
+    lpSaveState();
+    lpPaint();
+    toast(`«${short}» ${tr("тепер на паді")}${r.midi ? tr(" — як ноти, що грають вибраним синтезатором у тональності лончпада") : ""}.`);
+  } catch (e) { toast(e.message, true); }
 }
 function lpBeatNow() { return LP.playing ? lpNow() : (LP.ctx.currentTime - (LP.free0 || (LP.free0 = LP.ctx.currentTime))) / lpBeatDur(); }
 function lpPadUp(r, c) {
@@ -794,7 +927,7 @@ function lpColorOf(r, c) {
 function lpPadLabel(r, c) {
   const m = LP.mode;
   if (m === "session") { const cl = LP.bank.cols[c][r]; if (!cl) return ""; if (cl.type === "audio" || typeof tr !== "function") return cl.name; const mm = /^(.*?)(\s\d+)?$/.exec(cl.name); return tr(mm[1]) + (mm[2] || ""); }
-  if (m === "drums") { const { q, idx, note } = lpDrumNote(r, c), p = q === 3 ? LP_DRUM_SET[idx] : note; return (LP.userPads["drum:" + LP.kits[q] + ":" + p] ? "★ " : "") + (LP_DRUM_NAMES[p] || ""); }
+  if (m === "drums") { const { q, idx, note } = lpDrumNote(r, c), p = q === 3 ? LP_DRUM_SET[idx] : note; const pp = lpPackPad(LP.kits[q], q, idx); return (LP.userPads["drum:" + LP.kits[q] + ":" + p] ? "★ " : "") + (pp ? pp.name : LP_DRUM_NAMES[p] || ""); }
   if (m === "keys") { const n = lpNoteAt(r, c, LP); return ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"][n % 12] + (Math.floor(n / 12) - 1); }
   if (m === "seq") { const step = LP.seqPage * 8 + c, pr = LP.seqP ? LP.seqP[7 - r][step] : 1; if (LP.seq[7 - r][step] && pr < 1) return Math.round(pr * 100) + "%"; return c === 0 ? LP_LANES[7 - r][0] : ""; }
   if (m === "mixer") return r === 7 ? "Вимк." : r === 6 ? "Соло" : r === 0 ? `${Math.round(LP.col[c].vol * 100)}%` : "";
@@ -888,9 +1021,9 @@ function lpPadMenu(e, r, c) {
     inp.onchange = async () => { const f = inp.files[0]; if (f) try { await lpAttachAudio(slot, await f.arrayBuffer(), f.name, oneshot); } catch (er) { toast("Не вдалося прочитати файл.", true); } };
     inp.click();
   };
-  const items = [["Завантажити луп (повторюється в темп)…", () => pick(false)], ["Завантажити разовий звук…", () => pick(true)]];
+  const items = [["Звук із бібліотеки InkBeat…", () => lpLibPick(slot)], ["Завантажити луп (повторюється в темп)…", () => pick(false)], ["Завантажити разовий звук…", () => pick(true)]];
   if (LP.mode === "session" && LP.rec && LP.rec.last) items.push(["Вставити останній запис виступу", () => lpAttachBuffer(slot, LP.rec.last, "Запис")]);
-  if (LP.userPads[slot]) items.push(null, ["Повернути вбудований звук", () => { delete LP.userPads[slot]; IB.del("lp:" + slot); LP.bank = lpGenBank(LP.genre, LP.key, LP.scale); lpUserToBank(); lpSaveState(); lpPaint(); }]);
+  if (LP.userPads[slot]) items.push(null, ["Повернути вбудований звук", () => { delete LP.userPads[slot]; IB.del("lp:" + slot); if (LP.pack) { lpSaveState(); lpLoadPack(LP.pack, true); return; } LP.bank = lpGenBank(LP.genre, LP.key, LP.scale); lpUserToBank(); lpSaveState(); lpPaint(); }]);
   const cur = LP.mode === "session" && LP.bank.cols[c][r];
   if (cur && cur.type === "pattern") items.push(["Зберегти луп як MIDI-файл", () => IB.save(new Blob([IB.midiFile([{ drums: !!cur.drums, notes: cur.notes.map((n) => n.slice(0, 4)) }], LP.bpm)], { type: "audio/midi" }), (cur.name || "Луп").replace(/[★\s]+/g, " ").trim() + ".mid")]);
   menu(e, items);
@@ -1189,7 +1322,7 @@ function lpKey(e, down) {
   if (code === "Escape") { e.preventDefault(); lpClose(); return; }
   const nav = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" }[code];
   if (nav) { e.preventDefault(); lpNav(nav); return; }
-  if (code === "Minus" || code === "Equal") { e.preventDefault(); LP.bpm = Math.max(50, Math.min(200, LP.bpm + (code === "Equal" ? 1 : -1))); lpRenderSide(); lpPaint(); }
+  if (code === "Minus" || code === "Equal") { e.preventDefault(); LP.bpm = Math.max(50, Math.min(200, LP.bpm + (code === "Equal" ? 1 : -1))); lpRateUpdate(); lpRenderSide(); lpPaint(); }
 }
 document.addEventListener("keydown", (e) => lpKey(e, true), true);
 document.addEventListener("keyup", (e) => lpKey(e, false), true);
@@ -1199,8 +1332,16 @@ function lpRenderSide() {
   if (!box) return;
   const keys = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
   const kitOpt = (v) => DRUM_KITS.filter((k) => k[0] !== "song").map(([k, n]) => `<option value="${k}" ${v === k ? "selected" : ""}>${escapeHtml(n)}</option>`).join("");
-  const presets = Object.entries(Plugins.SYNTH_PRESETS).map(([g, o]) => `<optgroup label="${escapeHtml(g)}">${Object.keys(o).map((n) => `<option ${LP.preset === n ? "selected" : ""}>${escapeHtml(n)}</option>`).join("")}</optgroup>`).join("");
+  const presets = (LP.pack ? `<optgroup label="${escapeHtml(tr("Звуки набору"))}">${LP_PKS.map(([k, n]) => `<option value="${k}" ${LP.preset === k ? "selected" : ""}>${escapeHtml(tr(n))}</option>`).join("")}</optgroup>` : "")
+    + Object.entries(Plugins.SYNTH_PRESETS).map(([g, o]) => `<optgroup label="${escapeHtml(g)}">${Object.keys(o).map((n) => `<option ${LP.preset === n ? "selected" : ""}>${escapeHtml(n)}</option>`).join("")}</optgroup>`).join("");
+  const built = typeof libBuilt === "function" ? libBuilt() : [];
+  const bld = typeof SLIB !== "undefined" ? (SLIB.genres || []).find((g) => g.building) : null;
   box.innerHTML = `
+    <div class="lp-sec lp-lib"><b>Бібліотека звуків</b>
+      ${built.length ? `<div class="lp-row"><label data-hint="Жанровий набір InkBeat: справжні семпли, лупи й готові біти">Набір <select id="lp-pack"><option value="">— ${escapeHtml(tr("вбудовані лупи лончпада"))} —</option>${built.map((g) => `<option value="${g.id}" ${LP.pack === g.id ? "selected" : ""}>${escapeHtml(tr(g.name))} · ${g.bpm} BPM</option>`).join("")}</select></label></div>
+      <p class="muted small">${tr("Набір займає всі пади: лупи у «Сесії», удари в «Барабанах», 808 і вокал у «Нотах». Правий клік по паду — будь-який інший звук чи луп із бібліотеки.")}</p>`
+      : `<p class="muted small">${bld ? `${tr("Набори звуків створюються у фоні")}: ${escapeHtml(tr(bld.name))} ${Math.round((bld.progress || 0) * 100)}%.` : tr("Набори звуків ще не створені: вони з'являться самі у фоні за кілька хвилин після запуску програми.")}</p>`}
+    </div>
     <div class="lp-sec"><b>Транспорт</b>
       <div class="lp-row"><button class="btn ${LP.playing ? "primary" : "ghost"} sm" id="lp-play" data-hint="Пробіл">${LP.playing ? "■ Стоп" : "▶ Старт"}</button><button class="btn ghost sm lp-recb" id="lp-rec" data-hint="Enter: записати все, що звучить, — звук і ноти">● Запис</button><button class="btn ghost sm" id="lp-stopall" data-hint="Backspace: зупинити всі лупи в кінці такту">Зупинити лупи</button></div>
       <div class="lp-row"><label>Темп <input type="number" id="lp-bpm" min="50" max="200" value="${Math.round(LP.bpm)}" data-hint="Клавіші − і = змінюють темп на 1"></label><label data-hint="Коли саме стартує запущений луп: з наступного такту, долі або одразу">Старт <select id="lp-q"><option value="4" ${LP.quant === 4 ? "selected" : ""}>З такту</option><option value="1" ${LP.quant === 1 ? "selected" : ""}>З долі</option><option value="0" ${LP.quant === 0 ? "selected" : ""}>Одразу</option></select></label></div>
@@ -1244,11 +1385,12 @@ function lpRenderSide() {
   on("#lp-play", "onclick", () => { LP.playing ? lpStop() : lpStart(); lpRenderSide(); });
   on("#lp-rec", "onclick", () => lpRecToggle());
   on("#lp-stopall", "onclick", () => lpStopAll(false));
-  on("#lp-bpm", "onchange", (e) => { LP.bpm = Math.max(50, Math.min(200, +e.target.value || 120)); lpSaveState(); lpPaint(); });
+  on("#lp-bpm", "onchange", (e) => { LP.bpm = Math.max(50, Math.min(200, +e.target.value || 120)); lpRateUpdate(); lpSaveState(); lpPaint(); });
   on("#lp-q", "onchange", (e) => { LP.quant = +e.target.value; lpSaveState(); });
   on("#lp-swing", "oninput", (e) => { LP.swing = +e.target.value; lpSaveState(); });
   on("#lp-master", "oninput", (e) => { LP.master = +e.target.value; lpApplyMix(); lpSaveState(); });
   on("#lp-genre", "onchange", (e) => { lpSetGenre(e.target.value); lpSaveState(); lpRenderSide(); lpPaint(true); });
+  on("#lp-pack", "onchange", (e) => { if (e.target.value) lpLoadPack(e.target.value); else { lpSetGenre(LP.genre); lpSaveState(); lpRenderSide(); lpPaint(true); } });
   on("#lp-key", "onchange", (e) => { LP.key = +e.target.value; lpSetGenre(LP.genre, true); lpSaveState(); lpPaint(true); });
   on("#lp-scale", "onchange", (e) => { LP.scale = e.target.value; lpSetGenre(LP.genre, true); lpSaveState(); lpPaint(true); });
   on("#lp-preset", "onchange", (e) => { LP.preset = e.target.value; lpSaveState(); });

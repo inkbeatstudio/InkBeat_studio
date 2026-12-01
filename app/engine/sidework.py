@@ -174,10 +174,81 @@ def fix_roots(model, dev, dtype):
     return model
 
 
+ST_TYPES = {"F64": "float64", "F32": "float32", "F16": "float16", "BF16": "bfloat16", "I64": "int64", "I32": "int32", "I16": "int16", "I8": "int8",
+            "U8": "uint8", "BOOL": "bool", "F8_E4M3": "float8_e4m3fn", "F8_E5M2": "float8_e5m2"}
+
+
+class StSlice:
+    def __init__(self, shape):
+        self.shape = list(shape)
+
+    def get_shape(self):
+        return list(self.shape)
+
+
+class StFile:
+    def __init__(self, path, framework="pt", device="cpu"):
+        import struct
+
+        self.path, self.device = str(path), str(device or "cpu")
+        with open(self.path, "rb") as f:
+            n = struct.unpack("<Q", f.read(8))[0]
+            if n <= 0 or n > 100 * 2 ** 20:
+                raise ValueError(f"Пошкоджений файл моделі: {os.path.basename(self.path)}. Видаліть модуль «Генерація пісень» і встановіть його знову.")
+            head = json.loads(f.read(n).decode("utf-8"))
+        self.base = 8 + n
+        self.meta = head.pop("__metadata__", None) or {}
+        self.info = head
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def keys(self):
+        return list(self.info.keys())
+
+    def metadata(self):
+        return dict(self.meta)
+
+    def get_slice(self, name):
+        return StSlice(self.info[name]["shape"])
+
+    def get_tensor(self, name):
+        import torch
+
+        d = self.info[name]
+        dt = getattr(torch, ST_TYPES[d["dtype"]])
+        a, b = d["data_offsets"]
+        shape = list(d["shape"])
+        if b <= a:
+            t = torch.empty(shape, dtype=dt)
+        else:
+            with open(self.path, "rb") as f:
+                f.seek(self.base + a)
+                buf = bytearray(b - a)
+                got = f.readinto(buf)
+            if got != b - a:
+                raise ValueError(f"Файл моделі обрізаний: {os.path.basename(self.path)}. Видаліть модуль «Генерація пісень» і встановіть його знову.")
+            t = torch.frombuffer(buf, dtype=dt).reshape(shape)
+        return t if self.device == "cpu" else t.to(self.device)
+
+
+def patch_safetensors():
+    import diffsynth.core.loader.file as lf
+    import diffsynth.core.vram.disk_map as dm
+
+    dm.safe_open = StFile
+    lf.safe_open = StFile
+
+
 def _song_pipe(root: str, dev: str, plan: str):
     import torch
     from diffsynth.core.loader.config import ModelConfig
     from diffsynth.pipelines.ace_step import AceStepPipeline
+
+    patch_safetensors()
 
     dtype = _gpu_dtype(torch) if dev == "cuda" else torch.float32
     cfg = lambda pat, light=False: ModelConfig(model_id=SONG_REPO, origin_file_pattern=pat, local_model_path=root, skip_download=True, **_vram(plan, dev, torch, light))
