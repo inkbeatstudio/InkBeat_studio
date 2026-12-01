@@ -59,7 +59,7 @@ def prefs() -> dict:
 
 def save_prefs(patch: dict) -> dict:
     p = prefs()
-    for k in ("auto_check", "auto_install", "skip", "repo", "last_check", "just_updated"):
+    for k in ("auto_check", "auto_install", "skip", "repo", "last_check", "just_updated", "update_error"):
         if k in patch:
             p[k] = patch[k]
     if "repo" in p:
@@ -255,25 +255,63 @@ def apply_zip(zpath: Path, progress=None) -> dict:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def download(url: str, dest: Path, size: int = 0, progress=None, tries: int = 5) -> "hashlib._Hash":
+    got, total, last = 0, int(size or 0), None
+    for attempt in range(tries):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": f"InkBeat/{VERSION}", "Accept": "application/octet-stream"})
+            if got:
+                req.add_header("Range", f"bytes={got}-")
+            with urllib.request.urlopen(req, timeout=60, context=_ctx()) as r:
+                if got and getattr(r, "status", 200) != 206:
+                    got = 0
+                if not got:
+                    open(dest, "wb").close()
+                    total = int(r.headers.get("Content-Length") or total or 0)
+                with open(dest, "ab") as fh:
+                    while True:
+                        chunk = r.read(256 * 1024)
+                        if not chunk:
+                            break
+                        fh.write(chunk)
+                        got += len(chunk)
+                        if progress:
+                            progress(got / total if total else min(0.95, got / 4e7))
+            if total and got < total:
+                raise ConnectionError(f"завантажено {got // 2 ** 20} з {total // 2 ** 20} МБ")
+            h = hashlib.sha256()
+            with open(dest, "rb") as fh:
+                for chunk in iter(lambda: fh.read(1 << 20), b""):
+                    h.update(chunk)
+            return h
+        except (urllib.error.URLError, ConnectionError, TimeoutError, OSError) as e:
+            last = e
+            if isinstance(e, urllib.error.HTTPError) and e.code in (403, 404, 410):
+                break
+            time.sleep(min(10, 2 + 2 * attempt))
+    raise RuntimeError(f"Не вдалося завантажити оновлення: {_why(last)}")
+
+
+def _why(e) -> str:
+    t = str(e or "")
+    if "CERTIFICATE_VERIFY_FAILED" in t:
+        return "система не довіряє сертифікату GitHub (часто через антивірус, що перевіряє HTTPS, або неправильну дату на комп'ютері)."
+    if isinstance(e, urllib.error.HTTPError):
+        return f"GitHub відповів помилкою {e.code}."
+    if "timed out" in t or isinstance(e, TimeoutError):
+        return "інтернет надто повільний або з'єднання обривається."
+    if "getaddrinfo" in t or "11001" in t or "Name or service" in t:
+        return "немає з'єднання з інтернетом."
+    return t[:300] or "невідома причина."
+
+
 def install(progress=None) -> dict:
     info = check(force=True)
     if not info.get("available"):
         raise RuntimeError(info.get("error") or "У вас уже найновіша версія.")
     TMP.mkdir(parents=True, exist_ok=True)
     dest = TMP / ("github-update-" + uuid.uuid4().hex[:6] + ".zip")
-    h = hashlib.sha256()
-    with _open(info["url"], timeout=60, accept="application/octet-stream") as r, open(dest, "wb") as fh:
-        total = int(r.headers.get("Content-Length") or info.get("size") or 0)
-        got = 0
-        while True:
-            chunk = r.read(256 * 1024)
-            if not chunk:
-                break
-            fh.write(chunk)
-            h.update(chunk)
-            got += len(chunk)
-            if progress:
-                progress(0.5 * (got / total if total else min(0.95, got / 700000)))
+    h = download(info["url"], dest, info.get("size") or 0, (lambda f: progress(0.5 * f)) if progress else None)
     try:
         if info.get("sha_url"):
             want = _text(info["sha_url"], 20).split()[0].lower()
@@ -304,10 +342,14 @@ def startup(stage=None) -> dict | None:
         say(f"Оновлюю InkBeat до версії {ver}…", 0.0)
         TIMEOUT["v"] = 60.0
         res = install(lambda f: say(f"Оновлюю InkBeat до версії {ver}… {int(f * 100)}%", f))
-        save_prefs({"just_updated": {"version": res["new"], "notes": res.get("notes", "")}})
+        save_prefs({"just_updated": {"version": res["new"], "notes": res.get("notes", "")}, "update_error": None})
         say(f"Встановлено версію {ver}", 1.0)
         return res
     except Exception as e:
+        try:
+            save_prefs({"update_error": {"error": str(e)[:400], "t": int(time.time())}})
+        except Exception:
+            pass
         try:
             log = Path.home() / ".inkbeat" / "update.log"
             log.parent.mkdir(parents=True, exist_ok=True)

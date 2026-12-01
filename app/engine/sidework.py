@@ -235,6 +235,47 @@ class StFile:
         return t if self.device == "cpu" else t.to(self.device)
 
 
+def sys_memory():
+    try:
+        if os.name == "nt":
+            import ctypes
+
+            class MS(ctypes.Structure):
+                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong), ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                            ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong), ("ullTotalVirtual", ctypes.c_ulonglong),
+                            ("ullAvailVirtual", ctypes.c_ulonglong), ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+
+            m = MS()
+            m.dwLength = ctypes.sizeof(MS)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+            return int(m.ullAvailPhys), int(m.ullTotalPhys)
+        page = os.sysconf("SC_PAGE_SIZE")
+        return os.sysconf("SC_AVPHYS_PAGES") * page, os.sysconf("SC_PHYS_PAGES") * page
+    except Exception:
+        return 8 * 2 ** 30, 16 * 2 ** 30
+
+
+def patch_torch_devices():
+    import torch
+
+    def no_cache():
+        return None
+
+    def mem_info(device=None):
+        return sys_memory()
+
+    for name in ("cpu", "mps"):
+        ns = getattr(torch, name, None)
+        if ns is None:
+            continue
+        if not callable(getattr(ns, "empty_cache", None)):
+            ns.empty_cache = no_cache
+        if not callable(getattr(ns, "mem_get_info", None)):
+            ns.mem_get_info = mem_info
+        if not callable(getattr(ns, "synchronize", None)):
+            ns.synchronize = no_cache
+
+
 def patch_safetensors():
     import diffsynth.core.loader.file as lf
     import diffsynth.core.vram.disk_map as dm
@@ -249,6 +290,7 @@ def _song_pipe(root: str, dev: str, plan: str):
     from diffsynth.pipelines.ace_step import AceStepPipeline
 
     patch_safetensors()
+    patch_torch_devices()
 
     dtype = _gpu_dtype(torch) if dev == "cuda" else torch.float32
     cfg = lambda pat, light=False: ModelConfig(model_id=SONG_REPO, origin_file_pattern=pat, local_model_path=root, skip_download=True, **_vram(plan, dev, torch, light))

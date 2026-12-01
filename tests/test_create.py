@@ -459,3 +459,54 @@ def test_safetensors_reader_handles_unicode_paths(tmp_path):
     p.write_bytes(p.read_bytes()[:-3])
     with pytest.raises(ValueError, match="обрізаний"):
         W.StFile(str(p)).get_tensor("i")
+
+
+def test_cpu_namespace_has_cache_and_memory_calls():
+    torch = pytest.importorskip("torch")
+    from app.engine import sidework as W
+
+    W.patch_torch_devices()
+    getattr(torch, "cpu").empty_cache()
+    free, total = getattr(torch, "cpu").mem_get_info("cpu")
+    assert 0 < free <= total
+
+
+def test_update_download_resumes_after_drop(tmp_path):
+    import hashlib
+    import http.server
+    import threading
+
+    from app.engine import updater as U
+
+    blob = os.urandom(3 * 2 ** 20 + 17)
+    hits = {"n": 0}
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            hits["n"] += 1
+            rng = self.headers.get("Range")
+            start = int(rng.split("=")[1].split("-")[0]) if rng else 0
+            body = blob[start:]
+            self.send_response(206 if rng else 200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            if hits["n"] == 1:
+                self.wfile.write(body[: 2 ** 20])
+                self.wfile.flush()
+                self.connection.shutdown(2)
+                return
+            self.wfile.write(body)
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        dest = tmp_path / "u.zip"
+        h = U.download(f"http://127.0.0.1:{srv.server_address[1]}/u.zip", dest, 0, None, tries=3)
+    finally:
+        srv.shutdown()
+    assert dest.read_bytes() == blob
+    assert h.hexdigest() == hashlib.sha256(blob).hexdigest()
+    assert hits["n"] == 2

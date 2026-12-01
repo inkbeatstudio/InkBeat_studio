@@ -83,6 +83,14 @@ async function updAuto() {
       api.post("/api/update/prefs", { just_updated: null }).catch(() => {});
       return;
     }
+    if (p.update_error && p.update_error.error) {
+      api.post("/api/update/prefs", { update_error: null }).catch(() => {});
+      UPD.last = await api.post("/api/update/check", { force: true }).catch(() => null);
+      if (UPD.last && UPD.last.available) {
+        updCard(`<div class="upd-t">Не вдалося встановити оновлення ${escapeHtml(UPD.last.latest)} під час запуску</div><div class="upd-s warn">${escapeHtml(p.update_error.error)}</div><div class="upd-s muted small">Можна спробувати ще раз прямо зараз — проєкти не зачіпаються.</div><div class="upd-a"><button class="btn ghost" data-upd="hide">Пізніше</button><button class="btn primary" data-upd="install">Оновити зараз</button></div>`);
+        return;
+      }
+    }
     if (!p.auto_check) return;
     const r = await api.post("/api/update/check", {});
     UPD.last = r;
