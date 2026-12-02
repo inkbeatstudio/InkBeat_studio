@@ -435,6 +435,8 @@ https://github.com/jthickstun/anticipation
 Model stanford-crfm/music-medium-800k — Apache License 2.0.
 
 ACE-Step 1.5 model — MIT License, © ACE Studio and StepFun.
+ACE-Step 1.5 song planner (acestep-5Hz-lm-0.6B, used for "Song from one line") —
+MIT License, © ACE Studio and StepFun. https://huggingface.co/ACE-Step/acestep-5Hz-lm-0.6B
 https://github.com/ACE-Step/ACE-Step-1.5
 DiffSynth-Studio (inference pipeline) — Apache License 2.0, © ModelScope.
 https://github.com/modelscope/DiffSynth-Studio

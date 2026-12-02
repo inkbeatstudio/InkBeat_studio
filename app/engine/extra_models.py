@@ -85,6 +85,12 @@ CATALOG = {
         "env": ["diffsynth==2.2.0", "transformers>=4.51,<4.58", "huggingface_hub>=0.30,<1.0", "soundfile>=0.12"],
         "fetch": {"repo": "ACE-Step/Ace-Step1.5", "patterns": ["acestep-v15-turbo/*", "Qwen3-Embedding-0.6B/*", "vae/*"], "nest": True}, "probe": ["diffsynth.pipelines.ace_step"],
     },
+    "song_plan": {
+        "title": "Пісня з одного рядка",
+        "about": "Мовна модель, яка з короткого опису («сумна пісня про осінній Київ, інді-поп») сама складає пісню: текст із куплетами й приспівом, стиль, темп і тональність. Працює і на слабких ноутбуках — на процесорі. Потрібен модуль «Генерація пісень», він встановиться разом.",
+        "url": "", "file": "ib_song_plan", "size": 0, "approx": 1350000000, "gpu": True, "env_of": "song",
+        "fetch": {"repo": "ACE-Step/acestep-5Hz-lm-0.6B", "patterns": ["*.json", "*.txt", "*.jinja", "*.safetensors"]},
+    },
 }
 STATE: dict = {}
 _LOCK = threading.Lock()
@@ -130,6 +136,10 @@ def path(key: str) -> Path | None:
     if not it["file"]:
         return folder() if _has_module(it) else None
     p = folder() / it["file"]
+    if it.get("env_of"):
+        from . import sidecar
+
+        return p if (p / "ready.json").exists() and sidecar.ready(it["env_of"]) and path(it["env_of"]) is not None else None
     if it.get("env"):
         from . import sidecar
 
@@ -225,6 +235,27 @@ def _env_download(key: str, progress=None) -> Path:
     return dst
 
 
+def _shared_download(key: str, progress=None) -> Path:
+    import json
+
+    from . import sidecar
+
+    it = CATALOG[key]
+    base = it["env_of"]
+    lo = 0.0
+    if path(base) is None:
+        span = CATALOG[base].get("approx", 1) / max(1, CATALOG[base].get("approx", 1) + it.get("approx", 0))
+        download(base, (lambda f: progress(span * f)) if progress else None)
+        lo = span
+    dst = folder() / it["file"]
+    args = dict(it["fetch"], dir=str(dst), approx=it.get("approx", 0))
+    sidecar.run(base, "fetch", args, (lambda f: progress(lo + (0.99 - lo) * f)) if progress else None, env={"HF_HUB_ENABLE_HF_TRANSFER": "0"})
+    if not any(dst.glob("*.safetensors")):
+        raise RuntimeError("Модель не завантажилась повністю. Перевірте інтернет і спробуйте ще раз.")
+    (dst / "ready.json").write_text(json.dumps({"key": key, "time": time.time()}), encoding="utf-8")
+    return dst
+
+
 def download(key: str, progress=None):
     it = CATALOG[key]
     if free_bytes() < _need_bytes(key):
@@ -232,6 +263,8 @@ def download(key: str, progress=None):
         raise RuntimeError(f"Не вистачає місця на диску: потрібно приблизно {need:.1f} ГБ вільного місця. Звільніть місце й спробуйте ще раз.")
     if it.get("env"):
         return _env_download(key, progress)
+    if it.get("env_of"):
+        return _shared_download(key, progress)
     if it.get("pip") and not _has_module(it):
         if progress:
             progress(0.02)
@@ -356,7 +389,7 @@ def apply(key: str, y, sr: int, progress=None, overlap: float | None = None):
     return out[0]
 
 
-ORDER = ["pitch", "beats", "drums", "lyrics", "lyrics_pro", "piano", "vocal", "denoise", "dereverb", "clap", "accomp", "song"]
+ORDER = ["pitch", "beats", "drums", "lyrics", "lyrics_pro", "piano", "vocal", "denoise", "dereverb", "clap", "accomp", "song", "song_plan"]
 
 
 def auto_list() -> list[str]:

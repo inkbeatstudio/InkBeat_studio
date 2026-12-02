@@ -2170,3 +2170,11 @@ kbd{font-family:var(--mono);font-size:12px;background:var(--bg2);border:1px soli
 .lib-card .lib-nm span { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lp-lib select { max-width: 100%; }
 #lib-modal { z-index: 70; }
+.sg-idea{display:flex;flex-direction:column;gap:8px;padding:12px 14px;margin-bottom:12px;border-radius:12px;border:1px solid color-mix(in srgb,var(--amber) 35%,var(--line));background:linear-gradient(135deg,color-mix(in srgb,var(--amber) 9%,transparent),transparent 70%)}
+.sg-idea-head{display:flex;flex-direction:column;gap:2px}
+.sg-idea-head b{font-size:14px}
+.sg-idea-row{display:flex;gap:8px;align-items:center}
+.sg-idea-row input{flex:1;min-width:0;padding:9px 12px;border-radius:9px;border:1px solid var(--line2);background:var(--bg2);font-size:14px}
+.sg-idea-row input:focus{outline:none;border-color:var(--amber)}
+.sg-idea-row .btn{white-space:nowrap}
+.sg-idea-tip{margin:0}

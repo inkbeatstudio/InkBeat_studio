@@ -11,6 +11,14 @@ const SG_STYLES = [
 const SG_VOICE = [["Жіночий вокал", "female vocals"], ["Чоловічий вокал", "male vocals"], ["Дует", "duet, male and female vocals"], ["Хор", "choir"], ["Реп", "rap vocals"], ["Шепіт", "breathy, intimate vocals"]];
 const SG_MOOD = [["Весела", "happy, uplifting"], ["Сумна", "sad, melancholic"], ["Енергійна", "energetic, powerful"], ["Спокійна", "calm, gentle"], ["Темна", "dark, tense"], ["Романтична", "romantic, tender"]];
 const SG_TAGS = [["Вступ", "[intro]"], ["Куплет", "[verse]"], ["Передприспів", "[pre-chorus]"], ["Приспів", "[chorus]"], ["Бридж", "[bridge]"], ["Програш", "[inst]"], ["Кінцівка", "[outro]"]];
+const SG_IDEAS = [
+  ["Осінній Київ", "сумна пісня про осінній Київ і прогулянки під дощем, інді-поп, жіночий вокал, акустична гітара"],
+  ["Літо й море", "весела літня пісня про море й друзів, поп, яскравий приспів, чоловічий вокал"],
+  ["Дорога додому", "щемлива балада про дорогу додому після довгої розлуки, піаніно й струнні"],
+  ["Нічне місто", "темний трап про нічне місто й неонові вогні, реп, 808 бас"],
+  ["Перше кохання", "ніжна романтична пісня про перше кохання, лоу-фай, тихий вокал"],
+  ["Сила й віра", "енергійний рок-гімн про силу, віру й перемогу, потужні гітари, хор у приспіві"],
+];
 const SG_KEYS = ["C major", "G major", "D major", "A major", "E major", "F major", "Bb major", "Eb major", "A minor", "E minor", "B minor", "D minor", "G minor", "C minor", "F# minor"];
 
 async function sgJob(url, body, onProgress) {
@@ -176,7 +184,18 @@ async function openSongStudio(opts = {}) {
   if ((st.task === "cover" && !inProj) || (st.task === "repaint" && !loop)) st.task = "text2music";
   const warn = !o.ready ? `<div class="sg-warn">Модуль «Генерація пісень» ще не встановлено. ${o.running ? `Зараз завантажується: ${Math.round((o.progress || 0) * 100)}%.` : o.gpu ? "Він встановлюється автоматично; стан — у Налаштування → Додаткові модулі." : "На цьому комп'ютері немає відповідної відеокарти, тому модуль не встановлюється автоматично. Його можна встановити вручну в Налаштування → Додаткові модулі (≈ 6 ГБ), але генерація без відеокарти триватиме дуже довго."} <button class="btn ghost sm" id="sgg-set">Відкрити модулі</button></div>`
     : !o.gpu ? `<div class="sg-warn soft">Потужної відеокарти немає (найшвидше — NVIDIA від 6 ГБ відеопам'яті), тож генерація буде повільною: InkBeat рахуватиме на процесорі й зберігатиме модель у стиснутому вигляді, щоб вистачило пам'яті. Відеокарти з меншим обсягом пам'яті (до 3,5 ГБ) не використовуються — на них генерація часто аварійно зупиняється. Почніть з 20–30 секунд і якості «Швидко»; вікно можна згорнути — про готовність прийде сповіщення.</div>` : "";
-  const m = sgModal("sg-song", "Студія пісень", `${warn}
+  const slow = o.ready && !o.gpu;
+  const idea = `<div class="sg-idea">
+      <div class="sg-idea-head"><b>Пісня з одного рядка</b><span class="muted small">Опишіть, про що пісня, — InkBeat сам напише текст із куплетами й приспівом, підбере стиль, темп і тональність. Усе можна підправити перед створенням.</span></div>
+      <div class="sg-idea-row"><input type="text" id="sgi-q" maxlength="600" placeholder="Наприклад: сумна пісня про осінній Київ, інді-поп, жіночий вокал" value="${escapeHtml(st.query || "")}" data-hint="Про що пісня, настрій, жанр, голос. Мову співу й тривалість беруть з полів нижче">
+        <button class="btn ghost" id="sgi-plan" data-hint="Скласти текст і стиль, показати їх для правки, нічого ще не створюючи">Скласти</button>
+        <button class="btn primary" id="sgi-auto" data-hint="Скласти пісню й одразу створити музику — нічого не треба заповнювати">Скласти й створити</button></div>
+      <div class="sg-chips"><span class="muted small">Ідеї</span>${SG_IDEAS.map(([n, q]) => `<button class="chip" data-idea="${escapeHtml(q)}">${escapeHtml(n)}</button>`).join("")}</div>
+      <div id="sgi-need" class="sg-warn soft" hidden></div>
+      <div id="sgi-bar" hidden></div>
+      ${slow ? `<p class="muted small sg-idea-tip">На цьому комп'ютері все рахується на процесорі: текст складається приблизно 1–3 хвилини, музика — кілька хвилин на кожну хвилину пісні. Для першої спроби поставте 30–60 секунд${o.ram && o.ram < 12 ? " і закрийте браузер та інші важкі програми — оперативної пам'яті небагато" : ""}. Вікно можна згорнути — про готовність прийде сповіщення.</p>` : ""}
+    </div>`;
+  const m = sgModal("sg-song", "Студія пісень", `${warn}${idea}
     <div class="seg sg-modes" id="sgg-mode" data-hint="Що створити">
       <button data-task="text2music" data-v="1">Пісня з вокалом</button>
       <button data-task="text2music" data-v="0">Інструменталка</button>
@@ -236,6 +255,65 @@ async function openSongStudio(opts = {}) {
   const sb = $("#sgg-set", m);
   if (sb) sb.onclick = () => { m.hidden = true; openSettings("extra"); };
   setMode();
+  const need = $("#sgi-need", m);
+  const showNeed = (op) => {
+    const ready = op.plan_ready;
+    need.hidden = ready;
+    $("#sgi-plan", m).disabled = $("#sgi-auto", m).disabled = !ready;
+    if (ready) return;
+    need.innerHTML = op.plan_running
+      ? `Встановлюю модель для складання пісень: ${Math.round((op.plan_progress || 0) * 100)}%. Можна закрити це вікно — встановлення продовжиться у фоні.`
+      : `${op.plan_error ? `<span class="warn">${escapeHtml(op.plan_error)}</span> ` : ""}Для складання пісні з одного рядка потрібна мовна модель (≈ ${(op.plan_size / 1e9).toFixed(1)} ГБ${op.ready ? "" : " і модуль «Генерація пісень» ≈ 6 ГБ"}). Вона безкоштовна, працює без інтернету після встановлення і на слабких комп'ютерах. <button class="btn ghost sm" id="sgi-inst">Встановити</button>`;
+    const ib = $("#sgi-inst", need);
+    if (ib) ib.onclick = async () => {
+      const r = await api.post("/api/modules/extra/song_plan/install", {}).catch((e) => ({ error: e.message }));
+      if (r && r.error) return toast(r.error, true);
+      pollNeed();
+    };
+  };
+  const pollNeed = async () => {
+    const op = await api.get("/api/song/options").catch(() => null);
+    if (!op || !document.body.contains(need)) return;
+    showNeed(op);
+    if (op.plan_running || (!op.plan_ready && op.running)) setTimeout(pollNeed, 1500);
+    else if (op.plan_ready && !o.plan_ready) { o.plan_ready = true; o.ready = op.ready; $("#sgg-go", m).disabled = !op.ready; toast("Модель для складання пісень встановлено."); }
+  };
+  showNeed(o);
+  if (o.plan_running) pollNeed();
+  $$("[data-idea]", m).forEach((b) => b.onclick = () => { $("#sgi-q", m).value = b.dataset.idea; $("#sgi-q", m).focus(); });
+  const fillPlan = (r) => {
+    st.task = "text2music";
+    st.vocal = !r.instrumental;
+    $("#sgg-title", m).value = r.title || "";
+    $("#sgg-prompt", m).value = r.prompt || "";
+    $("#sgg-lyrics", m).value = r.lyrics || "";
+    $("#sgg-bpm", m).value = r.bpm || "";
+    const ks = $("#sgg-key", m);
+    if (r.key && ![...ks.options].some((x) => x.value === r.key)) ks.add(new Option(r.key, r.key));
+    ks.value = r.key || "";
+    setMode();
+  };
+  const runPlan = async (thenCreate) => {
+    const q = $("#sgi-q", m).value.trim();
+    if (q.length < 3) return toast("Опишіть пісню хоча б кількома словами: про що вона, настрій і жанр.", true);
+    st.query = q;
+    const bar = $("#sgi-bar", m);
+    const vocal = st.task !== "text2music" ? true : st.vocal;
+    $("#sgi-plan", m).disabled = $("#sgi-auto", m).disabled = true;
+    try {
+      const r = await sgJob("/api/song/plan", { query: q, instrumental: !vocal, duration: +$("#sgg-dur", m).value, lang: $("#sgg-lang", m).value || "uk", seed: Math.floor(Math.random() * 1e9) },
+        (f) => sgBar(bar, f, f < 0.15 ? "Завантажую модель…" : vocal ? "Пишу текст і підбираю стиль…" : "Підбираю стиль, темп і тональність…"));
+      bar.hidden = true;
+      fillPlan(r);
+      if (r.mixed_lang) toast("У тексті трапилися російські літери. Перевірте текст і виправте, або натисніть «Скласти» ще раз.", true);
+      if (thenCreate && !r.mixed_lang) $("#sgg-go", m).click();
+      else toast(r.lyrics ? "Пісню складено: перегляньте текст і стиль, змініть що хочете й натисніть «Створити»." : "Стиль складено. Натисніть «Створити».");
+    } catch (e) { bar.hidden = true; toast(e.message, true); }
+    $("#sgi-plan", m).disabled = $("#sgi-auto", m).disabled = !o.plan_ready;
+  };
+  $("#sgi-plan", m).onclick = () => runPlan(false);
+  $("#sgi-auto", m).onclick = () => runPlan(true);
+  $("#sgi-q", m).onkeydown = (e) => { if (e.key === "Enter") runPlan(false); };
   $("#sgg-go", m).onclick = async () => {
     const btn = $("#sgg-go", m), bar = $("#sgg-bar", m), res = $("#sgg-res", m);
     Object.assign(st, { title: $("#sgg-title", m).value.trim(), prompt: $("#sgg-prompt", m).value.trim(), lyrics: $("#sgg-lyrics", m).value, lang: $("#sgg-lang", m).value,

@@ -76,9 +76,10 @@ def test_new_catalog_entries_and_gpu_rule(monkeypatch):
         assert k in X.CATALOG and k in X.ORDER and X.CATALOG[k]["title"]
         assert X.path(k) is None
     monkeypatch.setattr(X, "gpu_ok", lambda: False)
-    assert "song" not in X.auto_list() and "accomp" in X.auto_list() and "multi" not in X.CATALOG
+    assert "song" not in X.auto_list() and "song_plan" not in X.auto_list() and "accomp" in X.auto_list() and "multi" not in X.CATALOG
     monkeypatch.setattr(X, "gpu_ok", lambda: True)
-    assert X.auto_list()[-1] == "song"
+    assert X.auto_list()[-2:] == ["song", "song_plan"]
+    assert X.CATALOG["song_plan"]["env_of"] == "song" and X.path("song_plan") is None
     st = X.status()
     assert st["models"]["song"]["gpu"] and "free" in st
     assert "diffsynth==2.2.0" in X.CATALOG["song"]["env"]
@@ -579,3 +580,133 @@ def test_licence_files_ship_with_app():
     assert "LICENSE.txt" in (root / "tools" / "payload.sh").read_text(encoding="utf-8")
     notes = (root / "THIRD_PARTY_NOTICES.txt").read_text(encoding="utf-8")
     assert "KimberleyJensen" in notes and "Pedalboard" in notes and "Signalsmith Audio" in notes
+
+
+class _CharTok:
+    def __init__(self, extra=("<|im_end|>", "<|audio_code_0|>", "<|audio_code_1|>")):
+        self.chars = [chr(i) for i in range(32, 127)] + ["\n"] + [chr(c) for c in range(0x400, 0x460)] + list(extra)
+        self.idx = {c: i for i, c in enumerate(self.chars)}
+        self.eos_token_id = self.idx["<|im_end|>"]
+
+    def _enc(self, text):
+        out, i = [], 0
+        while i < len(text):
+            for sp in ("<|im_end|>", "<|audio_code_0|>", "<|audio_code_1|>"):
+                if text.startswith(sp, i):
+                    out.append(self.idx[sp])
+                    i += len(sp)
+                    break
+            else:
+                out.append(self.idx.get(text[i], self.idx[" "]))
+                i += 1
+        return out
+
+    def __call__(self, text, return_tensors=None, add_special_tokens=False):
+        import torch
+
+        ids = self._enc(text)
+        return {"input_ids": torch.tensor([ids]) if return_tensors == "pt" else ids}
+
+    def decode(self, ids, skip_special_tokens=False):
+        return "".join(self.chars[i] for i in ids)
+
+    def convert_tokens_to_ids(self, t):
+        return self.idx.get(t)
+
+    def apply_chat_template(self, msgs, tokenize=False, add_generation_prompt=True):
+        return "".join(f"<{m['role']}>{m['content']}" for m in msgs) + "<a>"
+
+
+def _script_model(tok, script):
+    import torch
+
+    seq = tok._enc(script) + [tok.eos_token_id]
+    V = len(tok.chars)
+
+    class P(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.w = torch.nn.Parameter(torch.zeros(1))
+            self.pos = 0
+            self.config = type("C", (), {"vocab_size": V})()
+
+        def forward(self, input_ids, past_key_values=None, use_cache=True):
+            fed = input_ids[0].tolist()
+            if past_key_values is not None:
+                for t in fed:
+                    if self.pos < len(seq) and seq[self.pos] == t:
+                        self.pos += 1
+                    else:
+                        while self.pos < len(seq) and seq[self.pos] != tok.idx["\n"]:
+                            self.pos += 1
+                        if self.pos < len(seq) and t == tok.idx["\n"]:
+                            self.pos += 1
+            logits = torch.full((1, len(fed), V), -5.0)
+            nxt = seq[self.pos] if self.pos < len(seq) else tok.eos_token_id
+            logits[0, -1, tok.idx["<|audio_code_0|>"]] = 50.0
+            logits[0, -1, nxt] = 10.0
+            return type("R", (), {"logits": logits, "past_key_values": object()})()
+
+    return P()
+
+
+def test_song_planner_forces_duration_and_language_and_blocks_codes():
+    pytest.importorskip("torch")
+    from app.engine import sidework as W
+
+    tok = _CharTok()
+    script = "bpm: 92\ncaption: warm indie pop with acoustic guitar\nduration: 200\ngenres: indie pop\nkeyscale: A minor\nlanguage: en\ntimesignature: 4\n</think>\n\n# Lyric\n[verse]\nОсінь у Києві\n[chorus]\nМи йдемо додому\n"
+    model = _script_model(tok, script)
+    lo = tok.convert_tokens_to_ids("<|audio_code_0|>")
+    text = W.plan_loop(model, tok, W.plan_prompt(tok, "осінь", False), {"duration": 60, "language": "uk"}, 600, 0.0, 1.0, 1, (lo, len(tok.chars)),
+                       eos=[tok.eos_token_id])
+    meta = W.plan_parse(text)
+    assert meta["duration"] == "60" and meta["language"] == "uk"
+    assert meta["bpm"] == "92" and meta["keyscale"] == "A minor"
+    assert "Осінь у Києві" in meta["lyrics"] and "[chorus]" in meta["lyrics"]
+    assert "audio_code" not in text
+
+
+def test_song_planner_parse_handles_multiline_caption_and_loops():
+    from app.engine import sidework as W
+
+    meta = W.plan_parse("bpm: 120\ncaption: bright synth pop,\n  female vocals\nkeyscale: C major\n</think>\n# Lyrics\n[verse]\nline<|im_end|>")
+    assert meta["caption"] == "bright synth pop, female vocals"
+    assert meta["lyrics"] == "[verse]\nline"
+    assert W._looping("[chorus]\n" + "la la la\nla la la\n" * 6)
+    assert not W._looping("[verse]\none\ntwo\nthree\nfour\nfive\nsix\nseven\n")
+
+
+def test_song_planner_loads_weights_without_mmap(tmp_path):
+    torch = pytest.importorskip("torch")
+    tf = pytest.importorskip("transformers")
+    from safetensors.torch import save_file
+
+    from app.engine import sidework as W
+
+    cfg = tf.Qwen3Config(vocab_size=300, hidden_size=64, intermediate_size=128, num_hidden_layers=2, num_attention_heads=4,
+                         num_key_value_heads=2, head_dim=16, tie_word_embeddings=True)
+    ref = tf.Qwen3ForCausalLM(cfg).eval()
+    cfg.save_pretrained(tmp_path)
+    save_file({k: v.contiguous() for k, v in ref.state_dict().items() if k != "lm_head.weight"}, str(tmp_path / "model.safetensors"))
+    m = W.plan_model(str(tmp_path), torch.float32, "cpu")
+    x = torch.randint(0, 300, (1, 6))
+    with torch.no_grad():
+        assert float((ref(x).logits - m(x).logits).abs().max()) < 1e-4
+
+
+def test_plan_song_normalizes_planner_output(monkeypatch):
+    from app.engine import compose as C
+    from app.engine import sidecar
+
+    monkeypatch.setattr(C, "need", lambda key: None)
+    monkeypatch.setattr(sidecar, "run", lambda key, task, payload, progress=None: {
+        "bpm": "96", "caption": "warm  indie pop,   acoustic guitar", "genres": "indie pop", "keyscale": "F♯ minor", "timesignature": "4",
+        "language": "uk", "duration": "60", "lyrics": "# Lyric\n[Verse 1]\nОсінь у Києві\n\n\n[Chorus]\nМи йдемо додому!\n"})
+    r = C.plan_song({"query": "осінній Київ, інді-поп", "duration": 60, "lang": "uk"})
+    assert r["bpm"] == 96 and r["key"] == "F# minor" and r["ts"] == "4"
+    assert r["prompt"].startswith("warm indie pop, acoustic guitar")
+    assert r["lyrics"].startswith("[verse 1]\nОсінь у Києві\n\n[chorus]")
+    assert r["title"] == "Ми йдемо додому" and r["instrumental"] is False
+    with pytest.raises(ValueError):
+        C.plan_song({"query": "a"})

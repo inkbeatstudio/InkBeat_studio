@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import os
 import sys
 import threading
@@ -417,6 +418,173 @@ def song(a: dict) -> dict:
     return {"path": a["out"], "sr": 48000, "seconds": round(y.shape[-1] / 48000, 2), "plan": plan}
 
 
+PLAN_SYSTEM = "# Instruction\nExpand the user's input into a more detailed and specific musical description:\n\n"
+PLAN_FORCE = ("duration", "language")
+
+
+def plan_device():
+    import torch
+
+    if torch.cuda.is_available():
+        p = torch.cuda.get_device_properties(0)
+        if p.total_memory >= GPU_MIN_GB * 2 ** 30 and (p.major, p.minor) >= (7, 0):
+            return "cuda", torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+    return "cpu", torch.float32
+
+
+def plan_prompt(tok, query: str, instrumental: bool) -> str:
+    user = f"{query.strip() or 'NO USER INPUT'}\n\ninstrumental: {'true' if instrumental else 'false'}"
+    msgs = [{"role": "system", "content": PLAN_SYSTEM}, {"role": "user", "content": user}]
+    return tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True) + "<think>\n"
+
+
+def plan_parse(text: str) -> dict:
+    head, _, tail = text.partition("</think>")
+    meta: dict = {}
+    key, buf = None, []
+
+    def flush():
+        if key and buf:
+            meta[key] = " ".join(x.strip() for x in buf).strip()
+
+    for line in head.replace("<think>", "").split("\n"):
+        if line and not line[0].isspace() and ":" in line:
+            flush()
+            k, v = line.split(":", 1)
+            key, buf = k.strip().lower(), ([v] if v.strip() else [])
+        elif line[:1] in (" ", "\t") and key:
+            buf.append(line)
+    flush()
+    lyr = re.sub(r"^\s*#\s*lyrics?\s*\n", "", tail.strip(), flags=re.I)
+    lyr = re.sub(r"<\|[^|]*\|>", "", lyr).strip()
+    meta["lyrics"] = lyr
+    return meta
+
+
+def plan_loop(model, tok, prompt: str, force: dict, max_new: int, temperature: float = 0.85, top_p: float = 0.92,
+              seed: int | None = None, block=None, on_step=None, eos=None) -> str:
+    import torch
+
+    gen = torch.Generator().manual_seed(int(seed)) if seed is not None else None
+    dev = next(model.parameters()).device
+    ids = tok(prompt, return_tensors="pt", add_special_tokens=False)["input_ids"].to(dev)
+    eos = set(eos or []) or {tok.eos_token_id}
+    out_ids: list[int] = []
+    text = ""
+    pending = ids
+    past = None
+    done_force: set = set()
+    think_closed = False
+    with torch.inference_mode():
+        for step in range(max_new):
+            res = model(input_ids=pending, past_key_values=past, use_cache=True)
+            past = res.past_key_values
+            logits = res.logits[0, -1].float()
+            if block is not None:
+                logits[block[0]:block[1]] = float("-inf")
+            if temperature <= 0:
+                nxt = int(torch.argmax(logits))
+            else:
+                probs = torch.softmax(logits / temperature, dim=-1)
+                sp, si = torch.sort(probs, descending=True)
+                keep = torch.cumsum(sp, 0) - sp < top_p
+                sp = sp * keep
+                nxt = int(si[torch.multinomial(sp / sp.sum(), 1, generator=gen)])
+            if nxt in eos:
+                break
+            out_ids.append(nxt)
+            text = tok.decode(out_ids, skip_special_tokens=False)
+            pending = torch.tensor([[nxt]], device=dev)
+            if not think_closed:
+                if "</think>" in text:
+                    think_closed = True
+                for k, v in force.items():
+                    if k in done_force or think_closed:
+                        continue
+                    if re.search(r"(^|\n)" + k + r":$", text):
+                        inj = f" {v}\n"
+                        add = tok(inj, add_special_tokens=False)["input_ids"]
+                        out_ids.extend(add)
+                        text = tok.decode(out_ids, skip_special_tokens=False)
+                        pending = torch.tensor([add], device=dev)
+                        done_force.add(k)
+                        break
+            elif len(text) > 400 and _looping(text):
+                break
+            if on_step:
+                on_step(step, text)
+    return text
+
+
+def _looping(text: str) -> bool:
+    tail = text[-180:]
+    lines = [x.strip() for x in tail.split("\n") if x.strip()]
+    return len(lines) >= 6 and len(set(lines[-6:])) <= 2
+
+
+def plan_model(root: str, dtype, dev: str):
+    import torch
+    from transformers import AutoConfig, AutoModelForCausalLM
+
+    cfg = AutoConfig.from_pretrained(root)
+    model = AutoModelForCausalLM.from_config(cfg, torch_dtype=dtype)
+    own = model.state_dict()
+    for f in sorted(Path(root).glob("*.safetensors")):
+        st = StFile(f)
+        for k in st.keys():
+            name = k if k in own else ("model." + k if "model." + k in own else None)
+            if name is None:
+                continue
+            with torch.no_grad():
+                own[name].copy_(st.get_tensor(k).to(own[name].dtype))
+    model.tie_weights()
+    return model.to(dev).eval()
+
+
+def plan(a: dict) -> dict:
+    import torch
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    root = a["models"]
+    dev, dtype = plan_device()
+    if dev == "cpu":
+        try:
+            torch.set_num_threads(max(1, min(8, (os.cpu_count() or 4) // 2 or 1)))
+        except Exception:
+            pass
+    say(0.03)
+    tok = AutoTokenizer.from_pretrained(root)
+    model = plan_model(root, dtype, dev)
+    say(0.15)
+    lo = tok.convert_tokens_to_ids("<|audio_code_0|>")
+    block = (lo, model.config.vocab_size) if isinstance(lo, int) and 0 < lo < model.config.vocab_size else None
+    force = {}
+    if a.get("duration"):
+        force["duration"] = int(a["duration"])
+    lang = (a.get("lang") or "").strip()
+    if lang and lang != "unknown" and not a.get("instrumental"):
+        force["language"] = lang
+    dur = int(a.get("duration") or 120)
+    max_new = 260 if a.get("instrumental") else int(min(1600, 320 + dur * 6))
+    eos = [tok.eos_token_id] + [t for t in (tok.convert_tokens_to_ids("<|im_end|>"),) if isinstance(t, int)]
+    tries = int(a.get("tries") or (2 if lang == "uk" else 1))
+    best = None
+    for k in range(tries):
+        seed = a.get("seed")
+        seed = None if seed in (None, "") else int(seed) + k
+        text = plan_loop(model, tok, plan_prompt(tok, a.get("query") or "", bool(a.get("instrumental"))), force, max_new,
+                         float(a.get("temperature") or 0.85), 0.92, seed, block,
+                         on_step=lambda i, t: say(0.15 + 0.8 * (k + min(1.0, i / max_new)) / tries) if i % 8 == 0 else None, eos=eos)
+        meta = plan_parse(text)
+        bad = lang == "uk" and bool(re.search(r"[ыэъё]", meta.get("lyrics", ""), re.I))
+        best = meta
+        if not bad:
+            break
+        best["mixed_lang"] = True
+    say(1.0)
+    return best or {}
+
+
 def _clap(a: dict):
     import torch
     from transformers import ClapModel, ClapProcessor
@@ -542,7 +710,7 @@ def probe(a: dict) -> dict:
     return {"modules": out}
 
 
-TASKS = {"probe": probe, "fetch": fetch, "song": song, "clap_index": clap_index, "clap_text": clap_text, "clap_tags": clap_tags, "accomp": accomp}
+TASKS = {"probe": probe, "fetch": fetch, "song": song, "plan": plan, "clap_index": clap_index, "clap_text": clap_text, "clap_tags": clap_tags, "accomp": accomp}
 
 
 def main():

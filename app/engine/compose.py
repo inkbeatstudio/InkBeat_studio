@@ -229,6 +229,89 @@ LANGS = [("uk", "Українська"), ("en", "English"), ("pl", "Polski"), ("
          ("pt", "Português"), ("ja", "日本語"), ("ko", "한국어"), ("zh", "中文"), ("unknown", "Без мови / автоматично")]
 
 
+KEY_RE = re.compile(r"^([A-G])([#b♯♭]?)\s+(major|minor)$", re.I)
+SECTION_RE = re.compile(r"^\[([^\]]+)\]$")
+
+
+def _plan_key(v) -> str | None:
+    m = KEY_RE.match(str(v or "").strip())
+    if not m:
+        return None
+    acc = {"♯": "#", "♭": "b"}.get(m.group(2), m.group(2))
+    return f"{m.group(1).upper()}{acc} {m.group(3).lower()}"
+
+
+def _plan_lyrics(text: str) -> str:
+    out, blank = [], False
+    for raw in str(text or "").replace("\r", "").split("\n"):
+        line = raw.strip()
+        if not line:
+            if out and not blank:
+                out.append("")
+            blank = True
+            continue
+        blank = False
+        if re.match(r"^#\s*lyrics?$", line, re.I):
+            continue
+        m = SECTION_RE.match(line)
+        out.append(f"[{m.group(1).strip().lower()}]" if m else line)
+    while out and out[-1] == "":
+        out.pop()
+    return "\n".join(out)[:6000]
+
+
+def _plan_title(lyrics: str, query: str) -> str:
+    lines = [x for x in lyrics.split("\n")]
+    pick = ""
+    for i, x in enumerate(lines):
+        if x.startswith("[chorus") and i + 1 < len(lines) and lines[i + 1] and not lines[i + 1].startswith("["):
+            pick = lines[i + 1]
+            break
+    if not pick:
+        pick = next((x for x in lines if x and not x.startswith("[")), "") or query
+    pick = re.sub(r"[\s,.;:!?…—–-]+$", "", pick.strip())
+    words = pick.split()
+    return (" ".join(words[:6]) if len(words) > 6 else pick)[:60].strip() or "Нова пісня"
+
+
+def plan_song(args: dict, progress=None) -> dict:
+    need("song_plan")
+    query = str(args.get("query") or "").strip()[:600]
+    if len(query) < 3:
+        raise ValueError("Опишіть пісню хоча б кількома словами: про що вона, настрій і жанр.")
+    instrumental = bool(args.get("instrumental"))
+    dur = int(max(15, min(285, float(args.get("duration") or 90))))
+    lang = str(args.get("lang") or "uk")
+    payload = {"models": str(models_dir("song_plan")), "query": query, "instrumental": instrumental, "duration": dur,
+               "lang": lang, "seed": args.get("seed"), "temperature": float(args.get("temperature") or 0.85)}
+    try:
+        meta = sidecar.run("song", "plan", payload, progress)
+    except sidecar.CrashError as e:
+        raise RuntimeError(f"Не вдалося скласти пісню: процес аварійно завершився ({e}). Закрийте інші програми й спробуйте ще раз.") from e
+    except RuntimeError as e:
+        msg = str(e)
+        if re.search(r"[а-яіїєґ]", msg, re.I):
+            raise
+        raise RuntimeError("Не вдалося скласти пісню. Технічна причина: " + msg[:200]) from e
+    lyrics = "" if instrumental else _plan_lyrics(meta.get("lyrics") or "")
+    if lyrics.strip().lower() in ("[instrumental]", "[inst]"):
+        lyrics = ""
+    try:
+        bpm = int(float(str(meta.get("bpm") or "").split()[0]))
+        bpm = bpm if 40 <= bpm <= 220 else None
+    except (ValueError, IndexError):
+        bpm = None
+    ts = str(meta.get("timesignature") or "4").split("/")[0].strip()
+    caption = re.sub(r"\s+", " ", str(meta.get("caption") or "")).strip()[:1200]
+    genres = str(meta.get("genres") or "").strip()
+    if genres and genres.lower() not in caption.lower():
+        caption = (caption + ", " + genres).strip(", ")
+    return {"title": _plan_title(lyrics, query) if lyrics else (query[:60] or "Нова пісня"), "prompt": caption or query, "lyrics": lyrics,
+            "bpm": bpm, "key": _plan_key(meta.get("keyscale")), "ts": ts if ts in ("2", "3", "4", "6") else "4",
+            "lang": lang if not instrumental else "unknown", "duration": dur, "instrumental": instrumental or not lyrics,
+            "mixed_lang": bool(meta.get("mixed_lang"))}
+
+
 def song(args: dict, out_dir: Path, progress=None) -> Path:
     need("song")
     out_dir.mkdir(parents=True, exist_ok=True)

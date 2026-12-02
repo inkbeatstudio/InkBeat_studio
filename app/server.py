@@ -1527,8 +1527,25 @@ def song_options():
     from .engine import compose as CM
     from .engine import extra_models as XM
 
+    from .engine import sidework as SW
+
+    pst = XM.STATE.get("song_plan") or {}
     return jsonify({"ready": XM.path("song") is not None, "gpu": XM.gpu_ok(), "langs": CM.LANGS,
-                    "running": bool((XM.STATE.get("song") or {}).get("running")), "progress": (XM.STATE.get("song") or {}).get("progress", 0.0)})
+                    "running": bool((XM.STATE.get("song") or {}).get("running")), "progress": (XM.STATE.get("song") or {}).get("progress", 0.0),
+                    "plan_ready": XM.path("song_plan") is not None, "plan_running": bool(pst.get("running")), "plan_progress": pst.get("progress", 0.0),
+                    "plan_error": pst.get("error"), "plan_size": XM.CATALOG["song_plan"]["approx"], "ram": round(SW.sys_memory()[1] / 2 ** 30, 1)})
+
+
+@app.post("/api/song/plan")
+def song_plan():
+    from .engine import compose as CM
+    from .engine import extra_models as XM
+
+    data = request.get_json(force=True) or {}
+    if XM.path("song_plan") is None:
+        return jsonify({"error": "Потрібен модуль «Пісня з одного рядка». Встановіть його в Студії пісень або в Налаштування → Додаткові модулі."}), 400
+    args = {k: data.get(k) for k in ("query", "instrumental", "duration", "lang", "seed", "temperature")}
+    return _bg(lambda progress: CM.plan_song(args, lambda f: progress(0.99 * f)))
 
 
 @app.post("/api/song/generate")
