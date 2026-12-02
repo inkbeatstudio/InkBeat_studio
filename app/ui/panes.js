@@ -80,7 +80,7 @@ function makeWin(o) {
   el.className = "fw" + (o.cls ? " " + o.cls : "");
   el.innerHTML = `<div class="fw-head"><i class="fw-dot"></i><b class="fw-title"></b><span class="fw-extra"></span><span class="fw-sp"></span>
     <button class="fw-b" data-a="menu" data-hint="Налаштування вікна: прозорість, «поверх усіх», розмір">⋯</button>
-    <button class="fw-b" data-a="min" data-hint="Згорнути до заголовка / розгорнути назад">▁</button>
+    <button class="fw-b" data-a="min" data-hint="Згорнути вікно на панель вкладок унизу. Усе, що в ньому відбувається, продовжиться у фоні">▁</button>
     <button class="fw-b" data-a="max" data-hint="На весь екран / звичайний розмір (або подвійний клік по заголовку)">□</button>
     ${o.dockable === false ? "" : `<button class="fw-b" data-a="dock" data-hint="${escapeHtml(o.dockHint || "Повернути на місце")}">⇲</button>`}
     <button class="fw-b x" data-a="close" data-hint="${escapeHtml(o.closeHint || "Закрити вікно")}">×</button></div>
@@ -98,8 +98,9 @@ function makeWin(o) {
   w.rect = r;
   w.apply = () => {
     const R = w.max ? { x: 6, y: ($(".topbar")?.getBoundingClientRect().bottom || 0) + 6, w: vw() - 12, h: vh() - ($(".topbar")?.getBoundingClientRect().bottom || 0) - 12 } : w.rect;
-    Object.assign(el.style, { left: R.x + "px", top: R.y + "px", width: R.w + "px", height: w.collapsed ? "" : R.h + "px" });
+    Object.assign(el.style, { left: R.x + "px", top: R.y + "px", width: R.w + "px", height: R.h + "px" });
     el.classList.toggle("collapsed", w.collapsed);
+    if (typeof mwSyncPane === "function") mwSyncPane(w);
     el.classList.toggle("maxed", w.max);
     el.classList.toggle("fade", w.fade);
     el.classList.toggle("ontop", w.top);
@@ -203,6 +204,7 @@ function makeWin(o) {
   w.changed = () => { if (w.onChange) w.onChange(); };
   w.state = () => ({ rect: { x: Math.round(w.rect.x), y: Math.round(w.rect.y), w: Math.round(w.rect.w), h: Math.round(w.rect.h) }, top: w.top, collapsed: w.collapsed, fade: w.fade, opacity: w.opacity || 1 });
   w.destroy = () => {
+    if (typeof mwDropPane === "function") mwDropPane(w);
     el.remove();
     WM.list = WM.list.filter((x) => x !== w);
   };

@@ -25,7 +25,7 @@ function mwDecorate(m) {
   b.className = "mw-btn";
   b.type = "button";
   b.textContent = "–";
-  b.dataset.hint = tr("Згорнути вікно на панель унизу. Усе, що в ньому відбувається, продовжиться у фоні, а коли робота завершиться, з'явиться сповіщення");
+  b.dataset.hint = tr("Згорнути вікно на панель вкладок унизу. Усе, що в ньому відбувається, продовжиться у фоні, а коли робота завершиться, з'явиться сповіщення");
   b.onclick = (e) => { e.stopPropagation(); mwMinimize(m); };
   const anchor = head.querySelector(".mf-btn") || head.querySelector(".x,[data-close],[data-nz='close']");
   if (anchor) anchor.before(b);
@@ -33,7 +33,7 @@ function mwDecorate(m) {
 }
 function mwMinimize(m) {
   if (!mwCanMin(m)) return;
-  const it = MW.items.get(m.id) || { id: m.id, el: m, busy: false, since: 0, done: false, prog: null };
+  const it = MW.items.get(m.id) || { id: m.id, kind: "modal", el: m, busy: false, since: 0, done: false, prog: null };
   it.title = mwTitle(m);
   it.done = false;
   MW.items.set(m.id, it);
@@ -43,9 +43,41 @@ function mwMinimize(m) {
   mwRender();
   mwLoop();
 }
+function mwPaneTitle(w) {
+  const t = w.el.querySelector(".fw-title");
+  return (t && t.textContent.trim()) || tr("Вікно");
+}
+function mwSyncPane(w) {
+  const id = "pane:" + w.id;
+  if (w.collapsed && !w.el.hidden) {
+    if (!MW.items.has(id)) {
+      const it = { id, kind: "pane", w, el: w.el, busy: false, since: 0, done: false, prog: null, title: mwPaneTitle(w) };
+      MW.items.set(id, it);
+      mwProbe(it);
+      mwRender();
+      mwLoop();
+    }
+  } else if (MW.items.has(id)) {
+    MW.items.delete(id);
+    mwRender();
+  }
+}
+function mwDropPane(w) {
+  if (MW.items.delete("pane:" + w.id)) mwRender();
+}
 function mwRestore(id) {
   const it = MW.items.get(id);
   if (!it) return;
+  if (it.kind === "pane") {
+    MW.items.delete(id);
+    it.w.collapsed = false;
+    it.w.apply();
+    if (typeof wmRaise === "function") wmRaise(it.w);
+    if (it.w.onResize) it.w.onResize();
+    it.w.changed();
+    mwRender();
+    return;
+  }
   MW.items.delete(id);
   delete it.el.dataset.minimized;
   it.el.hidden = false;
@@ -56,6 +88,12 @@ async function mwCloseWin(id) {
   const it = MW.items.get(id);
   if (!it) return;
   if (it.busy && !await inkConfirm(tr("Закрити вікно?"), "<p>" + escapeHtml(tr("У вікні ще йде робота. Якщо закрити його, вона може перерватися.")) + "</p>", tr("Закрити"), true)) return;
+  if (it.kind === "pane") {
+    MW.items.delete(id);
+    mwRender();
+    it.w.close();
+    return;
+  }
   MW.items.delete(id);
   delete it.el.dataset.minimized;
   it.el.hidden = false;
@@ -119,31 +157,68 @@ function mwLoop() {
   if (!MW.items.size) return;
   MW.timer = setInterval(() => {
     if (!MW.items.size) { clearInterval(MW.timer); return; }
-    for (const it of MW.items.values()) mwProbe(it);
+    for (const it of MW.items.values()) {
+      if (it.kind === "pane") it.title = mwPaneTitle(it.w);
+      mwProbe(it);
+    }
     mwRender();
   }, 600);
 }
+function mwRelayout() {
+  requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
+}
+function mwScrollBtns(d) {
+  const row = d.querySelector(".mw-row");
+  if (!row) return;
+  const over = row.scrollWidth > row.clientWidth + 2;
+  d.classList.toggle("over", over);
+  d.querySelector(".mw-l").disabled = !over || row.scrollLeft <= 1;
+  d.querySelector(".mw-r").disabled = !over || row.scrollLeft + row.clientWidth >= row.scrollWidth - 1;
+}
 function mwRender() {
   let d = document.getElementById("mw-dock");
-  if (!MW.items.size) { if (d) d.remove(); return; }
+  if (!MW.items.size) {
+    if (d) { d.remove(); mwRelayout(); }
+    return;
+  }
   if (!d) {
     d = document.createElement("div");
     d.id = "mw-dock";
+    d.className = "mw-strip";
+    d.innerHTML = `<span class="mw-lbl">${escapeHtml(tr("Згорнуті"))}</span><button class="mw-nav mw-l" type="button" data-hint="${escapeHtml(tr("Прокрутити вкладки ліворуч"))}">‹</button><div class="mw-row"></div><button class="mw-nav mw-r" type="button" data-hint="${escapeHtml(tr("Прокрутити вкладки праворуч"))}">›</button><button class="mw-all" type="button" data-hint="${escapeHtml(tr("Розгорнути всі згорнуті вікна"))}">${escapeHtml(tr("Розгорнути всі"))}</button>`;
     d.addEventListener("click", (e) => {
+      if (e.target.closest(".mw-l")) return d.querySelector(".mw-row").scrollBy({ left: -240, behavior: "smooth" });
+      if (e.target.closest(".mw-r")) return d.querySelector(".mw-row").scrollBy({ left: 240, behavior: "smooth" });
+      if (e.target.closest(".mw-all")) return [...MW.items.keys()].forEach((id) => mwRestore(id));
       const x = e.target.closest("[data-mwx]");
       if (x) { e.stopPropagation(); return mwCloseWin(x.dataset.mwx); }
       const c = e.target.closest("[data-mw]");
       if (c) mwRestore(c.dataset.mw);
     });
-    document.body.appendChild(d);
+    d.addEventListener("auxclick", (e) => {
+      const c = e.target.closest("[data-mw]");
+      if (c && e.button === 1) { e.preventDefault(); mwCloseWin(c.dataset.mw); }
+    });
+    const row = d.querySelector(".mw-row");
+    row.addEventListener("wheel", (e) => {
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { row.scrollLeft += e.deltaY; e.preventDefault(); }
+    }, { passive: false });
+    row.addEventListener("scroll", () => mwScrollBtns(d));
+    const hb = document.getElementById("hintbar");
+    if (hb && hb.parentElement === document.body) document.body.insertBefore(d, hb);
+    else document.body.appendChild(d);
+    mwRelayout();
   }
+  const row = d.querySelector(".mw-row");
   const want = [...MW.items.keys()].join("|");
   if (d.dataset.ids !== want) {
     d.dataset.ids = want;
-    d.innerHTML = [...MW.items.values()].map((it) => `<div class="mw-chip" data-mw="${escapeHtml(it.id)}"><span class="mw-ico"></span><span class="mw-t"></span><span class="mw-p mono"></span><button class="mw-x" data-mwx="${escapeHtml(it.id)}" data-hint="${escapeHtml(tr("Закрити вікно"))}">×</button><i class="mw-bar"><b></b></i></div>`).join("");
+    row.innerHTML = [...MW.items.values()].map((it) => `<div class="mw-chip" data-mw="${escapeHtml(it.id)}"><span class="mw-ico"></span><span class="mw-t"></span><span class="mw-p mono"></span><button class="mw-x" data-mwx="${escapeHtml(it.id)}" data-hint="${escapeHtml(tr("Закрити вікно"))}">×</button><i class="mw-bar"><b></b></i></div>`).join("");
+    d.querySelector(".mw-all").hidden = MW.items.size < 2;
   }
+  mwScrollBtns(d);
   for (const it of MW.items.values()) {
-    const c = d.querySelector(`[data-mw="${CSS.escape(it.id)}"]`);
+    const c = row.querySelector(`[data-mw="${CSS.escape(it.id)}"]`);
     if (!c) continue;
     const st = it.busy ? "busy" : it.done ? "done" : "idle";
     if (c.dataset.st !== st) {
@@ -151,7 +226,7 @@ function mwRender() {
       c.querySelector(".mw-ico").innerHTML = st === "busy" ? '<span class="fx-spin"></span>' : st === "done" ? "✓" : "▢";
     }
     const t = c.querySelector(".mw-t");
-    if (t.textContent !== it.title) t.textContent = it.title;
+    if (t.textContent !== it.title) { t.textContent = it.title; c.title = it.title; }
     const p = it.busy && it.prog != null ? Math.round(it.prog * 100) + "%" : it.busy ? tr("працює") : it.done ? tr("готово") : "";
     const pe = c.querySelector(".mw-p");
     if (pe.textContent !== p) pe.textContent = p;

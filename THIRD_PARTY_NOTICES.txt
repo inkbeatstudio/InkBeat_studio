@@ -15,8 +15,15 @@ notices to be distributed together with the program.
    Copyright (c) Meta Platforms, Inc. and affiliates. MIT License.
 
 3. librosa (ISC), NumPy, SciPy, scikit-learn (BSD), Flask (BSD), mido (MIT),
-   soundfile (BSD), ONNX Runtime (MIT), PyTorch (BSD) — installed as Python packages
-   under their own licences.
+   soundfile (BSD), ONNX Runtime (MIT), PyTorch (BSD), pywebview (BSD-3-Clause),
+   certifi (MPL-2.0), marisa-trie (MIT) — installed as Python packages from PyPI on
+   the user's computer under their own licences; InkBeat does not redistribute them.
+   Pedalboard (Spotify, GPL-3.0) — installed the same way and used only as a separate
+   program: InkBeat starts it in its own process (app/engine/vstbridge.py) for
+   VST/AU plugin hosting and high-quality time stretching and exchanges audio data
+   with it through files and pipes. https://github.com/spotify/pedalboard
+   On Linux the window toolkit (Qt bindings pulled in by pywebview[qt]) is installed
+   from PyPI under its own licence.
 
 3a. Audio forensics and restoration module — Python packages used under their own
    licences: Pillow (HPND), soxr / python-soxr (LGPL-2.1, used through librosa
@@ -36,11 +43,17 @@ notices to be distributed together with the program.
    original re-implementation compatible with checkpoints of the BS-RoFormer /
    Mel-Band RoFormer architecture (Lu et al., 2023; Wang et al., 2023; reference
    implementations by Phil Wang and Roman Solovyev, MIT License).
-   Optional model files are downloaded only when the user installs an extra module
-   and are used under the terms of their authors: studio vocal model (viperx, as
-   published in the Ultimate Vocal Remover model repository), music denoise model
-   (aufr33, published in Music-Source-Separation-Training, MIT License), reverb
-   removal model (anvuew). Beat This! beat tracker (Foscarin, Schlüter, Widmer,
+   Optional model files are downloaded by the user's computer directly from their
+   authors' pages only when the user installs an extra module; InkBeat does not
+   redistribute them:
+   studio vocal model — Mel-Band RoFormer vocals by KimberleyJensen, MIT License,
+     https://huggingface.co/KimberleyJSN/melbandroformer
+   music denoise model — by aufr33, published in the releases of
+     Music-Source-Separation-Training (ZFTurbo), MIT License,
+     https://github.com/ZFTurbo/Music-Source-Separation-Training
+   reverb removal model — Mel-Band RoFormer dereverb by anvuew, GPL-3.0,
+     https://huggingface.co/anvuew/dereverb_mel_band_roformer
+     (model weights are used unmodified and loaded at run time). Beat This! beat tracker (Foscarin, Schlüter, Widmer,
    2024), Copyright (c) 2024 Institute of Computational Perception, JKU Linz, MIT
    License — installed as the beat-this package with its checkpoint on request.
    Drum separation model (drumsep by inagoy, MIT License), downloaded on request and
@@ -343,6 +356,30 @@ The tests for `basic-pitch` include audio files from the
 Vocadito dataset liscened under Creative Commons
 Attribution 4.0 International. The dataset can be found at:
 https://zenodo.org/record/5578807#.YnRm5vPMKDU
+
+--------------------------------------------------------------------------------
+Signalsmith Stretch (app/ui/vendor/stretch.js)
+
+MIT License
+
+Copyright (c) 2022 Geraint Luff / Signalsmith Audio Ltd.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
 VexFlow 4.2.5 (app/ui/vendor/vexflow.js)

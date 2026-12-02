@@ -539,3 +539,43 @@ def test_fp8_root_params_become_float_for_cpu():
     W.fix_roots(m, "cpu", torch.float32)
     assert m.table.dtype == torch.float32
     assert (m.table + torch.zeros(4)).dtype == torch.float32
+
+
+def test_retired_vocal_model_is_removed_and_catalog_is_licensed(tmp_path, monkeypatch):
+    from app.engine import extra_models as X
+
+    monkeypatch.setenv("TORCH_HOME", str(tmp_path))
+    d = tmp_path / "inkbeat"
+    d.mkdir()
+    (d / "ib_vocal_a.ckpt").write_bytes(b"x" * 10)
+    assert X.folder() == d
+    assert not (d / "ib_vocal_a.ckpt").exists()
+    assert "TRvlvr" not in X.CATALOG["vocal"]["url"]
+    assert X.CATALOG["vocal"]["file"] != "ib_vocal_a.ckpt"
+
+
+def test_gpl_stretch_runs_outside_main_process():
+    import sys as _sys
+
+    import numpy as np
+
+    pytest.importorskip("soundfile")
+    from importlib.util import find_spec
+
+    from app.engine import creative as C
+
+    y = (np.random.default_rng(0).standard_normal((2, 22050)) * 0.1).astype(np.float32)
+    z = C._stretch_hq(y, 44100, 2.0)
+    assert z.shape[0] == 2 and abs(z.shape[1] - 44100) < 2000
+    assert "pedalboard" not in _sys.modules
+    if find_spec("pedalboard") is not None:
+        assert C._STRETCHD["proc"] is not None
+
+
+def test_licence_files_ship_with_app():
+    root = Path(__file__).resolve().parents[1]
+    for name in ("LICENSE.txt", "PRIVACY.txt", "THIRD_PARTY_NOTICES.txt"):
+        assert (root / name).stat().st_size > 1000
+    assert "LICENSE.txt" in (root / "tools" / "payload.sh").read_text(encoding="utf-8")
+    notes = (root / "THIRD_PARTY_NOTICES.txt").read_text(encoding="utf-8")
+    assert "KimberleyJensen" in notes and "Pedalboard" in notes and "Signalsmith Audio" in notes

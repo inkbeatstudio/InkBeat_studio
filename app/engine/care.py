@@ -36,6 +36,14 @@ def report(ui_errors: list, jobs: list, note: str = "") -> Path:
     except Exception as e:
         info["torch"] = f"нема: {e}"
     for mod in ("numpy", "scipy", "librosa", "soundfile", "onnxruntime", "flask", "demucs", "webview", "pedalboard", "mido"):
+        if mod == "pedalboard":
+            try:
+                from importlib.metadata import version
+
+                info[mod] = version("pedalboard")
+            except Exception:
+                info[mod] = "нема"
+            continue
         try:
             m = __import__(mod)
             info[mod] = getattr(m, "__version__", "так")

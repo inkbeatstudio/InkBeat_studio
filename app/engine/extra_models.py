@@ -12,8 +12,8 @@ CATALOG = {
     "vocal": {
         "title": "Студійний вокал",
         "about": "Найчистіше відділення голосу від музики. Використовується в режимі розбору «Студія» і для очищення вокалу.",
-        "url": f"{GH}/TRvlvr/model_repo/releases/download/all_public_uvr_models/model_bs_roformer_ep_317_sdr_12.9755.ckpt",
-        "file": "ib_vocal_a.ckpt", "size": 639331213,
+        "url": "https://huggingface.co/KimberleyJSN/melbandroformer/resolve/main/MelBandRoformer.ckpt",
+        "file": "ib_vocal_b.ckpt", "size": 0, "approx": 913100000,
     },
     "denoise": {
         "title": "Музичне шумоочищення",
@@ -90,9 +90,19 @@ STATE: dict = {}
 _LOCK = threading.Lock()
 
 
+RETIRED = ("ib_vocal_a.ckpt",)
+
+
 def folder() -> Path:
     d = Path(os.environ.get("TORCH_HOME") or (Path.home() / ".cache" / "torch")) / "inkbeat"
     d.mkdir(parents=True, exist_ok=True)
+    for name in RETIRED:
+        old = d / name
+        if old.exists():
+            try:
+                old.unlink()
+            except OSError:
+                pass
     return d
 
 

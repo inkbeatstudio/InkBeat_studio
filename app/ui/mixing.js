@@ -981,7 +981,18 @@ function roleKey(t) {
   if (t.gen || t.chords || /chord|акорд/i.test(t.name)) return "chords";
   return "other";
 }
-async function openMixAssistant() {
+function asEq(m) {
+  return (m.fx || []).find((f) => f.type === "eq" && f.on);
+}
+function asHasCut(m, freq, g) {
+  const f = asEq(m);
+  return !!(f && (f.params.bands || []).some((b) => b.on !== false && (b.type === "peaking" || !b.type) && Math.abs(Math.log2((b.f || 1) / freq)) < 0.5 && (b.g || 0) <= g + 0.5));
+}
+function asHasHP(m, freq) {
+  const f = asEq(m);
+  return !!(f && (f.params.bands || []).some((b) => b.on !== false && b.type === "highpass" && (b.f || 0) >= freq * 0.9));
+}
+async function openMixAssistant(opts = {}) {
   const modal = $("#assist-modal"), box = $("#assist-body");
   box.innerHTML = `<p class="muted">Слухаю кожну доріжку з її ефектами й міряю гучність та частоти…</p><div class="pbar"><div id="as-bar"></div></div>`;
   modal.hidden = false;
@@ -1018,12 +1029,12 @@ async function openMixAssistant() {
     for (const x of info) {
       if (x === voc || ["drums", "bass"].includes(x.role)) continue;
       const close = (x.lufs + (x.m.vol || 0)) > (voc.lufs + (voc.m.vol || 0)) - 9;
-      if (x.prof.mid > -6.5 && close) sugg.push({ kind: "mask", title: `«${x.t.name}» перекриває вокал`, text: `У «${x.t.name}» багато енергії на 1–4 кГц — там, де розбірливість голосу. Пропоную м'який виріз −3 дБ на 2.5 кГц (еквалайзер) — вокал вийде вперед без підняття гучності.`, apply: () => eqCut(x, 2500, -3, 1.2) });
+      if (x.prof.mid > -6.5 && close && !asHasCut(x.m, 2500, -3)) sugg.push({ kind: "mask", title: `«${x.t.name}» перекриває вокал`, text: `У «${x.t.name}» багато енергії на 1–4 кГц — там, де розбірливість голосу. Пропоную м'який виріз −3 дБ на 2.5 кГц (еквалайзер) — вокал вийде вперед без підняття гучності.`, apply: () => eqCut(x, 2500, -3, 1.2) });
     }
   }
   for (const x of info) {
     if (["bass", "drums"].includes(x.role)) continue;
-    if (x.prof.sub > -16 || x.prof.bass > -4 && x.role !== "vocals" && x.role !== "piano") sugg.push({ kind: "lowcut", title: `Зайвий низ у «${x.t.name}»`, text: `У «${x.t.name}» помітна енергія нижче 100 Гц — вона робить мікс каламутним і заважає басу й бочці. Пропоную зріз низу (HP) на ${x.role === "vocals" ? 90 : 120} Гц.`, apply: () => eqHP(x, x.role === "vocals" ? 90 : 120) });
+    if ((x.prof.sub > -16 || x.prof.bass > -4 && x.role !== "vocals" && x.role !== "piano") && !asHasHP(x.m, x.role === "vocals" ? 90 : 120)) sugg.push({ kind: "lowcut", title: `Зайвий низ у «${x.t.name}»`, text: `У «${x.t.name}» помітна енергія нижче 100 Гц — вона робить мікс каламутним і заважає басу й бочці. Пропоную зріз низу (HP) на ${x.role === "vocals" ? 90 : 120} Гц.`, apply: () => eqHP(x, x.role === "vocals" ? 90 : 120) });
   }
   const bass = info.find((x) => x.role === "bass"), drums = info.find((x) => x.role === "drums");
   if (bass && drums && !(bass.m.fx || []).some((f) => f.type === "duck")) sugg.push({ kind: "sc", title: "Бас і бочка б'ються на низах", text: `Обидві доріжки сильні нижче 250 Гц. Сайдчейн стишить «${bass.t.name}» на 5 дБ у момент удару бочки — низ стане чистим і щільним.`, apply: () => {
@@ -1044,21 +1055,31 @@ async function openMixAssistant() {
       x.m.sends[b.id] = Math.max(-30, Math.round(20 * Math.log10(Math.max(0.03, wet)) * 2) / 2);
     }
   } });
-  const eqOf = (m) => { let f = (m.fx || []).find((x) => x.type === "eq"); if (!f) { f = Plugins.newFx("eq"); m.fx = m.fx || []; m.fx.unshift(f); } return f; };
   const muddy = info.filter((x) => !["bass", "drums", "vocals"].includes(x.role) && x.prof.lowmid > -3.5);
-  if (muddy.length >= 2) sugg.push({ kind: "mud", title: "«Каша» на низькій середині (250–500 Гц)", text: `${muddy.map((x) => `«${x.t.name}»`).join(", ")} разом перевантажують зону 250–500 Гц — мікс звучить глухо й нечітко. Пропоную зрізати по −3 дБ на 350 Гц у кожній, крім найважливішої.`, apply: () => {
-    muddy.sort((a2, b2) => (b2.lufs + (b2.m.vol || 0)) - (a2.lufs + (a2.m.vol || 0))).slice(1).forEach((x) => { const f = eqOf(x.m); const band = f.params.bands[2]; band.f = 350; band.g = -3; band.q = 1.2; band.on = true; });
+  const muddyOpen = muddy.slice().sort((a2, b2) => (b2.lufs + (b2.m.vol || 0)) - (a2.lufs + (a2.m.vol || 0))).slice(1).filter((x) => !asHasCut(x.m, 350, -3));
+  if (muddy.length >= 2 && muddyOpen.length) sugg.push({ kind: "mud", title: "«Каша» на низькій середині (250–500 Гц)", text: `${muddy.map((x) => `«${x.t.name}»`).join(", ")} разом перевантажують зону 250–500 Гц — мікс звучить глухо й нечітко. Пропоную зрізати по −3 дБ на 350 Гц у кожній, крім найважливішої.`, apply: () => {
+    muddyOpen.forEach((x) => eqCut(x, 350, -3, 1.2));
   } });
   const mids = info.filter((x) => !["vocals", "drums", "bass"].includes(x.role) && x.prof.mid > -6);
   for (let i = 0; i < mids.length; i++) for (let j = i + 1; j < mids.length; j++) {
     const A2 = mids[i], B2 = mids[j], la = A2.lufs + (A2.m.vol || 0), lb = B2.lufs + (B2.m.vol || 0);
     if (Math.abs(la - lb) > 6) continue;
     const low = (TARGET_REL[A2.role] ?? -8) < (TARGET_REL[B2.role] ?? -8) ? A2 : B2, hi = low === A2 ? B2 : A2;
-    sugg.push({ kind: "clash", title: `«${A2.t.name}» і «${B2.t.name}» б'ються на 1–4 кГц`, text: `Обидві доріжки однаково гучні в зоні розбірливості. Пропоную звільнити місце: −3 дБ на 2,5 кГц у «${low.t.name}», щоб «${hi.t.name}» читалася чіткіше.`, apply: () => { const f = eqOf(low.m); const band = f.params.bands[3]; band.f = 2500; band.g = -3; band.q = 1; band.on = true; } });
+    if (asHasCut(low.m, 2500, -3) || asHasCut(hi.m, 2500, -3)) continue;
+    sugg.push({ kind: "clash", title: `«${A2.t.name}» і «${B2.t.name}» б'ються на 1–4 кГц`, text: `Обидві доріжки однаково гучні в зоні розбірливості. Пропоную звільнити місце: −3 дБ на 2,5 кГц у «${low.t.name}», щоб «${hi.t.name}» читалася чіткіше.`, apply: () => eqCut(low, 2500, -3, 1) });
     if (sugg.filter((x) => x.kind === "clash").length >= 3) break;
   }
   if (!(S.mix.master.fx || []).some((f) => f.type === "limiter")) sugg.push({ kind: "lim", title: "На Master немає лімітера", text: "Лімітер на Master захищає від перевантаження і дає конкурентну гучність. Можна також одразу скористатися «Мастеринг одним кліком».", apply: () => S.mix.master.fx.push(Plugins.newFx("limiter", Object.keys(FXC.limiter.presets)[0])) });
-  box.innerHTML = sugg.length ? `<p class="muted small">Знайдено ${sugg.length}. Кожну пораду можна застосувати окремо; усе скасовується Ctrl+Z.</p><div class="as-list">${sugg.map((s, i) => `<div class="as-item" data-i="${i}"><div><b>${escapeHtml(s.title)}</b><p>${escapeHtml(s.text)}</p></div><button class="btn primary sm" data-ap="${i}">Застосувати</button></div>`).join("")}</div><div class="modal-actions"><button class="btn ghost" data-close2>Закрити</button><button class="btn primary" id="as-all">Застосувати все</button></div>` : `<p>Серйозних проблем не знайдено: баланс і частоти в порядку. Порівняйте мікс з референсом в Аналізаторі.</p><div class="modal-actions"><button class="btn primary" data-close2>Добре</button></div>`;
+  if (opts.settle) {
+    const bal = sugg.filter((x) => x.kind === "balance");
+    if (bal.length && bal.length === sugg.length) {
+      bal.forEach((x) => x.apply());
+      afterEdit(true);
+      renderDock();
+      sugg.length = 0;
+    }
+  }
+  box.innerHTML = sugg.length ? `<p class="muted small">Знайдено ${sugg.length}. Кожну пораду можна застосувати окремо; усе скасовується Ctrl+Z.</p><div class="as-list">${sugg.map((s, i) => `<div class="as-item" data-i="${i}"><div><b>${escapeHtml(s.title)}</b><p>${escapeHtml(s.text)}</p></div><button class="btn primary sm" data-ap="${i}">Застосувати</button></div>`).join("")}</div><div class="modal-actions"><button class="btn ghost" data-close2>Закрити</button><button class="btn primary" id="as-all">Застосувати все</button></div>` : `<p>${opts.settle ? "Усі поради застосовано, баланс гучності підрівняно з урахуванням нових налаштувань еквалайзера. Мікс у порядку — порівняйте його з референсом в Аналізаторі." : "Серйозних проблем не знайдено: баланс і частоти в порядку. Порівняйте мікс з референсом в Аналізаторі."}</p><div class="modal-actions"><button class="btn primary" data-close2>Добре</button></div>`;
   const doApply = (idx) => {
     pushUndo("помічник зведення");
     for (const i of idx) sugg[i].apply();
@@ -1075,15 +1096,20 @@ async function openMixAssistant() {
     }
   };
   $$("[data-ap]", box).forEach((b) => b.onclick = () => doApply([+b.dataset.ap]));
-  if ($("#as-all")) $("#as-all").onclick = () => doApply(sugg.map((_, i) => i).filter((i) => !box.querySelector(`[data-i="${i}"]`).classList.contains("done")));
+  if ($("#as-all")) $("#as-all").onclick = () => {
+    doApply(sugg.map((_, i) => i).filter((i) => !box.querySelector(`[data-i="${i}"]`).classList.contains("done")));
+    if (!opts.settle) setTimeout(() => openMixAssistant({ settle: true }), 250);
+  };
   $$("[data-close2]", box).forEach((b) => b.onclick = () => modal.hidden = true);
 }
 function eqOf(x) {
-  let f = x.m.fx.find((q) => q.type === "eq");
+  x.m.fx = x.m.fx || [];
+  let f = x.m.fx.find((q) => q.type === "eq" && q.on) || x.m.fx.find((q) => q.type === "eq");
   if (!f) {
     f = Plugins.newFx("eq", null);
     x.m.fx.unshift(f);
   }
+  f.on = true;
   return f;
 }
 function eqCut(x, freq, g, q) {

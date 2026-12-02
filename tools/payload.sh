@@ -2,7 +2,7 @@
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VER="$(sed -n 's/^VERSION = "\(.*\)"/\1/p' "$REPO/app/engine/project.py" | head -n 1)"
 OUT="${OUT:-$REPO/dist}"
-ITEMS=(app run.py requirements.txt update.json fl_scripts THIRD_PARTY_NOTICES.txt)
+ITEMS=(app run.py requirements.txt update.json fl_scripts THIRD_PARTY_NOTICES.txt LICENSE.txt PRIVACY.txt)
 
 payload() {
   local dst="$1"

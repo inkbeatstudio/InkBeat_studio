@@ -17,9 +17,10 @@ CFG = Path.home() / ".inkbeat" / "vst.json"
 
 
 def available() -> bool:
+    from importlib.util import find_spec
+
     try:
-        __import__("pedalboard")
-        return True
+        return find_spec("pedalboard") is not None
     except Exception:
         return False
 

@@ -114,7 +114,37 @@ def cmd_render(a):
     return {"ok": True, "peak": float(np.abs(out).max()) if out.size else 0.0}
 
 
+def serve_stretch():
+    import struct
+
+    import numpy as np
+    from pedalboard import time_stretch
+
+    inp, out = sys.stdin.buffer, sys.stdout.buffer
+    while True:
+        head = inp.read(4)
+        if len(head) < 4:
+            break
+        meta = json.loads(inp.read(struct.unpack("<I", head)[0]).decode("utf-8"))
+        rows, cols = int(meta["rows"]), int(meta["cols"])
+        raw = inp.read(rows * cols * 4)
+        y = np.frombuffer(raw, dtype=np.float32).reshape(rows, cols)
+        try:
+            z = time_stretch(np.ascontiguousarray(y), float(meta["sr"]), stretch_factor=float(meta["stretch"]),
+                             pitch_shift_in_semitones=float(meta["semis"]), high_quality=True)
+            z = np.ascontiguousarray(np.atleast_2d(z), dtype=np.float32)
+            reply = json.dumps({"ok": True, "rows": z.shape[0], "cols": z.shape[1]}).encode("utf-8")
+            out.write(struct.pack("<I", len(reply)) + reply + z.tobytes())
+        except Exception as e:
+            reply = json.dumps({"ok": False, "error": str(e)[:300]}).encode("utf-8")
+            out.write(struct.pack("<I", len(reply)) + reply)
+        out.flush()
+
+
 def main():
+    if sys.argv[1] == "stretchd":
+        serve_stretch()
+        return
     cmd, argf, outf = sys.argv[1], sys.argv[2], sys.argv[3]
     a = json.loads(Path(argf).read_text(encoding="utf-8"))
     try:

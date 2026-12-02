@@ -1,0 +1,103 @@
+ПОЛІТИКА КОНФІДЕНЦІЙНОСТІ INKBEAT
+=================================
+
+Версія від 2 грудня 2026 року. Контакт: inkbeat.mail@gmail.com
+
+1. Головне
+   InkBeat працює на вашому комп'ютері. Ваші пісні, записи, проєкти, тексти й відео
+   нікуди не надсилаються. Програма не має облікових записів, реклами й аналітики
+   та не продає й не передає дані третім особам.
+
+2. Коли програма звертається до інтернету
+   2.1. Перевірка й завантаження оновлень — із GitHub (github.com). Передається лише
+        звичайний запит браузерного типу з номером версії програми.
+   2.2. Встановлення додаткових модулів, звукових наборів і бібліотек — з офіційних
+        сторінок їхніх авторів: GitHub, Hugging Face (huggingface.co), PyPI
+        (pypi.org). Це відбувається лише за вашою дією або якщо ви дозволили
+        автоматичне встановлення.
+   2.3. Надсилання звітів про помилки — див. пункт 3.
+   Ці сервіси можуть бачити вашу IP-адресу, як і під час звичайного відвідування
+   сайту; вони обробляють її за власними політиками.
+
+3. Звіти про помилки
+   3.1. Режим задається в «Налаштування» → «Звіти про помилки»: «Питати мене»
+        (типово), «Надсилати самостійно» або «Ніколи».
+   3.2. Звіт містить: версію програми, операційну систему, архітектуру процесора,
+        версію Python, назву відеокарти, технічний опис помилки й місце в коді, де
+        вона сталася, а також коментар, якщо ви його додали.
+   3.3. Перед надсиланням програма прибирає з тексту ім'я користувача в шляхах до
+        файлів і адреси електронної пошти. Вміст ваших файлів не надсилається.
+   3.4. Звіти передаються через сервіс FormSubmit (formsubmit.co) листом на адресу
+        inkbeat.mail@gmail.com і використовуються лише для виправлення помилок.
+        Якщо пошта недоступна, звіт може відкритися як сторінка на GitHub — тоді ви
+        самі вирішуєте, чи публікувати його.
+   3.5. Звіти зберігаються в поштовій скриньці розробника не довше, ніж потрібно для
+        виправлення помилки. Ви можете попросити видалити ваші звіти, написавши на
+        inkbeat.mail@gmail.com.
+
+4. Дані на вашому комп'ютері
+   Проєкти, налаштування, журнали й завантажені модулі зберігаються у ваших папках
+   (зокрема «InkBeat Projects» і «.inkbeat» у домашній теці). Ви можете будь-коли їх
+   видалити. Функція «Телефон» працює лише у вашій локальній мережі.
+
+5. Мікрофон
+   Доступ до мікрофона вмикається лише тоді, коли ви самі починаєте запис.
+   Записи зберігаються тільки у ваших проєктах.
+
+6. Діти
+   Програма не збирає персональних даних і не розрахована на збір даних дітей.
+
+7. Зміни
+   Нова версія політики публікується разом з оновленням програми.
+
+
+INKBEAT PRIVACY POLICY
+======================
+
+Version of 2 December 2026. Contact: inkbeat.mail@gmail.com
+
+1. In short
+   InkBeat runs on your computer. Your songs, recordings, projects, lyrics and videos
+   are not sent anywhere. The application has no accounts, ads or analytics and does
+   not sell or share data with third parties.
+
+2. When the application goes online
+   2.1. Checking for and downloading updates — from GitHub (github.com). Only an
+        ordinary request with the application version is sent.
+   2.2. Installing extra modules, sound packs and libraries — from their authors'
+        official pages: GitHub, Hugging Face (huggingface.co), PyPI (pypi.org), only
+        at your action or if you allowed automatic installation.
+   2.3. Sending error reports — see section 3.
+   These services can see your IP address, as with any website visit, and process
+   it under their own policies.
+
+3. Error reports
+   3.1. The mode is set in Settings → Error reports: "Ask me" (default), "Send
+        automatically" or "Never".
+   3.2. A report contains the application version, operating system, processor
+        architecture, Python version, graphics card name, a technical description of
+        the error and where in the code it happened, plus your comment if you add one.
+   3.3. Before sending, the application removes the user name from file paths and
+        any e-mail addresses. The content of your files is never sent.
+   3.4. Reports are delivered through FormSubmit (formsubmit.co) as an e-mail to
+        inkbeat.mail@gmail.com and are used only to fix errors. If e-mail is not
+        available, a report may open as a GitHub page, and you decide whether to
+        publish it.
+   3.5. Reports are kept in the developer's mailbox no longer than needed to fix the
+        error. You can ask for your reports to be deleted at inkbeat.mail@gmail.com.
+
+4. Data on your computer
+   Projects, settings, logs and downloaded modules are stored in your folders
+   (including "InkBeat Projects" and ".inkbeat" in your home folder) and can be
+   deleted at any time. The Phone feature works only within your local network.
+
+5. Microphone
+   Microphone access is used only when you start a recording yourself.
+   Recordings are saved only in your projects.
+
+6. Children
+   The application does not collect personal data and is not designed to collect
+   children's data.
+
+7. Changes
+   A new version of this policy is published with an application update.

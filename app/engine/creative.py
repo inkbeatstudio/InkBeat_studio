@@ -21,13 +21,65 @@ def estimate_bpm(y: np.ndarray, sr: int) -> float:
     return round(bpm, 2)
 
 
+_STRETCHD = {"proc": None, "lock": None, "dead": False}
+
+
+def _stretchd_call(y: np.ndarray, sr: int, stretch: float, semis: float) -> np.ndarray:
+    import json
+    import struct
+    import subprocess
+    import sys
+    import threading
+    from importlib.util import find_spec
+    from pathlib import Path
+
+    st = _STRETCHD
+    if st["dead"]:
+        raise RuntimeError("stretch worker unavailable")
+    if st["lock"] is None:
+        st["lock"] = threading.Lock()
+    with st["lock"]:
+        p = st["proc"]
+        if p is None or p.poll() is not None:
+            if find_spec("pedalboard") is None:
+                st["dead"] = True
+                raise RuntimeError("stretch worker unavailable")
+            p = subprocess.Popen([sys.executable, "-m", "app.engine.vstbridge", "stretchd"], cwd=str(Path(__file__).resolve().parents[2]),
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                 creationflags=0x08000000 if sys.platform == "win32" else 0)
+            st["proc"] = p
+        x = np.ascontiguousarray(np.atleast_2d(y), dtype=np.float32)
+        meta = json.dumps({"rows": x.shape[0], "cols": x.shape[1], "sr": sr, "stretch": stretch, "semis": semis}).encode("utf-8")
+        try:
+            p.stdin.write(struct.pack("<I", len(meta)) + meta + x.tobytes())
+            p.stdin.flush()
+            head = p.stdout.read(4)
+            if len(head) < 4:
+                raise RuntimeError("stretch worker closed")
+            reply = json.loads(p.stdout.read(struct.unpack("<I", head)[0]).decode("utf-8"))
+            if not reply.get("ok"):
+                raise RuntimeError(reply.get("error") or "stretch failed")
+            rows, cols = int(reply["rows"]), int(reply["cols"])
+            data = b""
+            need = rows * cols * 4
+            while len(data) < need:
+                chunk = p.stdout.read(need - len(data))
+                if not chunk:
+                    raise RuntimeError("stretch worker closed")
+                data += chunk
+            return np.frombuffer(data, dtype=np.float32).reshape(rows, cols).copy()
+        except (OSError, ValueError, RuntimeError):
+            try:
+                p.kill()
+            except Exception:
+                pass
+            st["proc"] = None
+            raise
+
+
 def _stretch_hq(y: np.ndarray, sr: int, factor: float, semis: float = 0.0) -> np.ndarray:
     try:
-        from pedalboard import time_stretch
-
-        out = time_stretch(np.ascontiguousarray(y, dtype=np.float32), sr, stretch_factor=1.0 / factor,
-                           pitch_shift_in_semitones=semis, high_quality=True)
-        return np.atleast_2d(out).astype(np.float32)
+        return _stretchd_call(y, sr, 1.0 / factor, semis)
     except Exception:
         import librosa
 

@@ -1,0 +1,147 @@
+ЛІЦЕНЗІЙНА УГОДА INKBEAT
+========================
+
+Версія від 2 грудня 2026 року.
+
+1. Правовласник
+   InkBeat (програма, її вихідний код, інтерфейс, тексти, звукові набори, створені
+   програмою, назва й логотип InkBeat) — твір автора InkBeat. Усі права застережено.
+   Контакт: inkbeat.mail@gmail.com
+   Сторонні компоненти, що входять до програми або завантажуються нею, належать
+   своїм авторам і використовуються на умовах їхніх ліцензій. Їхній перелік і тексти
+   ліцензій — у файлі THIRD_PARTY_NOTICES.txt. Ця угода не змінює тих ліцензій.
+
+2. Що ви можете робити
+   2.1. Безкоштовно завантажувати, встановлювати й використовувати InkBeat на будь-якій
+        кількості своїх пристроїв.
+   2.2. Використовувати програму для особистих, навчальних і комерційних цілей:
+        створювати, записувати, зводити й публікувати музику та відео.
+   2.3. Ділитися посиланням на офіційний сайт або сторінку завантаження.
+
+3. Чого робити не можна
+   3.1. Продавати, здавати в оренду чи іншим чином отримувати плату за саму програму
+        або її частини.
+   3.2. Поширювати змінені версії програми або видавати програму чи її частини за
+        власну розробку.
+   3.3. Видаляти або змінювати відомості про авторство, цю угоду та файл
+        THIRD_PARTY_NOTICES.txt.
+   3.4. Використовувати назву InkBeat і логотип для інших продуктів або так, щоб
+        створювалося враження, що їх випускає автор InkBeat.
+   3.5. Вихідний код опубліковано відкрито для прозорості та автоматичних оновлень.
+        Це не дозволяє копіювати його в інші продукти без письмової згоди автора.
+
+4. Ваша музика
+   4.1. Усе, що ви створюєте в InkBeat — мелодії, тексти, проєкти, записи, мікси,
+        відео, — належить вам. Автор InkBeat не претендує на ваші твори.
+   4.2. Звуки, лупи й MIDI з жанрових наборів InkBeat і звуки вбудованого синтезатора
+        можна вільно використовувати у своїй музиці, зокрема комерційно, без
+        зазначення авторства. Заборонено лише поширювати їх як окремі набори семплів.
+   4.3. За матеріали, які ви завантажуєте в програму (чужі пісні, семпли, тексти,
+        відео), відповідаєте ви. Розбір чужої пісні на доріжки й ноти — зручний
+        інструмент для навчання й особистої роботи. Публікація чи продаж результату
+        може потребувати дозволу правовласника оригіналу.
+   4.4. Звукові набори й інструменти, які програма завантажує з інших джерел, мають
+        власні ліцензії, вказані в THIRD_PARTY_NOTICES.txt (наприклад, деякі
+        вимагають зазначити автора).
+
+5. Додаткові модулі
+   5.1. Додаткові модулі (нейромережеві моделі) завантажуються на ваш комп'ютер з
+        офіційних сторінок їхніх авторів лише за вашою дією або з вашого дозволу на
+        автоматичне встановлення. Вони використовуються на умовах ліцензій своїх
+        авторів.
+   5.2. Результати роботи модуля генерації пісень можна використовувати, але автор
+        InkBeat не гарантує, що згенерований твір не буде схожим на наявні твори.
+        Перед комерційним випуском перевірте результат.
+
+6. Відсутність гарантій
+   Програма надається «як є», безкоштовно. Автор докладає зусиль, щоб вона працювала
+   стабільно, але не гарантує відсутності помилок і придатності для конкретної мети.
+   Регулярно зберігайте резервні копії важливих проєктів.
+
+7. Обмеження відповідальності
+   У межах, дозволених законом, автор InkBeat не відповідає за будь-які прямі чи
+   непрямі збитки, втрату даних або доходу, пов'язані з використанням чи
+   неможливістю використання програми.
+
+8. Оновлення й зміни умов
+   Програма може оновлюватися автоматично; це можна вимкнути в налаштуваннях. Нова
+   версія угоди публікується разом з оновленням і діє для цієї та наступних версій.
+
+9. Застосовне право
+   Угода регулюється законодавством України.
+
+Встановлюючи або використовуючи InkBeat, ви погоджуєтеся з цією угодою.
+
+
+INKBEAT LICENSE AGREEMENT
+=========================
+
+Version of 2 December 2026.
+
+1. Owner
+   InkBeat (the application, its source code, interface, texts, the sound packs it
+   creates, and the InkBeat name and logo) is a work of the author of InkBeat. All
+   rights reserved. Contact: inkbeat.mail@gmail.com
+   Third-party components included in or downloaded by the application belong to
+   their authors and are used under their licences, listed with full texts in
+   THIRD_PARTY_NOTICES.txt. This agreement does not change those licences.
+
+2. What you may do
+   2.1. Download, install and use InkBeat free of charge on any number of your own
+        devices.
+   2.2. Use it for personal, educational and commercial purposes: create, record,
+        mix and publish music and video.
+   2.3. Share a link to the official website or download page.
+
+3. What you may not do
+   3.1. Sell, rent or otherwise charge for the application or any part of it.
+   3.2. Distribute modified versions or present the application or its parts as your
+        own work.
+   3.3. Remove or alter authorship information, this agreement or
+        THIRD_PARTY_NOTICES.txt.
+   3.4. Use the InkBeat name and logo for other products or in a way that suggests
+        they come from the author of InkBeat.
+   3.5. The source code is published openly for transparency and automatic updates.
+        This does not permit copying it into other products without the author's
+        written consent.
+
+4. Your music
+   4.1. Everything you create in InkBeat — melodies, lyrics, projects, recordings,
+        mixes, videos — belongs to you. The author of InkBeat claims no rights in it.
+   4.2. Sounds, loops and MIDI from the InkBeat genre packs and sounds of the
+        built-in synthesizer may be used freely in your music, including
+        commercially, without attribution. Only redistributing them as standalone
+        sample packs is not allowed.
+   4.3. You are responsible for material you load into the application (other
+        people's songs, samples, lyrics, video). Splitting someone else's song into
+        stems and notes is a tool for learning and personal work; publishing or
+        selling the result may require permission from the rights holder.
+   4.4. Sound packs and instruments downloaded from other sources keep their own
+        licences, listed in THIRD_PARTY_NOTICES.txt (some require attribution).
+
+5. Extra modules
+   5.1. Extra modules (neural network models) are downloaded to your computer from
+        their authors' official pages only at your action or with your permission
+        for automatic installation, and are used under their authors' licences.
+   5.2. You may use the output of the song generation module, but the author of
+        InkBeat does not guarantee that a generated work will not resemble existing
+        works. Check the result before a commercial release.
+
+6. No warranty
+   The application is provided "as is", free of charge, without warranty of any
+   kind. Keep backups of important projects.
+
+7. Limitation of liability
+   To the extent permitted by law, the author of InkBeat is not liable for any
+   direct or indirect damages, loss of data or income arising from the use of or
+   inability to use the application.
+
+8. Updates and changes
+   The application may update itself automatically; this can be turned off in the
+   settings. A new version of this agreement is published with an update and
+   applies to that and later versions.
+
+9. Governing law
+   This agreement is governed by the laws of Ukraine.
+
+By installing or using InkBeat you agree to this agreement.
