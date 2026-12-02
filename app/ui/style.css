@@ -2178,3 +2178,23 @@ kbd{font-family:var(--mono);font-size:12px;background:var(--bg2);border:1px soli
 .sg-idea-row input:focus{outline:none;border-color:var(--amber)}
 .sg-idea-row .btn{white-space:nowrap}
 .sg-idea-tip{margin:0}
+.sg-tier{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
+.sg-tier-dev{display:flex;flex-direction:column;gap:2px;font-size:12.5px}
+.sg-tiers button{display:inline-flex;align-items:center;gap:6px}
+.sg-tiers .sg-rec{font-style:normal;font-size:10.5px;padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--teal) 25%,transparent);color:var(--teal)}
+.sg-tiers .sg-ts{font-style:normal;font-size:10.5px;color:var(--muted)}
+.sg-tiers button.st-risky .sg-ts{color:var(--red,#f87171)}
+.sg-tiers button.active .sg-ts,.sg-tiers button.active .sg-rec{color:inherit;background:transparent}
+#sgt-warn.risky{border-color:color-mix(in srgb,var(--red,#f87171) 50%,var(--line));background:color-mix(in srgb,var(--red,#f87171) 8%,transparent)}
+.rg-card{width:min(760px,96vw)}
+.rg-roles{flex-wrap:wrap;margin:6px 0 10px}
+.rg-roles button{flex:1 1 auto}
+.rg-card textarea{width:100%}
+.sg-voice{display:flex;flex-direction:column;gap:6px;margin:6px 0}
+.sg-tim{display:flex;align-items:center;gap:6px;font-size:13px}
+.sg-vbox{border:1px dashed var(--line,rgba(255,255,255,.18));border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.sg-vbox .row{display:flex;align-items:center;justify-content:flex-start;gap:8px;flex-wrap:wrap}
+#sgv-stat{margin-left:auto}
+.sg-vbox audio{width:100%;height:34px}
+.sg-file{cursor:pointer}
+#sgv-rec.rec-on{color:#fff;background:#d33;border-color:#d33}

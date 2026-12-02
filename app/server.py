@@ -1527,13 +1527,19 @@ def song_options():
     from .engine import compose as CM
     from .engine import extra_models as XM
 
+    from .engine import device as DV
     from .engine import sidework as SW
 
     pst = XM.STATE.get("song_plan") or {}
+    dev = DV.analyze(force=request.args.get("fresh") == "1")
+    planners = {k: {"ready": XM.path(k) is not None, "running": bool((XM.STATE.get(k) or {}).get("running")),
+                    "progress": (XM.STATE.get(k) or {}).get("progress", 0.0), "error": (XM.STATE.get(k) or {}).get("error"),
+                    "size": XM.CATALOG[k]["approx"], "b": DV.PLANNERS[k]} for k in DV.PLANNERS}
     return jsonify({"ready": XM.path("song") is not None, "gpu": XM.gpu_ok(), "langs": CM.LANGS,
                     "running": bool((XM.STATE.get("song") or {}).get("running")), "progress": (XM.STATE.get("song") or {}).get("progress", 0.0),
                     "plan_ready": XM.path("song_plan") is not None, "plan_running": bool(pst.get("running")), "plan_progress": pst.get("progress", 0.0),
-                    "plan_error": pst.get("error"), "plan_size": XM.CATALOG["song_plan"]["approx"], "ram": round(SW.sys_memory()[1] / 2 ** 30, 1)})
+                    "plan_error": pst.get("error"), "plan_size": XM.CATALOG["song_plan"]["approx"], "ram": round(SW.sys_memory()[1] / 2 ** 30, 1),
+                    "device": dev, "planners": planners, "warns": {t: DV.tier_check(t, dev)["warn"] for t in DV.TIERS}})
 
 
 @app.post("/api/song/plan")
@@ -1544,7 +1550,11 @@ def song_plan():
     data = request.get_json(force=True) or {}
     if XM.path("song_plan") is None:
         return jsonify({"error": "Потрібен модуль «Пісня з одного рядка». Встановіть його в Студії пісень або в Налаштування → Додаткові модулі."}), 400
-    args = {k: data.get(k) for k in ("query", "instrumental", "duration", "lang", "seed", "temperature")}
+    args = {k: data.get(k) for k in ("query", "instrumental", "duration", "lang", "seed", "temperature", "planner")}
+    if data.get("tier") and not args.get("planner"):
+        from .engine import device as DV
+
+        args["planner"] = DV.tier_check(str(data["tier"]))["planner"]
     return _bg(lambda progress: CM.plan_song(args, lambda f: progress(0.99 * f)))
 
 
@@ -1557,8 +1567,21 @@ def song_generate():
     if XM.path("song") is None:
         return jsonify({"error": "Потрібен модуль «Генерація пісень». Встановіть його: Налаштування → Додаткові модулі."}), 400
     args = {k: data.get(k) for k in ("task", "title", "prompt", "lyrics", "duration", "bpm", "key", "ts", "lang", "seed", "steps", "cfg", "instrumental", "strength")}
+    if data.get("tier"):
+        from .engine import device as DV
+
+        args["plan"] = DV.tier_check(str(data["tier"]))["plan"]
     pid = data.get("pid")
-    if args.get("task") in ("cover", "repaint"):
+    up = P.workspace() / "_generated" / "_src"
+    for key, field in (("src_id", "src"), ("ref_id", "ref")):
+        v = Path(str(data.get(key) or "")).name
+        if v and (up / v).exists():
+            args[field] = str(up / v)
+    if data.get("ref_id") and not args.get("ref"):
+        return jsonify({"error": "Запис голосу не знайдено. Запишіть його ще раз."}), 400
+    if args.get("task") == "cover" and args.get("src"):
+        pid = None
+    elif args.get("task") in ("cover", "repaint"):
         if not pid:
             return jsonify({"error": "Відкрийте проєкт, з яким працювати."}), 400
         d = _pdir(pid)
@@ -1570,7 +1593,7 @@ def song_generate():
             args["ranges"] = [[max(0.0, a * tm["period"] - tm["pad"]), max(0.0, b * tm["period"] - tm["pad"])]]
 
     def run(progress):
-        if args.get("task") in ("cover", "repaint"):
+        if args.get("task") in ("cover", "repaint") and pid:
             args["src"] = str(_mix_full(_pdir(pid)))
         out = CM.song(args, P.workspace() / "_generated", lambda f: progress(0.98 * f))
         res = {"path": str(out), "name": out.stem, "url": "/api/song/file/" + out.name}
@@ -1579,6 +1602,41 @@ def song_generate():
         return res
 
     return _bg(run)
+
+
+@app.post("/api/song/upload")
+def song_upload():
+    import soundfile as sf
+
+    f = request.files.get("file")
+    if f is None:
+        return jsonify({"error": "Файл не отримано."}), 400
+    up = P.workspace() / "_generated" / "_src"
+    up.mkdir(parents=True, exist_ok=True)
+    for old in up.glob("*"):
+        try:
+            if time.time() - old.stat().st_mtime > 7 * 86400:
+                old.unlink()
+        except OSError:
+            pass
+    suf = Path(f.filename or "voice.wav").suffix.lower()
+    name = uuid.uuid4().hex[:12] + (suf if suf in (".wav", ".mp3", ".flac", ".ogg", ".m4a") else ".wav")
+    dst = up / name
+    f.save(dst)
+    try:
+        info = sf.info(str(dst))
+        secs = info.frames / max(1, info.samplerate)
+    except Exception:
+        try:
+            y, sr = P.load_audio(dst)
+            secs = y.shape[-1] / sr
+        except Exception:
+            dst.unlink(missing_ok=True)
+            return jsonify({"error": "Не вдалося прочитати запис. Спробуйте WAV або MP3."}), 400
+    if secs < 3:
+        dst.unlink(missing_ok=True)
+        return jsonify({"error": "Запис закороткий — потрібно щонайменше 3 секунди."}), 400
+    return jsonify({"id": name, "seconds": round(secs, 2)})
 
 
 @app.get("/api/song/file/<path:name>")
@@ -2091,6 +2149,48 @@ def project_record(pid):
 
     threading.Thread(target=work, daemon=True).start()
     return jsonify({"job": jid})
+
+
+@app.post("/api/project/<pid>/regen_track")
+def project_regen_track(pid):
+    from .engine import compose as CM
+    from .engine import device as DV
+    from .engine import extra_models as XM
+
+    d = _pdir(pid)
+    if XM.path("song") is None:
+        return jsonify({"error": "Потрібен модуль «Генерація пісень». Встановіть його: Налаштування → Додаткові модулі."}), 400
+    f = request.files.get("file")
+    if f is None:
+        return jsonify({"error": "Не вдалося підготувати звук пісні для нової доріжки."}), 400
+    tmpd = d / "cache" / "regen"
+    tmpd.mkdir(parents=True, exist_ok=True)
+    src = tmpd / (uuid.uuid4().hex[:8] + ".wav")
+    f.save(src)
+    form = request.form
+    args = {k: form.get(k) for k in ("role", "desc", "style", "lyrics", "lang", "key", "seed", "steps", "strength")}
+    args["bpm"] = float(form["bpm"]) if form.get("bpm") else None
+    if form.get("tier"):
+        tc = DV.tier_check(form["tier"])
+        args["plan"] = tc["plan"]
+        args["steps"] = args.get("steps") or tc["steps"]
+    start = float(form.get("start") or 0)
+    name = (form.get("name") or "").strip()[:60]
+
+    def run(progress):
+        try:
+            r = CM.regen_track(args, src, tmpd, lambda x: progress(0.9 * x))
+            out = Path(r["path"])
+            try:
+                res = X.add_recording(pid, out, start, name or r["role"], r["kind"], r["kind"] not in ("drums", "percussion"),
+                                      progress=lambda x: progress(0.9 + 0.1 * x))
+            finally:
+                out.unlink(missing_ok=True)
+            return {**res, "role": r["role"], "prompt": r["prompt"]}
+        finally:
+            src.unlink(missing_ok=True)
+
+    return _bg(run)
 
 
 @app.delete("/api/project/<pid>/track/<tid>")

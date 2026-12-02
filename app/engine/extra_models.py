@@ -91,6 +91,18 @@ CATALOG = {
         "url": "", "file": "ib_song_plan", "size": 0, "approx": 1350000000, "gpu": True, "env_of": "song",
         "fetch": {"repo": "ACE-Step/acestep-5Hz-lm-0.6B", "patterns": ["*.json", "*.txt", "*.jinja", "*.safetensors"]},
     },
+    "song_plan_17": {
+        "title": "Пісня з одного рядка — краща модель",
+        "about": "Більша мовна модель для складання пісень: кращі тексти, зокрема українською, точніший стиль. Потрібна відеокарта від 6 ГБ або від 16 ГБ оперативної пам'яті. Використовується в режимах «Стандарт» і «Найкращий».",
+        "url": "", "file": "ib_song_plan17", "size": 0, "approx": 3700000000, "gpu": True, "env_of": "song", "sub": "acestep-5Hz-lm-1.7B", "manual": True,
+        "fetch": {"repo": "ACE-Step/Ace-Step1.5", "patterns": ["acestep-5Hz-lm-1.7B/*"]},
+    },
+    "song_plan_4b": {
+        "title": "Пісня з одного рядка — найкраща модель",
+        "about": "Найбільша мовна модель для складання пісень: найкращі тексти й опис стилю. Потрібна відеокарта від 12 ГБ. Використовується в режимі «Найкращий» на потужних комп'ютерах.",
+        "url": "", "file": "ib_song_plan4b", "size": 0, "approx": 8200000000, "gpu": True, "env_of": "song", "manual": True,
+        "fetch": {"repo": "ACE-Step/acestep-5Hz-lm-4B", "patterns": ["*.json", "*.txt", "*.jinja", "*.safetensors"]},
+    },
 }
 STATE: dict = {}
 _LOCK = threading.Lock()
@@ -250,7 +262,7 @@ def _shared_download(key: str, progress=None) -> Path:
     dst = folder() / it["file"]
     args = dict(it["fetch"], dir=str(dst), approx=it.get("approx", 0))
     sidecar.run(base, "fetch", args, (lambda f: progress(lo + (0.99 - lo) * f)) if progress else None, env={"HF_HUB_ENABLE_HF_TRANSFER": "0"})
-    if not any(dst.glob("*.safetensors")):
+    if not any(dst.rglob("*.safetensors")):
         raise RuntimeError("Модель не завантажилась повністю. Перевірте інтернет і спробуйте ще раз.")
     (dst / "ready.json").write_text(json.dumps({"key": key, "time": time.time()}), encoding="utf-8")
     return dst
@@ -389,11 +401,11 @@ def apply(key: str, y, sr: int, progress=None, overlap: float | None = None):
     return out[0]
 
 
-ORDER = ["pitch", "beats", "drums", "lyrics", "lyrics_pro", "piano", "vocal", "denoise", "dereverb", "clap", "accomp", "song", "song_plan"]
+ORDER = ["pitch", "beats", "drums", "lyrics", "lyrics_pro", "piano", "vocal", "denoise", "dereverb", "clap", "accomp", "song", "song_plan", "song_plan_17", "song_plan_4b"]
 
 
 def auto_list() -> list[str]:
-    return [k for k in ORDER if not CATALOG[k].get("gpu") or gpu_ok()]
+    return [k for k in ORDER if (not CATALOG[k].get("gpu") or gpu_ok()) and not CATALOG[k].get("manual")]
 AUTO = {"running": False, "current": None, "done": 0, "total": 0, "errors": [], "stage": ""}
 
 

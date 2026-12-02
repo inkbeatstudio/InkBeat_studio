@@ -46,7 +46,21 @@ def need(key: str):
 
 
 def models_dir(key: str) -> Path:
-    return X.folder() / X.CATALOG[key]["file"]
+    d = X.folder() / X.CATALOG[key]["file"]
+    sub = X.CATALOG[key].get("sub")
+    return d / sub if sub else d
+
+
+PLANNER_ORDER = ("song_plan_4b", "song_plan_17", "song_plan")
+
+
+def pick_planner(want: str | None) -> str:
+    keys = list(PLANNER_ORDER)
+    start = keys.index(want) if want in keys else len(keys) - 1
+    for k in keys[start:]:
+        if X.path(k) is not None:
+            return k
+    return "song_plan"
 
 
 def piano_available() -> bool:
@@ -275,14 +289,15 @@ def _plan_title(lyrics: str, query: str) -> str:
 
 
 def plan_song(args: dict, progress=None) -> dict:
-    need("song_plan")
+    key = pick_planner(args.get("planner"))
+    need(key)
     query = str(args.get("query") or "").strip()[:600]
     if len(query) < 3:
         raise ValueError("Опишіть пісню хоча б кількома словами: про що вона, настрій і жанр.")
     instrumental = bool(args.get("instrumental"))
     dur = int(max(15, min(285, float(args.get("duration") or 90))))
     lang = str(args.get("lang") or "uk")
-    payload = {"models": str(models_dir("song_plan")), "query": query, "instrumental": instrumental, "duration": dur,
+    payload = {"models": str(models_dir(key)), "query": query, "instrumental": instrumental, "duration": dur,
                "lang": lang, "seed": args.get("seed"), "temperature": float(args.get("temperature") or 0.85)}
     try:
         meta = sidecar.run("song", "plan", payload, progress)
@@ -309,7 +324,88 @@ def plan_song(args: dict, progress=None) -> dict:
     return {"title": _plan_title(lyrics, query) if lyrics else (query[:60] or "Нова пісня"), "prompt": caption or query, "lyrics": lyrics,
             "bpm": bpm, "key": _plan_key(meta.get("keyscale")), "ts": ts if ts in ("2", "3", "4", "6") else "4",
             "lang": lang if not instrumental else "unknown", "duration": dur, "instrumental": instrumental or not lyrics,
-            "mixed_lang": bool(meta.get("mixed_lang"))}
+            "mixed_lang": bool(meta.get("mixed_lang")), "planner": key}
+
+
+REGEN_ROLES = {
+    "drums": ("drums", "drums", "punchy drums, prominent drum kit"),
+    "bass": ("bass", "bass", "prominent bass line"),
+    "guitar": ("guitar", "guitar", "prominent guitar part"),
+    "piano": ("piano", "piano", "prominent piano and keys"),
+    "strings": ("other", "strings", "prominent string section"),
+    "synth": ("other", "synth", "prominent synthesizer lead and pads"),
+    "brass": ("other", "brass", "prominent brass section"),
+    "vocals": ("vocals", "vocals", "prominent lead vocals"),
+    "other": ("other", "other", "prominent melodic instrument"),
+}
+
+
+def regen_track(args: dict, src: Path, out_dir: Path, progress=None) -> dict:
+    import soundfile as sf
+
+    from . import separation
+
+    role = str(args.get("role") or "other")
+    if role not in REGEN_ROLES:
+        role = "other"
+    stem_name, kind, hint = REGEN_ROLES[role]
+    if not X.has_engine():
+        raise ValueError("Потрібен модуль розбору пісні (обчислювальний рушій): «Налаштування» → «Розбір пісні».")
+    info = sf.info(str(src))
+    dur = info.frames / max(1, info.samplerate)
+    if dur < 5:
+        raise ValueError("Фрагмент закороткий: виділіть щонайменше 5 секунд або візьміть усю пісню.")
+    if dur > 285:
+        raise ValueError("Фрагмент задовгий: щонайбільше 4 хвилини 45 секунд. Виділіть частину пісні циклом.")
+    desc = re.sub(r"\s+", " ", str(args.get("desc") or "")).strip()[:500]
+    style = re.sub(r"\s+", " ", str(args.get("style") or "")).strip()[:300]
+    prompt = ", ".join(x for x in (desc, hint, style) if x)
+    lyrics = str(args.get("lyrics") or "").strip() if role == "vocals" else ""
+    gen_args = {"task": "cover", "title": f"_regen_{role}", "prompt": prompt, "lyrics": lyrics, "instrumental": not lyrics,
+                "duration": max(10, int(round(dur))), "bpm": args.get("bpm"), "key": args.get("key"), "lang": args.get("lang") or "unknown",
+                "seed": args.get("seed"), "steps": args.get("steps") or 8, "strength": float(args.get("strength") or 0.6),
+                "src": str(src), "plan": args.get("plan")}
+    gen = song(gen_args, out_dir, (lambda f: progress(0.75 * f)) if progress else None)
+    try:
+        y, sr = sf.read(str(gen), dtype="float32", always_2d=True)
+        y = y.T
+        stems, ssr = separation.separate(y, sr, "6", (lambda f: progress(0.75 + 0.22 * f)) if progress else None)
+        part = stems.get(stem_name)
+        if part is None:
+            raise RuntimeError("Не вдалося виділити потрібну доріжку з нового варіанта.")
+        n = int(round(dur * ssr))
+        part = np.atleast_2d(part)[:, :n]
+        if part.shape[1] < n:
+            part = np.pad(part, ((0, 0), (0, n - part.shape[1])))
+        peak = float(np.max(np.abs(part))) if part.size else 0.0
+        if peak < 1e-4:
+            raise RuntimeError("У новому варіанті ця доріжка вийшла майже тихою. Спробуйте інший опис або інший номер варіанта.")
+        out = out_dir / f"regen_{role}_{uuid.uuid4().hex[:6]}.wav"
+        sf.write(str(out), np.ascontiguousarray(part.T / max(1.0, peak / 0.98)), ssr, subtype="PCM_24")
+    finally:
+        for f in (gen, gen.with_suffix(".json")):
+            try:
+                f.unlink()
+            except OSError:
+                pass
+    if progress:
+        progress(1.0)
+    return {"path": str(out), "kind": kind, "role": role, "prompt": prompt}
+
+
+def _src_seconds(path: Path) -> float:
+    try:
+        import soundfile as sf
+
+        info = sf.info(str(path))
+        return info.frames / max(1, info.samplerate)
+    except Exception:
+        try:
+            import librosa
+
+            return float(librosa.get_duration(path=str(path)))
+        except Exception:
+            return 0.0
 
 
 def song(args: dict, out_dir: Path, progress=None) -> Path:
@@ -332,11 +428,16 @@ def song(args: dict, out_dir: Path, progress=None) -> Path:
                "lyrics": lyrics[:6000], "duration": dur, "bpm": int(args["bpm"]) if args.get("bpm") else None,
                "key": args.get("key") or None, "ts": str(args.get("ts") or "4"), "lang": args.get("lang") or "unknown",
                "seed": args.get("seed"), "steps": int(max(4, min(32, int(args.get("steps") or 8)))), "cfg": float(args.get("cfg") or 1.0)}
+    ref = Path(str(args.get("ref") or ""))
+    if args.get("ref") and ref.exists():
+        payload["ref"] = str(ref)
     if task in ("cover", "repaint"):
         src = Path(str(args.get("src") or ""))
         if not src.exists():
             raise ValueError("Не знайдено аудіо, з яким працювати.")
         payload["src"] = str(src)
+        if task == "cover":
+            payload["duration"] = int(max(10, min(285, round(_src_seconds(src) or dur))))
         payload["strength"] = float(args.get("strength", 0.6 if task == "cover" else 1.0))
     if task == "repaint":
         rngs = [[float(a), float(b)] for a, b in args.get("ranges") or [] if float(b) - float(a) >= 1.0]
@@ -345,7 +446,8 @@ def song(args: dict, out_dir: Path, progress=None) -> Path:
         payload["ranges"] = rngs
     t0 = time.time()
     last, reached = None, set()
-    for plan in (None, "gpu_fp8", "fp8"):
+    first = args.get("plan") if args.get("plan") in ("gpu", "gpu_low", "gpu_fp8", "full", "half", "fp8") else None
+    for plan in (first, "gpu_fp8", "fp8"):
         if plan in reached:
             continue
         if plan:

@@ -19,6 +19,16 @@ const SG_IDEAS = [
   ["Перше кохання", "ніжна романтична пісня про перше кохання, лоу-фай, тихий вокал"],
   ["Сила й віра", "енергійний рок-гімн про силу, віру й перемогу, потужні гітари, хор у приспіві"],
 ];
+const SG_TIERS = [["eco", "Легкий", "Найменше пам'яті й найшвидше на слабкому комп'ютері: стиснута модель, 8 кроків"],
+  ["standard", "Стандарт", "Точніша модель і 12 кроків: чистіший звук. Потрібно від 10 ГБ оперативної пам'яті або відеокарта від 4 ГБ"],
+  ["best", "Найкращий", "Повна точність, 20 кроків і найкраща модель для текстів. Потрібна відеокарта від 16 ГБ або від 24 ГБ оперативної пам'яті"]];
+const SG_TST = { ok: "", slow: "на процесорі", risky: "може не потягнути" };
+function sgTierPick() {
+  try { return localStorage.getItem("inkbeat.sgTier") || ""; } catch (e) { return ""; }
+}
+function sgTierSave(t) {
+  try { localStorage.setItem("inkbeat.sgTier", t); } catch (e) {}
+}
 const SG_KEYS = ["C major", "G major", "D major", "A major", "E major", "F major", "Bb major", "Eb major", "A minor", "E minor", "B minor", "D minor", "G minor", "C minor", "F# minor"];
 
 async function sgJob(url, body, onProgress) {
@@ -176,6 +186,79 @@ function openSoundSearch() {
   setTimeout(() => $("#sgs-q", m).focus(), 50);
 }
 function sgChips(list, cls) { return list.map(([n, en]) => `<button class="chip ${cls}" data-en="${escapeHtml(en)}">${escapeHtml(n)}</button>`).join(""); }
+const SGV = { rec: null, chunks: [], stream: null, t0: 0, tick: 0 };
+async function sgVoiceUpload(blob, name) {
+  const fd = new FormData();
+  fd.append("file", blob, name);
+  const r = await fetch("/api/song/upload", { method: "POST", body: fd }).then((x) => x.json()).catch(() => ({ error: "Не вдалося передати запис." }));
+  if (r.error) throw new Error(r.error);
+  return r;
+}
+async function sgVoiceToWav(blob) {
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  try {
+    const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
+    return DSP.encodeWav(buf);
+  } finally { ctx.close(); }
+}
+function sgVoiceStop() {
+  clearInterval(SGV.tick);
+  if (SGV.rec && SGV.rec.state !== "inactive") SGV.rec.stop();
+  if (SGV.stream) SGV.stream.getTracks().forEach((t) => t.stop());
+  SGV.stream = null;
+}
+function sgVoiceBox(st, m) {
+  const box = $("#sgv-box", m), stat = $("#sgv-stat", m), recB = $("#sgv-rec", m), play = $("#sgv-play", m);
+  const show = () => {
+    const v = st.voice;
+    stat.textContent = v ? `Запис готовий: ${v.seconds.toFixed(1)} с.` : "Запису ще немає.";
+    play.hidden = !v || !v.url;
+    if (v && v.url) play.src = v.url;
+  };
+  const take = async (blob, name, local) => {
+    stat.textContent = "Передаю запис…";
+    try {
+      const r = await sgVoiceUpload(blob, name);
+      st.voice = { id: r.id, seconds: r.seconds, url: local };
+      if (r.seconds > 60) toast("Запис довший за хвилину — для мелодії буде використано його повністю, для тембру лише перші 30 секунд.");
+    } catch (e) { toast(e.message, true); }
+    show();
+  };
+  recB.onclick = async () => {
+    if (SGV.rec && SGV.rec.state === "recording") { sgVoiceStop(); return; }
+    try {
+      SGV.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    } catch (e) { return toast("Немає доступу до мікрофона. Дозвольте його в браузері або виберіть готовий файл.", true); }
+    SGV.chunks = [];
+    SGV.rec = new MediaRecorder(SGV.stream);
+    SGV.rec.ondataavailable = (e) => e.data.size && SGV.chunks.push(e.data);
+    SGV.rec.onstop = async () => {
+      recB.textContent = "● Записати";
+      recB.classList.remove("rec-on");
+      const raw = new Blob(SGV.chunks, { type: SGV.rec.mimeType || "audio/webm" });
+      if ((performance.now() - SGV.t0) < 3000) { stat.textContent = "Запис закороткий — потрібно щонайменше 3 секунди."; return; }
+      let wav;
+      try { wav = await sgVoiceToWav(raw); } catch (e) { return toast("Браузер не зміг розібрати запис. Спробуйте ще раз або виберіть файл.", true); }
+      take(wav, "voice.wav", URL.createObjectURL(wav));
+    };
+    SGV.t0 = performance.now();
+    SGV.rec.start();
+    recB.textContent = "■ Зупинити";
+    recB.classList.add("rec-on");
+    SGV.tick = setInterval(() => {
+      const t = (performance.now() - SGV.t0) / 1000;
+      stat.textContent = `Іде запис: ${t.toFixed(0)} с`;
+      if (t >= 120) sgVoiceStop();
+    }, 250);
+  };
+  $("#sgv-file", m).onchange = (e) => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    if (f) take(f, f.name, URL.createObjectURL(f));
+  };
+  box.hidden = false;
+  show();
+}
 async function openSongStudio(opts = {}) {
   const o = await api.get("/api/song/options").catch(() => ({ ready: false, gpu: false, langs: [] }));
   const inProj = S.view === "project" && S.B;
@@ -183,7 +266,7 @@ async function openSongStudio(opts = {}) {
   const st = SGS.song = Object.assign({ task: "text2music", vocal: true }, SGS.song || {}, opts);
   if ((st.task === "cover" && !inProj) || (st.task === "repaint" && !loop)) st.task = "text2music";
   const warn = !o.ready ? `<div class="sg-warn">Модуль «Генерація пісень» ще не встановлено. ${o.running ? `Зараз завантажується: ${Math.round((o.progress || 0) * 100)}%.` : o.gpu ? "Він встановлюється автоматично; стан — у Налаштування → Додаткові модулі." : "На цьому комп'ютері немає відповідної відеокарти, тому модуль не встановлюється автоматично. Його можна встановити вручну в Налаштування → Додаткові модулі (≈ 6 ГБ), але генерація без відеокарти триватиме дуже довго."} <button class="btn ghost sm" id="sgg-set">Відкрити модулі</button></div>`
-    : !o.gpu ? `<div class="sg-warn soft">Потужної відеокарти немає (найшвидше — NVIDIA від 6 ГБ відеопам'яті), тож генерація буде повільною: InkBeat рахуватиме на процесорі й зберігатиме модель у стиснутому вигляді, щоб вистачило пам'яті. Відеокарти з меншим обсягом пам'яті (до 3,5 ГБ) не використовуються — на них генерація часто аварійно зупиняється. Почніть з 20–30 секунд і якості «Швидко»; вікно можна згорнути — про готовність прийде сповіщення.</div>` : "";
+    : !o.gpu && !o.device ? `<div class="sg-warn soft">Потужної відеокарти немає (найшвидше — NVIDIA від 6 ГБ відеопам'яті), тож генерація буде повільною: InkBeat рахуватиме на процесорі й зберігатиме модель у стиснутому вигляді, щоб вистачило пам'яті. Відеокарти з меншим обсягом пам'яті (до 3,5 ГБ) не використовуються — на них генерація часто аварійно зупиняється. Почніть з 20–30 секунд і якості «Швидко»; вікно можна згорнути — про готовність прийде сповіщення.</div>` : "";
   const slow = o.ready && !o.gpu;
   const idea = `<div class="sg-idea">
       <div class="sg-idea-head"><b>Пісня з одного рядка</b><span class="muted small">Опишіть, про що пісня, — InkBeat сам напише текст із куплетами й приспівом, підбере стиль, темп і тональність. Усе можна підправити перед створенням.</span></div>
@@ -195,12 +278,31 @@ async function openSongStudio(opts = {}) {
       <div id="sgi-bar" hidden></div>
       ${slow ? `<p class="muted small sg-idea-tip">На цьому комп'ютері все рахується на процесорі: текст складається приблизно 1–3 хвилини, музика — кілька хвилин на кожну хвилину пісні. Для першої спроби поставте 30–60 секунд${o.ram && o.ram < 12 ? " і закрийте браузер та інші важкі програми — оперативної пам'яті небагато" : ""}. Вікно можна згорнути — про готовність прийде сповіщення.</p>` : ""}
     </div>`;
-  const m = sgModal("sg-song", "Студія пісень", `${warn}${idea}
+  const dv = o.device || null;
+  if (!st.tier) st.tier = sgTierPick() || (dv && dv.recommended) || "eco";
+  const tierBox = dv ? `<div class="sg-tier">
+      <div class="sg-tier-dev"><b>Ваш комп'ютер:</b> ${escapeHtml(dv.cpu)} · ${dv.ram_total} ГБ пам'яті${dv.gpu ? ` · ${escapeHtml(dv.gpu.name)}${dv.gpu.vram ? ` ${dv.gpu.vram} ГБ` : ""}` : ""}<span class="muted small">${escapeHtml(dv.note)}</span></div>
+      <div class="seg sg-tiers" id="sgt-seg">${SG_TIERS.map(([k, n, h]) => { const t = dv.tiers[k]; return `<button data-tier="${k}" data-hint="${escapeHtml(h)}" class="st-${t.status}">${n}${k === dv.recommended ? ' <i class="sg-rec">рекомендовано</i>' : SG_TST[t.status] ? ` <i class="sg-ts">${SG_TST[t.status]}</i>` : ""}</button>`; }).join("")}</div>
+      <div id="sgt-warn" class="sg-warn soft" hidden></div>
+    </div>` : "";
+  const m = sgModal("sg-song", "Студія пісень", `${warn}${idea}${tierBox}
     <div class="seg sg-modes" id="sgg-mode" data-hint="Що створити">
       <button data-task="text2music" data-v="1">Пісня з вокалом</button>
       <button data-task="text2music" data-v="0">Інструменталка</button>
       <button data-task="cover" ${inProj ? "" : "disabled"} data-hint="Нова версія відкритої пісні в іншому стилі: та сама мелодія й структура, нове звучання">Кавер на цю пісню</button>
       <button data-task="repaint" ${loop ? "" : "disabled"} data-hint="Перезаписати лише виділений цикл відкритої пісні, решта лишається як була">Перезаписати фрагмент</button>
+      <button data-task="hum" data-hint="Наспівайте або насвистіть мелодію — InkBeat зробить з неї повноцінну пісню з аранжуванням у вибраному стилі">З мого наспіву</button>
+    </div>
+    <div class="sg-voice">
+      <label class="sg-tim sg-vonly" data-hint="Голос у пісні буде схожий за характером на ваш запис: висота, подача, тембр. Це наближення, а не точна копія голосу"><input type="checkbox" id="sgg-tim" ${st.timbre ? "checked" : ""}> Наблизити голос до мого запису</label>
+      <div id="sgv-box" class="sg-vbox" hidden>
+        <p class="muted small sg-hum-tip">Наспівайте мелодію 10–60 секунд: можна словами, складами «ла-ла» або просто мугикати. Записуйте в тиші, ближче до мікрофона, без музики на фоні. Темп і тональність запису збережуться в пісні.</p>
+        <p class="muted small sg-tim-tip">Заспівайте 15–30 секунд своїм звичайним голосом, без музики на фоні. Використовуйте лише власний голос або голос людини, яка дала на це згоду.</p>
+        <div class="row"><button class="btn ghost sm" id="sgv-rec" data-hint="Почати або зупинити запис з мікрофона (до 2 хвилин)">● Записати</button>
+          <label class="btn ghost sm sg-file" data-hint="Готовий запис: WAV, MP3, FLAC, OGG або M4A">Вибрати файл <input type="file" id="sgv-file" accept="audio/*" hidden></label>
+          <span class="muted small" id="sgv-stat"></span></div>
+        <audio id="sgv-play" controls hidden></audio>
+      </div>
     </div>
     <div class="sg-grid">
       <div class="sg-col">
@@ -223,7 +325,7 @@ async function openSongStudio(opts = {}) {
       <label data-hint="Більше кроків — чистіший звук, але довше">Якість <select id="sgg-steps"><option value="8">Швидко</option><option value="12" ${st.steps == 12 ? "selected" : ""}>Краще</option><option value="20" ${st.steps == 20 ? "selected" : ""}>Найкраще</option></select></label>
       <label data-hint="Однаковий номер з тими самими налаштуваннями дає той самий результат. Порожньо — щоразу новий варіант">Варіант <input type="number" id="sgg-seed" min="0" placeholder="Новий" value="${st.seed ?? ""}"></label>
     </div>
-    <div class="sg-row sg-cover"><label data-hint="Ліворуч — більше нового стилю, праворуч — ближче до оригіналу">Схожість з оригіналом <input type="range" id="sgg-str" min="0.2" max="0.9" step="0.05" value="${st.strength || 0.5}"> <b id="sgg-strv"></b></label></div>
+    <div class="sg-row sg-cover"><label data-hint="Ліворуч — більше нового стилю, праворуч — ближче до оригіналу. Для наспіву 40–60% зазвичай дають найкращий баланс між мелодією й звучанням">Схожість з оригіналом <input type="range" id="sgg-str" min="0.2" max="0.9" step="0.05" value="${st.strength || 0.5}"> <b id="sgg-strv"></b></label></div>
     <div class="sg-row sg-repaint"><p class="muted small">Буде перезаписано виділений цикл${loop ? ` (такти ${Math.floor(tmM(S.loop.a) / S.B.timing.bpb) + 1}–${Math.ceil(tmM(S.loop.b) / S.B.timing.bpb)})` : ""}. Решта пісні не зміниться. Опис стилю підкаже, що там має прозвучати.</p></div>
     <div id="sgg-bar" hidden></div>
     <div id="sgg-res" class="sg-res" hidden></div>
@@ -232,10 +334,18 @@ async function openSongStudio(opts = {}) {
     $$("#sgg-mode button", m).forEach((b) => b.classList.toggle("active", b.dataset.task === st.task && (st.task !== "text2music" || +b.dataset.v === (st.vocal ? 1 : 0))));
     const vocalOn = st.task !== "text2music" || st.vocal;
     $$(".sg-vonly", m).forEach((x) => x.hidden = !vocalOn);
-    $(".sg-cover", m).hidden = st.task !== "cover";
+    $(".sg-cover", m).hidden = st.task !== "cover" && st.task !== "hum";
     $(".sg-repaint", m).hidden = st.task !== "repaint";
     $("#sgg-dur", m).closest("label").hidden = st.task !== "text2music";
+    const hum = st.task === "hum", tim = vocalOn && $("#sgg-tim", m).checked;
+    $(".sg-tim", m).hidden = hum || !vocalOn;
+    $(".sg-hum-tip", m).hidden = !hum;
+    $(".sg-tim-tip", m).hidden = hum || !tim;
+    if (hum || tim) sgVoiceBox(st, m); else $("#sgv-box", m).hidden = true;
   };
+  $("#sgg-tim", m).onchange = () => { st.timbre = $("#sgg-tim", m).checked; setMode(); };
+  const obs = new MutationObserver(() => { if (m.hidden) { sgVoiceStop(); obs.disconnect(); } });
+  obs.observe(m, { attributes: true, attributeFilter: ["hidden"] });
   $$("#sgg-mode button", m).forEach((b) => b.onclick = () => { if (b.disabled) return; st.task = b.dataset.task; if (b.dataset.v) st.vocal = b.dataset.v === "1"; setMode(); });
   const durv = () => { const v = +$("#sgg-dur", m).value; $("#sgg-durv", m).textContent = `${Math.floor(v / 60)}:${String(v % 60).padStart(2, "0")}`; };
   $("#sgg-dur", m).oninput = durv; durv();
@@ -255,6 +365,42 @@ async function openSongStudio(opts = {}) {
   const sb = $("#sgg-set", m);
   if (sb) sb.onclick = () => { m.hidden = true; openSettings("extra"); };
   setMode();
+  const tierWarn = $("#sgt-warn", m);
+  const setTier = (k, user) => {
+    if (!dv) return;
+    st.tier = k;
+    if (user) sgTierSave(k);
+    $$("#sgt-seg button", m).forEach((b) => b.classList.toggle("active", b.dataset.tier === k));
+    const t = dv.tiers[k], pl = (o.planners || {})[t.planner], w = (o.warns || {})[k] || "";
+    let html = w ? escapeHtml(w) : "";
+    if (k !== dv.recommended && t.status === "risky") html = `<b>${escapeHtml(tr("Обережно:"))}</b> ` + html;
+    if (pl && !pl.ready && t.planner !== "song_plan") {
+      html += `${html ? "<br>" : ""}${escapeHtml(tr("Для цього режиму є краща модель для текстів"))} (≈ ${(pl.size / 1e9).toFixed(1)} ГБ). ${pl.running ? `${escapeHtml(tr("Встановлюється:"))} ${Math.round((pl.progress || 0) * 100)}%` : `<button class="btn ghost sm" id="sgt-inst">${escapeHtml(tr("Встановити"))}</button> <span class="muted small">${escapeHtml(tr("Поки її немає, використовується менша."))}</span>`}`;
+    }
+    tierWarn.hidden = !html;
+    tierWarn.innerHTML = html;
+    tierWarn.classList.toggle("risky", t.status === "risky");
+    const ib = $("#sgt-inst", tierWarn);
+    if (ib) ib.onclick = async () => {
+      const r = await api.post(`/api/modules/extra/${t.planner}/install`, {}).catch((e) => ({ error: e.message }));
+      if (r && r.error) return toast(r.error, true);
+      pl.running = true;
+      setTier(st.tier);
+      const poll = async () => {
+        const op = await api.get("/api/song/options").catch(() => null);
+        if (!op || !document.body.contains(tierWarn)) return;
+        o.planners = op.planners;
+        setTier(st.tier);
+        if (op.planners[t.planner] && op.planners[t.planner].running) setTimeout(poll, 2000);
+      };
+      setTimeout(poll, 1500);
+    };
+    if (user) $("#sgg-steps", m).value = String(t.steps);
+  };
+  if (dv) {
+    $$("#sgt-seg button", m).forEach((b) => b.onclick = () => setTier(b.dataset.tier, true));
+    setTier(st.tier, false);
+  }
   const need = $("#sgi-need", m);
   const showNeed = (op) => {
     const ready = op.plan_ready;
@@ -301,7 +447,7 @@ async function openSongStudio(opts = {}) {
     const vocal = st.task !== "text2music" ? true : st.vocal;
     $("#sgi-plan", m).disabled = $("#sgi-auto", m).disabled = true;
     try {
-      const r = await sgJob("/api/song/plan", { query: q, instrumental: !vocal, duration: +$("#sgg-dur", m).value, lang: $("#sgg-lang", m).value || "uk", seed: Math.floor(Math.random() * 1e9) },
+      const r = await sgJob("/api/song/plan", { query: q, tier: st.tier, instrumental: !vocal, duration: +$("#sgg-dur", m).value, lang: $("#sgg-lang", m).value || "uk", seed: Math.floor(Math.random() * 1e9) },
         (f) => sgBar(bar, f, f < 0.15 ? "Завантажую модель…" : vocal ? "Пишу текст і підбираю стиль…" : "Підбираю стиль, темп і тональність…"));
       bar.hidden = true;
       fillPlan(r);
@@ -321,10 +467,14 @@ async function openSongStudio(opts = {}) {
       seed: $("#sgg-seed", m).value === "" ? null : +$("#sgg-seed", m).value, strength: +$("#sgg-str", m).value });
     if (!st.prompt) return toast("Опишіть стиль: жанр, інструменти, настрій.", true);
     if (st.task === "text2music" && st.vocal && !st.lyrics.trim()) return toast("Напишіть текст пісні або виберіть «Інструменталка».", true);
-    const body = { task: st.task, title: st.title || (inProj && st.task !== "text2music" ? `${S.B.project.title} (${st.task === "cover" ? "кавер" : "нова версія"})` : ""), prompt: st.prompt,
+    const hum = st.task === "hum", tim = !hum && (st.task !== "text2music" || st.vocal) && $("#sgg-tim", m).checked;
+    if ((hum || tim) && !(st.voice && st.voice.id)) return toast(hum ? "Спершу наспівайте мелодію або виберіть файл із записом." : "Запишіть свій голос або вимкніть «Наблизити голос до мого запису».", true);
+    const body = { task: hum ? "cover" : st.task, title: st.title || (inProj && st.task !== "text2music" ? `${S.B.project.title} (${st.task === "cover" ? "кавер" : "нова версія"})` : ""), prompt: st.prompt,
       lyrics: st.task === "text2music" && !st.vocal ? "" : st.lyrics, instrumental: st.task === "text2music" && !st.vocal, lang: st.lang,
-      duration: st.duration, bpm: st.bpm, key: st.key, steps: st.steps, seed: st.seed ?? Math.floor(Math.random() * 1e9), strength: st.strength, analyze: false };
-    if (st.task !== "text2music") body.pid = S.pid;
+      duration: st.duration, bpm: st.bpm, key: st.key, steps: st.steps, seed: st.seed ?? Math.floor(Math.random() * 1e9), strength: st.strength, analyze: false, tier: st.tier };
+    if (hum) { body.src_id = st.voice.id; body.title = st.title || "Пісня з наспіву"; }
+    else if (st.task !== "text2music") body.pid = S.pid;
+    if (tim) body.ref_id = st.voice.id;
     if (st.task === "repaint") body.region = [S.loop.a, S.loop.b];
     btn.disabled = true; res.hidden = true;
     try {
@@ -349,6 +499,7 @@ async function openSongStudio(opts = {}) {
 }
 function sgTrackItems(t) {
   const out = [];
+  if (typeof openRegen === "function") out.push(["Перегенерувати доріжку…", () => openRegen({ tid: t.id })]);
   if (t.has_audio) {
     out.push(["Точні ноти фортепіано (з педаллю)…", () => sgPianoNotes(t)]);
   }

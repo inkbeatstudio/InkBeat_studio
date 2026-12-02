@@ -710,3 +710,131 @@ def test_plan_song_normalizes_planner_output(monkeypatch):
     assert r["title"] == "Ми йдемо додому" and r["instrumental"] is False
     with pytest.raises(ValueError):
         C.plan_song({"query": "a"})
+
+
+def _fake_device(monkeypatch, ram, gpus):
+    from app.engine import device as DV
+
+    monkeypatch.setattr(DV, "memory", lambda: (ram * 0.6, ram))
+    monkeypatch.setattr(DV, "gpus", lambda: gpus)
+    monkeypatch.setattr(DV, "cpu_name", lambda: "Test CPU")
+    return DV.analyze(force=True)
+
+
+def test_device_tiers_follow_hardware(monkeypatch):
+    from app.engine import device as DV
+
+    weak = _fake_device(monkeypatch, 7.85, [{"name": "GeForce MX230", "vram": 2.0, "cc": 6.1, "vendor": "nvidia"}])
+    assert weak["recommended"] == "eco" and not weak["gpu_used"]
+    assert weak["tiers"]["standard"]["status"] == "risky" and weak["tiers"]["best"]["status"] == "risky"
+    assert "замало відеопам'яті" in weak["note"]
+    w = DV.tier_check("best", weak)
+    assert w["plan"] == "full" and "аварійно" in w["warn"]
+    assert DV.tier_check("eco", weak)["plan"] == "fp8"
+    mid = _fake_device(monkeypatch, 16, [{"name": "RTX 3060", "vram": 12.0, "cc": 8.6, "vendor": "nvidia"}])
+    assert mid["recommended"] == "standard" and mid["tiers"]["standard"]["plan"] == "gpu_low"
+    assert mid["tiers"]["best"]["planner"] == "song_plan_4b" and mid["tiers"]["eco"]["planner"] == "song_plan"
+    big = _fake_device(monkeypatch, 32, [{"name": "RTX 4090", "vram": 24.0, "cc": 8.9, "vendor": "nvidia"}])
+    assert big["recommended"] == "best" and big["tiers"]["best"]["plan"] == "gpu" and DV.tier_check("best", big)["warn"] == ""
+    cpu = _fake_device(monkeypatch, 32, [])
+    assert cpu["tiers"]["best"]["status"] == "slow" and "процесорі" in DV.tier_check("best", cpu)["warn"]
+
+
+def test_bigger_planners_are_manual():
+    from app.engine import extra_models as X
+
+    for k in ("song_plan_17", "song_plan_4b"):
+        assert X.CATALOG[k].get("manual") and k not in X.auto_list()
+    from app.engine import compose as CM
+
+    assert CM.PLANNER_ORDER[0] in X.CATALOG
+
+
+def test_regen_track_cuts_role_stem(tmp_path, monkeypatch):
+    import numpy as np
+    import soundfile as sf
+
+    from app.engine import compose as CM
+    from app.engine import extra_models as X
+    from app.engine import separation
+
+    src = tmp_path / "ctx.wav"
+    sf.write(str(src), np.zeros((44100 * 8, 2), dtype="float32"), 44100)
+    seen = {}
+
+    def fake_song(args, out_dir, progress=None):
+        seen.update(args)
+        p = Path(out_dir) / "gen.wav"
+        sf.write(str(p), np.zeros((44100 * 9, 2), dtype="float32"), 44100)
+        return p
+
+    def fake_sep(y, sr, model, progress=None):
+        bass = np.full((2, y.shape[1]), 0.05, dtype="float32")
+        return {"bass": bass, "drums": np.zeros_like(bass)}, sr
+
+    monkeypatch.setattr(X, "has_engine", lambda: True)
+    monkeypatch.setattr(CM, "song", fake_song)
+    monkeypatch.setattr(separation, "separate", fake_sep)
+    r = CM.regen_track({"role": "bass", "desc": "тепла  бас-гітара", "style": "фанк", "lyrics": "не має потрапити"}, src, tmp_path)
+    y, sr = sf.read(r["path"], always_2d=True)
+    assert r["role"] == "bass" and abs(y.shape[0] / sr - 8.0) < 0.01 and np.max(np.abs(y)) > 0.01
+    assert seen["task"] == "cover" and seen["lyrics"] == "" and "тепла бас-гітара" in seen["prompt"] and "фанк" in seen["prompt"]
+    assert not (tmp_path / "gen.wav").exists()
+    monkeypatch.setattr(separation, "separate", lambda y, sr, m, p=None: ({"bass": np.zeros((2, y.shape[1]), dtype="float32")}, sr))
+    with pytest.raises(RuntimeError):
+        CM.regen_track({"role": "bass"}, src, tmp_path)
+
+
+def test_hum_cover_uses_upload_length_and_voice_ref(tmp_path, monkeypatch):
+    import numpy as np
+    import soundfile as sf
+
+    from app.engine import compose as CM
+    from app.engine import sidecar as SC
+
+    hum = tmp_path / "hum.wav"
+    sf.write(str(hum), np.zeros((16000 * 23, 1), dtype="float32"), 16000)
+    monkeypatch.setattr(CM, "need", lambda k: None)
+    seen = {}
+
+    def run(key, task, args, progress=None, **kw):
+        seen.update(args)
+        Path(args["out"]).write_bytes(b"\0" * 5000)
+        return {"path": args["out"]}
+
+    monkeypatch.setattr(SC, "run", run)
+    CM.song({"task": "cover", "prompt": "pop", "src": str(hum), "ref": str(hum), "duration": 120}, tmp_path)
+    assert seen["duration"] == 23 and seen["src"] == str(hum) and seen["ref"] == str(hum)
+    seen.clear()
+    CM.song({"task": "text2music", "prompt": "pop", "ref": str(tmp_path / "none.wav")}, tmp_path)
+    assert "ref" not in seen
+
+
+def test_song_upload_endpoint(tmp_path):
+    import io
+
+    import numpy as np
+    import soundfile as sf
+
+    from app.server import app
+
+    c = app.test_client()
+    c.get("/", headers=HOST)
+    buf = io.BytesIO()
+    sf.write(buf, np.zeros(16000 * 5, dtype="float32"), 16000, format="WAV")
+    buf.seek(0)
+    r = c.post("/api/song/upload", data={"file": (buf, "voice.wav")}, headers=OWN, content_type="multipart/form-data")
+    j = r.get_json()
+    assert r.status_code == 200 and abs(j["seconds"] - 5) < 0.01 and "/" not in j["id"]
+    short = io.BytesIO()
+    sf.write(short, np.zeros(16000, dtype="float32"), 16000, format="WAV")
+    short.seek(0)
+    r = c.post("/api/song/upload", data={"file": (short, "s.wav")}, headers=OWN, content_type="multipart/form-data")
+    assert r.status_code == 400 and "закороткий" in r.get_json()["error"]
+
+
+def test_sidework_passes_voice_reference_only_when_supported():
+    src = (ROOT / "app" / "engine" / "sidework.py").read_text(encoding="utf-8")
+    assert '"reference_audios" in inspect.signature(pipe.__call__).parameters' in src
+    js = (ROOT / "app" / "ui" / "create.js").read_text(encoding="utf-8")
+    assert 'data-task="hum"' in js and "body.src_id" in js and "body.ref_id" in js

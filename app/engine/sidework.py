@@ -376,6 +376,10 @@ def song(a: dict) -> dict:
               tiled=True, tile_size=512 if plan in ("gpu", "full") else 128, tile_stride=448 if plan in ("gpu", "full") else 96)
     if a.get("src"):
         kw["src_audio"] = torch.from_numpy(_load_audio(a["src"], 48000))
+    ref_audio = None
+    if a.get("ref") and os.path.exists(a["ref"]):
+        r = _load_audio(a["ref"], 48000)
+        ref_audio = torch.from_numpy(r[:, : 48000 * 30].copy())
     if kw["task_type"] == "cover":
         kw["audio_cover_strength"] = float(a.get("strength", 0.6))
         kw["denoising_strength"] = float(a.get("denoise", 1.0))
@@ -389,6 +393,11 @@ def song(a: dict) -> dict:
             print(f"plan {step} on {sdev}", file=sys.stderr, flush=True)
             kw["tile_size"], kw["tile_stride"] = (512, 448) if step in ("gpu", "full") else (128, 96)
             pipe = _song_pipe(root, sdev, step)
+            if ref_audio is not None:
+                import inspect
+
+                if "reference_audios" in inspect.signature(pipe.__call__).parameters:
+                    kw["reference_audios"] = [ref_audio]
             say(0.15)
             with torch.no_grad():
                 audio = pipe(**kw)
