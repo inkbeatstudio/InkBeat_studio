@@ -103,6 +103,24 @@ CATALOG = {
         "url": "", "file": "ib_song_plan4b", "size": 0, "approx": 8200000000, "gpu": True, "env_of": "song", "manual": True,
         "fetch": {"repo": "ACE-Step/acestep-5Hz-lm-4B", "patterns": ["*.json", "*.txt", "*.jinja", "*.safetensors"]},
     },
+    "voice": {
+        "title": "Мій голос",
+        "about": "Перетворює вокал так, ніби його заспівали ви: достатньо 10–30 секунд вашого співу, без навчання. Працює з піснями зі Студії пісень і з вокальними доріжками проєкту. Окремий модуль з відкритою ліцензією GPL-3.0, працює в окремому процесі. Використовуйте лише власний голос або голос людини, яка дала згоду.",
+        "url": "", "file": "ib_voice", "size": 0, "approx": 2600000000, "manual": True,
+        "env": ["transformers>=4.46,<4.58", "huggingface_hub>=0.28,<1.0", "munch>=4.0", "einops>=0.7", "pyyaml>=6.0", "tqdm", "matplotlib",
+                "julius", "ffmpy", "flatten-dict", "rich", "randomname", "importlib-resources", "soundfile>=0.12", "librosa>=0.10.2"],
+        "bare": ["seed-vc==0.4.3"],
+        "probe": ["transformers", "munch", "einops", "julius", "flatten_dict", "rich", "randomname", "matplotlib"],
+        "probe_cli": "import seed_vc._entry as E;E._ensure_local_imports();import seed_vc.modules.commons,seed_vc.modules.rmvpe,seed_vc.modules.bigvgan.bigvgan,seed_vc.modules.campplus.DTDNN,seed_vc.modules.length_regulator,seed_vc.modules.flow_matching",
+        "fetch": {"items": [
+            {"repo": "Plachta/Seed-VC", "files": ["DiT_seed_v2_uvit_whisper_base_f0_44k_bigvgan_pruned_ft_ema_v2.pth", "config_dit_mel_seed_uvit_whisper_base_f0_44k.yml"], "cache": "checkpoints"},
+            {"repo": "lj1995/VoiceConversionWebUI", "files": ["rmvpe.pt"], "cache": "checkpoints"},
+            {"repo": "funasr/campplus", "files": ["campplus_cn_common.bin"], "cache": "checkpoints"},
+            {"repo": "nvidia/bigvgan_v2_44khz_128band_512x", "files": ["config.json", "bigvgan_generator.pt"], "cache": "checkpoints/hf_cache"},
+            {"repo": "openai/whisper-small", "files": ["config.json", "preprocessor_config.json", "model.safetensors"], "cache": "checkpoints/hf_cache"},
+        ]},
+        "check": "*.pth",
+    },
 }
 STATE: dict = {}
 _LOCK = threading.Lock()
@@ -235,14 +253,22 @@ def _env_download(key: str, progress=None) -> Path:
 
     it = CATALOG[key]
     dst = folder() / it["file"]
-    sidecar.install(key, it["env"], (lambda f: progress(0.3 * f)) if progress else None)
+    sidecar.install(key, it["env"], (lambda f: progress(0.3 * f)) if progress else None, bare=it.get("bare"))
     if it.get("probe"):
         bad = {k: v["error"] for k, v in sidecar.run(key, "probe", {"modules": it["probe"]})["modules"].items() if v.get("error")}
         if bad:
             sidecar.remove(key)
             raise RuntimeError("Модуль встановився з помилкою: " + "; ".join(bad.values())[:240])
+    if it.get("probe_cli"):
+        try:
+            sidecar.run_cli(key, it["probe_cli"], [], env={"CUDA_VISIBLE_DEVICES": ""})
+        except RuntimeError as e:
+            sidecar.remove(key)
+            raise RuntimeError("Модуль встановився з помилкою: " + str(e)[:240])
     args = dict(it["fetch"], dir=str(dst), approx=it.get("approx", 0))
     sidecar.run(key, "fetch", args, (lambda f: progress(0.3 + 0.69 * f)) if progress else None, env={"HF_HUB_ENABLE_HF_TRANSFER": "0"})
+    if it.get("check") and not any(dst.rglob(it["check"])):
+        raise RuntimeError("Модель не завантажилась повністю. Перевірте інтернет і спробуйте ще раз.")
     (dst / "ready.json").write_text(json.dumps({"key": key, "time": time.time()}), encoding="utf-8")
     return dst
 
@@ -401,7 +427,7 @@ def apply(key: str, y, sr: int, progress=None, overlap: float | None = None):
     return out[0]
 
 
-ORDER = ["pitch", "beats", "drums", "lyrics", "lyrics_pro", "piano", "vocal", "denoise", "dereverb", "clap", "accomp", "song", "song_plan", "song_plan_17", "song_plan_4b"]
+ORDER = ["pitch", "beats", "drums", "lyrics", "lyrics_pro", "piano", "vocal", "denoise", "dereverb", "clap", "accomp", "song", "song_plan", "song_plan_17", "song_plan_4b", "voice"]
 
 
 def auto_list() -> list[str]:

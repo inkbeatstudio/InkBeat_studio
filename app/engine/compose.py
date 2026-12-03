@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import time
 import uuid
 from pathlib import Path
@@ -437,16 +438,32 @@ def song(args: dict, out_dir: Path, progress=None) -> Path:
             raise ValueError("Не знайдено аудіо, з яким працювати.")
         payload["src"] = str(src)
         if task == "cover":
-            payload["duration"] = int(max(10, min(285, round(_src_seconds(src) or dur))))
+            secs = _src_seconds(src) or dur
+            if secs > 285.5:
+                import soundfile as sf
+
+                y, ssr = sf.read(str(src), dtype="float32", always_2d=True, frames=int(285 * sf.info(str(src)).samplerate))
+                trim = out_dir / f"_cover_src_{uuid.uuid4().hex[:6]}.wav"
+                sf.write(str(trim), y, ssr)
+                payload["src"] = str(trim)
+            payload["duration"] = int(max(10, min(285, round(secs))))
         payload["strength"] = float(args.get("strength", 0.6 if task == "cover" else 1.0))
     if task == "repaint":
         rngs = [[float(a), float(b)] for a, b in args.get("ranges") or [] if float(b) - float(a) >= 1.0]
         if not rngs:
             raise ValueError("Виділіть фрагмент для перезапису (щонайменше 1 секунда).")
         payload["ranges"] = rngs
+    try:
+        return _song_run(payload, out, title, args.get("plan"), progress)
+    finally:
+        if Path(payload.get("src") or "").name.startswith("_cover_src_"):
+            Path(payload["src"]).unlink(missing_ok=True)
+
+
+def _song_run(payload: dict, out: Path, title: str, want: str | None, progress=None) -> Path:
     t0 = time.time()
     last, reached = None, set()
-    first = args.get("plan") if args.get("plan") in ("gpu", "gpu_low", "gpu_fp8", "full", "half", "fp8") else None
+    first = want if want in ("gpu", "gpu_low", "gpu_fp8", "full", "half", "fp8") else None
     for plan in (first, "gpu_fp8", "fp8"):
         if plan in reached:
             continue
@@ -475,3 +492,162 @@ def song(args: dict, out_dir: Path, progress=None) -> Path:
     (out.with_suffix(".json")).write_text(json.dumps({**{k: v for k, v in payload.items() if k not in ("models", "out")}, "title": title, "seconds_spent": round(time.time() - t0, 1)},
                                                      ensure_ascii=False, indent=1), encoding="utf-8")
     return out
+
+
+VOICE_RUN = ("import sys,os\n"
+             "from seed_vc._entry import _ensure_local_imports\n"
+             "_ensure_local_imports()\n"
+             "import runpy\n"
+             "sys.argv=['seed-vc']+sys.argv[1:]\n"
+             "runpy.run_module('seed_vc.inference', run_name='__main__')\n")
+
+
+def _f0_median(y: np.ndarray, sr: int) -> float:
+    import librosa
+
+    mono = np.atleast_2d(y).mean(axis=0)
+    if sr != 16000:
+        mono = librosa.resample(mono, orig_sr=sr, target_sr=16000)
+    mono = mono[: 16000 * 60]
+    f0 = librosa.yin(mono, fmin=65, fmax=1000, sr=16000, frame_length=1024)
+    rms = librosa.feature.rms(y=mono, frame_length=1024, hop_length=256)[0]
+    n = min(len(f0), len(rms))
+    f0, rms = f0[:n], rms[:n]
+    keep = rms > max(1e-4, float(np.percentile(rms, 60)) * 0.5)
+    v = f0[keep]
+    v = v[(v > 70) & (v < 950)]
+    return float(np.median(v)) if v.size >= 20 else 0.0
+
+
+def voice_shift(src: np.ndarray, src_sr: int, ref: np.ndarray, ref_sr: int) -> int:
+    a, b = _f0_median(src, src_sr), _f0_median(ref, ref_sr)
+    if a <= 0 or b <= 0:
+        return 0
+    semis = 12 * np.log2(b / a)
+    return int(12 * round(semis / 12)) if abs(semis) >= 7 else 0
+
+
+def _voice_device() -> dict:
+    from . import device as DV
+
+    try:
+        info = DV.analyze()
+        if info.get("gpu_used") and (info.get("gpu") or {}).get("vendor") == "nvidia":
+            return {}
+    except Exception:
+        pass
+    return {"CUDA_VISIBLE_DEVICES": ""}
+
+
+def voice_convert(src: Path, ref: Path, out: Path, steps: int = 25, shift: int | None = None, progress=None) -> dict:
+    import soundfile as sf
+
+    from . import sidecar
+
+    need("voice")
+    root = models_dir("voice")
+    ys, srs = sf.read(str(src), dtype="float32", always_2d=True)
+    yr, srr = sf.read(str(ref), dtype="float32", always_2d=True)
+    dur = ys.shape[0] / srs
+    if dur < 1:
+        raise ValueError("Вокал закороткий для перетворення.")
+    if yr.shape[0] / srr < 3:
+        raise ValueError("Запис вашого голосу закороткий — потрібно щонайменше 3 секунди, краще 15–30.")
+    if shift is None:
+        shift = voice_shift(ys.T, srs, yr.T, srr)
+    shift = int(max(-24, min(24, shift)))
+    steps = int(max(4, min(50, steps)))
+    env = {"HF_HUB_CACHE": str(root / "checkpoints" / "hf_cache"), "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", **_voice_device()}
+    work = root / "work" / uuid.uuid4().hex[:8]
+    work.mkdir(parents=True, exist_ok=True)
+    try:
+        s_in, r_in = work / "source.wav", work / "reference.wav"
+        sf.write(str(s_in), ys, srs)
+        sf.write(str(r_in), yr[: int(srr * 30)], srr)
+        cpu = env.get("CUDA_VISIBLE_DEVICES") == ""
+        argv = ["--source", str(s_in), "--target", str(r_in), "--output", str(work / "out"), "--diffusion-steps", str(steps),
+                "--f0-condition", "True", "--auto-f0-adjust", "False", "--semi-tone-shift", str(shift), "--fp16", "False" if cpu else "True"]
+        sidecar.run_cli("voice", VOICE_RUN, argv, progress, cwd=str(root), env=env, expect=dur * steps * (0.25 if cpu else 0.02) + 40)
+        res = sorted((work / "out").glob("*.wav"))
+        if not res:
+            raise RuntimeError("Перетворення голосу не дало результату. Спробуйте ще раз.")
+        y, sr = sf.read(str(res[0]), dtype="float32", always_2d=True)
+        n = int(round(dur * sr))
+        y = y[:n]
+        if y.shape[0] < n:
+            y = np.pad(y, ((0, n - y.shape[0]), (0, 0)))
+        out.parent.mkdir(parents=True, exist_ok=True)
+        sf.write(str(out), y, sr)
+        return {"path": str(out), "sr": sr, "shift": shift}
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def split_vocals(y: np.ndarray, sr: int, progress=None) -> tuple[np.ndarray, np.ndarray, int]:
+    from . import separation
+
+    y = np.atleast_2d(y).astype(np.float32)
+    if X.path("vocal") is not None:
+        voc = X.apply("vocal", y, sr, progress)
+        voc = np.atleast_2d(voc)
+        if voc.shape[0] != y.shape[0]:
+            voc = np.repeat(voc[:1], y.shape[0], 0)
+        voc = voc[:, : y.shape[1]]
+        if voc.shape[1] < y.shape[1]:
+            voc = np.pad(voc, ((0, 0), (0, y.shape[1] - voc.shape[1])))
+        return voc.astype(np.float32), (y - voc).astype(np.float32), sr
+    stems, ssr = separation.separate(y, sr, "6", progress)
+    voc = np.atleast_2d(stems["vocals"]).astype(np.float32)
+    if ssr != sr:
+        import librosa
+
+        voc = librosa.resample(voc, orig_sr=ssr, target_sr=sr, axis=-1)
+    voc = voc[:, : y.shape[1]]
+    if voc.shape[1] < y.shape[1]:
+        voc = np.pad(voc, ((0, 0), (0, y.shape[1] - voc.shape[1])))
+    return voc, (y - voc).astype(np.float32), sr
+
+
+def sing_as_me(song_path: Path, ref: Path, steps: int = 25, shift: int | None = None, progress=None) -> dict:
+    import librosa
+    import soundfile as sf
+
+    need("voice")
+    say = progress or (lambda f: None)
+    y, sr = sf.read(str(song_path), dtype="float32", always_2d=True)
+    y = y.T
+    voc, inst, sr = split_vocals(y, sr, lambda f: say(0.3 * f))
+    if float(np.max(np.abs(voc))) < 1e-3:
+        raise RuntimeError("У пісні не знайдено вокалу, який можна перетворити.")
+    work = song_path.parent / f"_voice_{uuid.uuid4().hex[:6]}"
+    work.mkdir(parents=True, exist_ok=True)
+    try:
+        v_in = work / "vocals.wav"
+        sf.write(str(v_in), voc.T, sr)
+        r = voice_convert(v_in, ref, work / "mine.wav", steps, shift, lambda f: say(0.3 + 0.65 * f))
+        mine, msr = sf.read(r["path"], dtype="float32", always_2d=True)
+        mine = mine.T
+        if msr != sr:
+            mine = librosa.resample(mine, orig_sr=msr, target_sr=sr, axis=-1)
+        if mine.shape[0] != inst.shape[0]:
+            mine = np.repeat(mine.mean(axis=0, keepdims=True), inst.shape[0], 0)
+        n = inst.shape[1]
+        mine = mine[:, :n]
+        if mine.shape[1] < n:
+            mine = np.pad(mine, ((0, 0), (0, n - mine.shape[1])))
+        ref_rms = float(np.sqrt(np.mean(voc ** 2)) + 1e-9)
+        mine *= ref_rms / float(np.sqrt(np.mean(mine ** 2)) + 1e-9)
+        mix = inst + mine
+        peak = float(np.max(np.abs(mix)))
+        if peak > 0.98:
+            mix *= 0.98 / peak
+        out = song_path.with_name(song_path.stem + " (мій голос).wav")
+        k = 2
+        while out.exists():
+            out = song_path.with_name(song_path.stem + f" (мій голос {k}).wav")
+            k += 1
+        sf.write(str(out), mix.T, sr)
+        say(1.0)
+        return {"path": str(out), "shift": r["shift"]}
+    finally:
+        shutil.rmtree(work, ignore_errors=True)

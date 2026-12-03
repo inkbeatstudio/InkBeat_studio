@@ -62,7 +62,12 @@ def fetch(a: dict) -> dict:
     dst.mkdir(parents=True, exist_ok=True)
     stop = _watch(dst, float(a.get("approx") or 1e9), 0.0, 1.0)
     try:
-        if a.get("file"):
+        if a.get("items"):
+            for it in a["items"]:
+                cache = dst / it.get("cache", "")
+                for name in it.get("files") or []:
+                    hf_hub_download(it["repo"], name, cache_dir=str(cache))
+        elif a.get("file"):
             hf_hub_download(a["repo"], a["file"], local_dir=str(dst))
         else:
             snapshot_download(a["repo"], local_dir=str(dst / a["repo"]) if a.get("nest") else str(dst), allow_patterns=a.get("patterns") or None)

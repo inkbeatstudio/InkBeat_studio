@@ -1539,7 +1539,22 @@ def song_options():
                     "running": bool((XM.STATE.get("song") or {}).get("running")), "progress": (XM.STATE.get("song") or {}).get("progress", 0.0),
                     "plan_ready": XM.path("song_plan") is not None, "plan_running": bool(pst.get("running")), "plan_progress": pst.get("progress", 0.0),
                     "plan_error": pst.get("error"), "plan_size": XM.CATALOG["song_plan"]["approx"], "ram": round(SW.sys_memory()[1] / 2 ** 30, 1),
-                    "device": dev, "planners": planners, "warns": {t: DV.tier_check(t, dev)["warn"] for t in DV.TIERS}})
+                    "device": dev, "planners": planners, "warns": {t: DV.tier_check(t, dev)["warn"] for t in DV.TIERS},
+                    "voice": _voice_state()})
+
+
+def _voice_state() -> dict:
+    from .engine import extra_models as XM
+
+    st = XM.STATE.get("voice") or {}
+    return {"ready": XM.path("voice") is not None, "running": bool(st.get("running")), "progress": st.get("progress", 0.0),
+            "error": st.get("error"), "size": XM.CATALOG["voice"]["approx"]}
+
+
+def _voice_ref(data) -> Path | None:
+    v = Path(str(data.get("ref_id") or "")).name
+    p = P.workspace() / "_generated" / "_src" / v
+    return p if v and p.exists() else None
 
 
 @app.post("/api/song/plan")
@@ -1592,14 +1607,91 @@ def song_generate():
             a, b = (float(x) for x in (data.get("region") or [0, 0]))
             args["ranges"] = [[max(0.0, a * tm["period"] - tm["pad"]), max(0.0, b * tm["period"] - tm["pad"])]]
 
+    mine = bool(data.get("my_voice")) and args.get("ref")
+    if data.get("my_voice") and XM.path("voice") is None:
+        return jsonify({"error": "Потрібен модуль «Мій голос». Встановіть його в Студії пісень."}), 400
+    if data.get("my_voice") and not data.get("consent"):
+        return jsonify({"error": "Підтвердьте, що це ваш голос або що власник голосу дав згоду."}), 400
+
     def run(progress):
         if args.get("task") in ("cover", "repaint") and pid:
             args["src"] = str(_mix_full(_pdir(pid)))
-        out = CM.song(args, P.workspace() / "_generated", lambda f: progress(0.98 * f))
+        span = 0.5 if mine else 0.98
+        out = CM.song(args, P.workspace() / "_generated", lambda f: progress(span * f))
+        orig = None
+        if mine:
+            r = CM.sing_as_me(out, Path(args["ref"]), int(data.get("voice_steps") or 25),
+                              None if data.get("voice_shift") in (None, "", "auto") else int(data["voice_shift"]), lambda f: progress(0.5 + 0.48 * f))
+            orig, out = out, Path(r["path"])
         res = {"path": str(out), "name": out.stem, "url": "/api/song/file/" + out.name}
+        if orig is not None:
+            res.update(orig_url="/api/song/file/" + orig.name, orig_name=orig.stem)
         if data.get("analyze", True):
             res["analysis_job"] = _start([out], {"mode": "mix", "model": data.get("model") or "6", "title": out.stem}).get_json()["job_id"]
         return res
+
+    return _bg(run)
+
+
+@app.post("/api/voice/sing")
+def voice_sing():
+    from .engine import compose as CM
+    from .engine import extra_models as XM
+
+    data = request.get_json(force=True) or {}
+    if XM.path("voice") is None:
+        return jsonify({"error": "Потрібен модуль «Мій голос». Встановіть його в Студії пісень."}), 400
+    if not data.get("consent"):
+        return jsonify({"error": "Підтвердьте, що це ваш голос або що власник голосу дав згоду."}), 400
+    ref = _voice_ref(data)
+    if ref is None:
+        return jsonify({"error": "Запис голосу не знайдено. Запишіть його ще раз."}), 400
+    song = P.workspace() / "_generated" / Path(str(data.get("name") or "")).name
+    if song.suffix.lower() != ".wav" or not song.exists():
+        return jsonify({"error": "Пісню не знайдено. Створіть її ще раз."}), 400
+    shift = None if data.get("shift") in (None, "", "auto") else int(data["shift"])
+
+    def run(progress):
+        r = CM.sing_as_me(song, ref, int(data.get("steps") or 25), shift, lambda f: progress(0.99 * f))
+        out = Path(r["path"])
+        return {"path": str(out), "name": out.stem, "url": "/api/song/file/" + out.name, "shift": r["shift"]}
+
+    return _bg(run)
+
+
+@app.post("/api/project/<pid>/voice_track")
+def project_voice_track(pid):
+    from .engine import compose as CM
+    from .engine import extra_models as XM
+
+    d = _pdir(pid)
+    if XM.path("voice") is None:
+        return jsonify({"error": "Потрібен модуль «Мій голос». Встановіть його в Студії пісень."}), 400
+    form = request.form
+    if not form.get("consent"):
+        return jsonify({"error": "Підтвердьте, що це ваш голос або що власник голосу дав згоду."}), 400
+    ref = _voice_ref(form)
+    f = request.files.get("file")
+    if ref is None or f is None:
+        return jsonify({"error": "Потрібні вокальна доріжка і запис вашого голосу."}), 400
+    tmpd = d / "cache" / "voice"
+    tmpd.mkdir(parents=True, exist_ok=True)
+    src = tmpd / (uuid.uuid4().hex[:8] + ".wav")
+    f.save(src)
+    shift = None if form.get("shift") in (None, "", "auto") else int(form["shift"])
+    start = float(form.get("start") or 0)
+    name = (form.get("name") or "Мій голос").strip()[:60]
+    steps = int(form.get("steps") or 25)
+
+    def run(progress):
+        out = tmpd / (uuid.uuid4().hex[:8] + "_mine.wav")
+        try:
+            r = CM.voice_convert(src, ref, out, steps, shift, lambda x: progress(0.9 * x))
+            res = X.add_recording(pid, out, start, name, "vocals", True, progress=lambda x: progress(0.9 + 0.1 * x))
+            return {**res, "shift": r["shift"]}
+        finally:
+            src.unlink(missing_ok=True)
+            out.unlink(missing_ok=True)
 
     return _bg(run)
 

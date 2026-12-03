@@ -101,7 +101,7 @@ def test_env_download_flow(tmp_path, monkeypatch):
     monkeypatch.setattr(X, "free_bytes", lambda: 1 << 50)
     calls = []
 
-    def install(key, specs, progress=None):
+    def install(key, specs, progress=None, bare=None):
         calls.append(("install", key))
         d = tmp_path / "envs" / key
         d.mkdir(parents=True, exist_ok=True)
@@ -838,3 +838,138 @@ def test_sidework_passes_voice_reference_only_when_supported():
     assert '"reference_audios" in inspect.signature(pipe.__call__).parameters' in src
     js = (ROOT / "app" / "ui" / "create.js").read_text(encoding="utf-8")
     assert 'data-task="hum"' in js and "body.src_id" in js and "body.ref_id" in js
+
+
+def test_voice_module_is_manual_and_isolated():
+    from app.engine import extra_models as X
+
+    it = X.CATALOG["voice"]
+    assert it.get("manual") and "voice" not in X.auto_list() and it["bare"] == ["seed-vc==0.4.3"]
+    assert all("seed" not in s for s in it["env"]) and all(not m.startswith("seed_vc") for m in it["probe"])
+    for name in ("sidework.py", "sidecar.py", "separation.py", "project.py"):
+        src = (ROOT / "app" / "engine" / name).read_text(encoding="utf-8")
+        assert "import seed_vc" not in src and "from seed_vc" not in src
+    notices = (ROOT / "THIRD_PARTY_NOTICES.txt").read_text(encoding="utf-8")
+    assert "Seed-VC" in notices and "GPL-3.0" in notices
+
+
+def test_sidecar_installs_bare_packages_without_deps(tmp_path, monkeypatch):
+    from app.engine import sidecar as SC
+
+    monkeypatch.setattr(SC, "base", lambda: tmp_path)
+    monkeypatch.setattr(SC, "_uv", lambda: None)
+    monkeypatch.setattr(SC, "_installed", lambda: {"torch": "2.7.1+cpu"})
+    monkeypatch.setattr(SC, "resolve", lambda specs: [("munch", "4.0.0", "")])
+    calls = []
+    monkeypatch.setattr(SC, "_run", lambda cmd, **kw: calls.append(cmd[cmd.index("--quiet") + 1:]) or "")
+    SC.install("voice", ["munch"], bare=["seed-vc==0.4.3"])
+    assert calls[0][-1] == "munch==4.0.0" and "seed-vc==0.4.3" in calls[-1]
+    mark = json.loads((tmp_path / "voice" / "inkbeat_env.json").read_text(encoding="utf-8"))
+    assert mark["specs"] == ["munch", "bare:seed-vc==0.4.3"]
+    calls.clear()
+    SC.install("voice", ["munch"], bare=["seed-vc==0.4.3"])
+    assert calls == []
+
+
+def test_run_cli_reports_progress_and_errors(tmp_path, monkeypatch):
+    from app.engine import sidecar as SC
+
+    monkeypatch.setattr(SC, "base", lambda: tmp_path)
+    (tmp_path / "v").mkdir()
+    (tmp_path / "v" / "inkbeat_env.json").write_text("{}", encoding="utf-8")
+    seen = []
+    out = SC.run_cli("v", "import sys;print('hello', sys.argv[1])", ["x"], seen.append)
+    assert "hello x" in out and seen[-1] == 1.0
+    with pytest.raises(SC.CrashError) as e:
+        SC.run_cli("v", "raise SystemExit('зламалось')", [])
+    assert "зламалось" in str(e.value)
+
+
+def test_voice_shift_moves_by_octaves_only():
+    import numpy as np
+
+    from app.engine import compose as CM
+
+    sr = 16000
+    t = np.arange(sr * 4) / sr
+    low, high, near = (np.sin(2 * np.pi * f * t).astype("float32")[None] * 0.5 for f in (130.0, 262.0, 150.0))
+    assert CM.voice_shift(high, sr, low, sr) == -12
+    assert CM.voice_shift(low, sr, high, sr) == 12
+    assert CM.voice_shift(low, sr, near, sr) == 0
+
+
+def test_voice_convert_runs_isolated_cli(tmp_path, monkeypatch):
+    import numpy as np
+    import soundfile as sf
+
+    from app.engine import compose as CM
+    from app.engine import sidecar as SC
+
+    monkeypatch.setattr(CM, "need", lambda k: None)
+    monkeypatch.setattr(CM, "models_dir", lambda k: tmp_path / "m")
+    monkeypatch.setattr(CM, "_voice_device", lambda: {"CUDA_VISIBLE_DEVICES": ""})
+    src, ref = tmp_path / "v.wav", tmp_path / "r.wav"
+    sf.write(str(src), np.zeros((44100 * 3, 2), dtype="float32"), 44100)
+    sf.write(str(ref), np.zeros((22050 * 40, 1), dtype="float32"), 22050)
+    seen = {}
+
+    def fake(key, code, argv, progress=None, cwd=None, env=None, **kw):
+        seen.update(key=key, code=code, argv=argv, env=env, cwd=cwd)
+        o = Path(argv[argv.index("--output") + 1])
+        o.mkdir(parents=True)
+        sf.write(str(o / "vc_x.wav"), np.full(44100 * 2, 0.1, dtype="float32"), 44100)
+        r = Path(argv[argv.index("--target") + 1])
+        seen["ref_len"] = sf.info(str(r)).duration
+        return []
+
+    monkeypatch.setattr(SC, "run_cli", fake)
+    r = CM.voice_convert(src, ref, tmp_path / "out.wav", steps=99, shift=5)
+    y, sr = sf.read(r["path"])
+    assert seen["key"] == "voice" and "seed_vc.inference" in seen["code"] and seen["env"]["HF_HUB_OFFLINE"] == "1" and seen["env"]["CUDA_VISIBLE_DEVICES"] == ""
+    assert seen["argv"][seen["argv"].index("--diffusion-steps") + 1] == "50" and seen["argv"][seen["argv"].index("--f0-condition") + 1] == "True"
+    assert seen["argv"][seen["argv"].index("--fp16") + 1] == "False" and abs(seen["ref_len"] - 30) < 0.01
+    assert abs(len(y) / sr - 3.0) < 0.01 and not any((tmp_path / "m" / "work").iterdir())
+    sf.write(str(ref), np.zeros(22050, dtype="float32"), 22050)
+    with pytest.raises(ValueError):
+        CM.voice_convert(src, ref, tmp_path / "o2.wav")
+
+
+def test_sing_as_me_keeps_instrumental(tmp_path, monkeypatch):
+    import numpy as np
+    import soundfile as sf
+
+    from app.engine import compose as CM
+
+    monkeypatch.setattr(CM, "need", lambda k: None)
+    song = tmp_path / "Пісня.wav"
+    sr = 44100
+    inst = np.full((2, sr * 4), 0.1, dtype="float32")
+    voc = np.zeros((2, sr * 4), dtype="float32")
+    voc[:, sr:sr * 3] = 0.2
+    sf.write(str(song), (inst + voc).T, sr)
+    monkeypatch.setattr(CM, "split_vocals", lambda y, s, p=None: (voc, y - voc, s))
+
+    def conv(src, ref, out, steps, shift, progress=None):
+        y, s = sf.read(str(src), always_2d=True)
+        sf.write(str(out), (y[:, :1] * 3).astype("float32"), s)
+        return {"path": str(out), "shift": 0}
+
+    monkeypatch.setattr(CM, "voice_convert", conv)
+    r = CM.sing_as_me(song, tmp_path / "ref.wav")
+    y, s = sf.read(r["path"], always_2d=True)
+    assert r["path"].endswith("Пісня (мій голос).wav") and y.shape == (sr * 4, 2)
+    assert abs(y[100, 0] - 0.1) < 1e-3 and abs(y[int(sr * 1.5), 0] - 0.3) < 1e-2
+    assert not list(tmp_path.glob("_voice_*"))
+
+
+def test_voice_api_guards():
+    from app.server import app
+
+    c = app.test_client()
+    c.get("/", headers=HOST)
+    r = c.post("/api/voice/sing", json={"name": "x.wav"}, headers=OWN)
+    assert r.status_code == 400 and "Мій голос" in r.get_json()["error"]
+    j = c.get("/api/song/options", headers={**HOST, "Sec-Fetch-Site": "same-origin"}).get_json()
+    assert j["voice"]["ready"] is False and j["voice"]["size"] > 1e9
+    js = (ROOT / "app" / "ui" / "create.js").read_text(encoding="utf-8")
+    assert "openMyVoice" in js and "/api/voice/sing" in js and "sgm-ok" in js

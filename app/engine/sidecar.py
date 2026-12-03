@@ -144,12 +144,13 @@ def plan(rows: list[tuple[str, str, str]], have: dict | None = None) -> list[str
     return todo
 
 
-def install(key: str, specs: list[str], progress=None) -> Path:
+def install(key: str, specs: list[str], progress=None, bare: list[str] | None = None) -> Path:
     lock = _LOCKS.setdefault(key, threading.Lock())
     with lock:
         d = env_dir(key)
         mark = d / "inkbeat_env.json"
-        if mark.exists() and json.loads(mark.read_text(encoding="utf-8")).get("specs") == specs:
+        want = list(specs) + [f"bare:{b}" for b in bare or []]
+        if mark.exists() and json.loads(mark.read_text(encoding="utf-8")).get("specs") == (want if bare else specs):
             return d
         if progress:
             progress(0.05)
@@ -159,12 +160,12 @@ def install(key: str, specs: list[str], progress=None) -> Path:
         tmp = d.with_name(d.name + ".new")
         shutil.rmtree(tmp, ignore_errors=True)
         tmp.mkdir(parents=True)
+        uv = _uv()
+        cmd = ([uv, "pip", "install", "--python", sys.executable, "--target", str(tmp), "--no-deps", "--quiet"] if uv
+               else [sys.executable, "-m", "pip", "install", "--target", str(tmp), "--no-deps", "--quiet", "--no-warn-script-location"])
         if todo:
             have = _installed()
             local = _torch_local(have)
-            uv = _uv()
-            cmd = ([uv, "pip", "install", "--python", sys.executable, "--target", str(tmp), "--no-deps", "--quiet"] if uv
-                   else [sys.executable, "-m", "pip", "install", "--target", str(tmp), "--no-deps", "--quiet", "--no-warn-script-location"])
             tied = [t for t in todo if t.split("==")[0] in TORCH_TIED]
             rest = [t for t in todo if t not in tied]
             if rest:
@@ -177,7 +178,9 @@ def install(key: str, specs: list[str], progress=None) -> Path:
                     except RuntimeError:
                         pass
                 _run(cmd + [t])
-        (tmp / "inkbeat_env.json").write_text(json.dumps({"specs": specs, "installed": todo, "time": time.time()}, ensure_ascii=False), encoding="utf-8")
+        if bare:
+            _run(cmd + list(bare))
+        (tmp / "inkbeat_env.json").write_text(json.dumps({"specs": want if bare else specs, "installed": todo + list(bare or []), "time": time.time()}, ensure_ascii=False), encoding="utf-8")
         shutil.rmtree(d, ignore_errors=True)
         tmp.replace(d)
         if progress:
@@ -259,3 +262,52 @@ def run(key: str, task: str, args: dict, progress=None, timeout: float = 6 * 360
             raise CrashError(result["error"], stage[0])
         raise RuntimeError(result["error"])
     return result
+
+
+def run_cli(key: str, code: str, argv: list[str], progress=None, cwd: str | None = None, env: dict | None = None,
+            expect: float = 600.0, timeout: float = 6 * 3600) -> list[str]:
+    if not ready(key):
+        raise RuntimeError("Модуль ще не встановлено.")
+    e = dict(os.environ, PYTHONUTF8="1", PYTHONUNBUFFERED="1", TOKENIZERS_PARALLELISM="false", HF_HUB_DISABLE_TELEMETRY="1",
+             PYTHONPATH=str(env_dir(key)), PYTHONNOUSERSITE="1")
+    if env:
+        e.update(env)
+    p = subprocess.Popen([sys.executable, "-c", code, *argv], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                         text=True, encoding="utf-8", errors="replace", creationflags=_flags(), env=e, cwd=cwd or str(env_dir(key)))
+    out: list[str] = []
+    done = threading.Event()
+    t0 = time.time()
+
+    def tick():
+        import math
+
+        while not done.wait(1.0):
+            if progress:
+                progress(min(0.95, 1 - math.exp(-(time.time() - t0) / max(30.0, expect))))
+            if time.time() - t0 > timeout:
+                p.kill()
+
+    threading.Thread(target=tick, daemon=True).start()
+    try:
+        for line in p.stdout:
+            out.append(line.rstrip())
+            del out[:-200]
+        p.wait()
+    finally:
+        done.set()
+    if p.returncode != 0:
+        try:
+            log = Path.home() / ".inkbeat" / "logs"
+            log.mkdir(parents=True, exist_ok=True)
+            (log / f"crash-{key}.log").write_text(time.strftime("%Y-%m-%d %H:%M:%S ") + f"exit={p.returncode}\n" + "\n".join(out[-200:]) + "\n", encoding="utf-8")
+        except Exception:
+            pass
+        low = " ".join(out[-40:]).lower()
+        code_ = (p.returncode or 0) & 0xFFFFFFFF
+        if any(w in low for w in ("1455", "paging file", "memoryerror", "bad_alloc", "out of memory", "not enough memory")) or code_ in (0xC0000017, 0xC000012D, 0xE06D7363, 0xC0000409) or p.returncode in (-9, 137):
+            raise CrashError("Процес закрився через нестачу пам'яті. Закрийте інші програми й спробуйте ще раз.")
+        tail = [x for x in out if x.strip() and not x.startswith(("  File ", "Traceback"))]
+        raise CrashError("Обробка несподівано зупинилась. " + (tail[-1][-240:] if tail else f"(код {code_:#x})"))
+    if progress:
+        progress(1.0)
+    return out
