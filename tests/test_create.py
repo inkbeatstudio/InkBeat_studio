@@ -187,7 +187,7 @@ def test_song_validates_and_writes_meta(tmp_path, monkeypatch):
     monkeypatch.setattr(SC, "run", run)
     out = CM.song({"title": 'Літо: "мрія"', "prompt": "pop", "lyrics": "", "duration": 999, "steps": 100}, tmp_path)
     assert out.name == "Літо мрія.wav" and seen["lyrics"] == "[Instrumental]" and seen["duration"] == 285 and seen["steps"] == 32
-    assert json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))["prompt"] == "pop"
+    assert json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))["prompt"] == "pop, instrumental"
     with pytest.raises(ValueError):
         CM.song({"task": "repaint", "src": str(out), "ranges": [[1, 1.5]]}, tmp_path)
     with pytest.raises(ValueError):
@@ -1048,3 +1048,27 @@ def test_style_presets_are_complete():
         prompts = re.findall(r'"([^"]+)"', ps)
         assert len(prompts) >= 2 and all("bass" in p or "808" in p for p in prompts), n
     assert '<script src="/ui/sgpresets.js"></script>' in (ROOT / "app" / "ui" / "index.html").read_text(encoding="utf-8")
+
+
+def test_instrumental_presets_send_arrangement(tmp_path, monkeypatch):
+    from app.engine import compose as CM
+    from app.engine import sidecar as SC
+
+    assert CM.form_lyrics(["intro - minimal", "build-up", "[drop]", "<b>bad</b>", "outro"]) == "[intro - minimal]\n\n[build-up]\n\n[drop]\n\n[outro]"
+    assert CM.form_lyrics(None) == "" and CM.form_lyrics(["x" * 60]) == ""
+    monkeypatch.setattr(CM, "need", lambda k: None)
+    seen = {}
+
+    def run(key, task, args, progress=None, **kw):
+        seen.update(args)
+        Path(args["out"]).write_bytes(b"\0" * 5000)
+        return {"path": args["out"]}
+
+    monkeypatch.setattr(SC, "run", run)
+    CM.song({"task": "text2music", "prompt": "club house, groovy bass", "instrumental": True, "form": ["intro", "drop", "outro"], "duration": 60}, tmp_path)
+    assert seen["lyrics"] == "[intro]\n\n[drop]\n\n[outro]" and seen["prompt"].endswith(", instrumental")
+    CM.song({"task": "text2music", "prompt": "lo-fi, instrumental", "instrumental": True, "duration": 60}, tmp_path)
+    assert seen["lyrics"] == "[Instrumental]" and seen["prompt"] == "lo-fi, instrumental"
+    js = (ROOT / "app" / "ui" / "sgpresets.js").read_text(encoding="utf-8")
+    assert js.count("\n    f: [") >= 36 and "function sgPresetForm" in js and "Nile" not in js
+    assert "body.form = form" in (ROOT / "app" / "ui" / "create.js").read_text(encoding="utf-8")

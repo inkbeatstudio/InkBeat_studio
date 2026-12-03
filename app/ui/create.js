@@ -607,6 +607,10 @@ async function openSongStudio(opts = {}) {
     else if (st.task === "cover") body.src_id = st.coverSrc.id;
     if (tim || mine) body.ref_id = st.voice.id;
     if (mine) Object.assign(body, { my_voice: true, consent: true, voice_shift: ma.shift, voice_steps: ma.steps });
+    if (st.task === "text2music" && !st.vocal) {
+      const form = sgPresetForm(st, st.duration);
+      if (form) body.form = form;
+    }
     st.enrich = $("#sgg-enr", m).checked;
     if (st.enrich && o.plan_ready && st.prompt !== st.planned) body.enrich = true;
     res.hidden = true;

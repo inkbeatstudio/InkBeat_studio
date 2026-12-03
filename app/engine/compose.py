@@ -430,6 +430,20 @@ def regen_track(args: dict, src: Path, out_dir: Path, progress=None) -> dict:
     return {"path": str(out), "kind": kind, "role": role, "prompt": prompt}
 
 
+def form_lyrics(form) -> str:
+    if not form:
+        return ""
+    items = form if isinstance(form, list) else str(form).split("\n")
+    out = []
+    for it in items:
+        t = re.sub(r"[\[\]]", "", str(it)).strip().lower()
+        if re.fullmatch(r"[a-z][a-z \-]{1,38}", t or ""):
+            out.append(f"[{t}]")
+        if len(out) >= 14:
+            break
+    return "\n\n".join(out)
+
+
 def _src_seconds(path: Path) -> float:
     try:
         import soundfile as sf
@@ -459,9 +473,13 @@ def song(args: dict, out_dir: Path, progress=None) -> Path:
         raise ValueError("Невідомий режим генерації.")
     dur = int(max(10, min(285, float(args.get("duration") or 60))))
     lyrics = str(args.get("lyrics") or "").strip()
+    prompt = str(args.get("prompt") or "").strip()
     if args.get("instrumental") or not lyrics:
-        lyrics = "[Instrumental]"
-    payload = {"models": str(models_dir("song")), "out": str(out), "task": task, "prompt": str(args.get("prompt") or "")[:1200],
+        lyrics = form_lyrics(args.get("form")) or "[Instrumental]"
+        low = prompt.lower()
+        if task == "text2music" and "instrumental" not in low and "no vocals" not in low:
+            prompt = (prompt.rstrip(", ") + ", instrumental").lstrip(", ")
+    payload = {"models": str(models_dir("song")), "out": str(out), "task": task, "prompt": prompt[:1200],
                "lyrics": lyrics[:6000], "duration": dur, "bpm": int(args["bpm"]) if args.get("bpm") else None,
                "key": args.get("key") or None, "ts": str(args.get("ts") or "4"), "lang": args.get("lang") or "unknown",
                "seed": args.get("seed"), "steps": int(max(4, min(32, int(args.get("steps") or 8)))), "cfg": float(args.get("cfg") or 1.0)}

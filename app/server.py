@@ -1581,7 +1581,7 @@ def song_generate():
     data = request.get_json(force=True) or {}
     if XM.path("song") is None:
         return jsonify({"error": "Потрібен модуль «Генерація пісень». Встановіть його: Налаштування → Додаткові модулі."}), 400
-    args = {k: data.get(k) for k in ("task", "title", "prompt", "lyrics", "duration", "bpm", "key", "ts", "lang", "seed", "steps", "cfg", "instrumental", "strength")}
+    args = {k: data.get(k) for k in ("task", "title", "prompt", "lyrics", "duration", "bpm", "key", "ts", "lang", "seed", "steps", "cfg", "instrumental", "strength", "form")}
     if data.get("tier"):
         from .engine import device as DV
 
