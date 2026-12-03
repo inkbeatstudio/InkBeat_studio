@@ -2214,3 +2214,6 @@ kbd{font-family:var(--mono);font-size:12px;background:var(--bg2);border:1px soli
 .sg-busy .modal-body>*:not(.sg-busy-note){opacity:.5;pointer-events:none;transition:opacity .2s}
 .sg-coversrc{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .sg-radio{display:flex!important;flex-direction:row!important;align-items:center;gap:6px;font-size:13px}
+.sg-enr{display:flex!important;flex-direction:row!important;align-items:center;gap:6px;font-size:13px;margin:2px 0 4px}
+.sg-enr-res{display:flex;flex-direction:column;gap:4px;margin-top:6px;padding:8px 10px;border-radius:8px;background:rgba(255,255,255,.04)}
+.sg-enr-res .btn{align-self:flex-start}

@@ -384,6 +384,7 @@ async function openSongStudio(opts = {}) {
       <div class="sg-col">
         <label>Назва <input type="text" id="sgg-title" maxlength="80" value="${escapeHtml(st.title || "")}" placeholder="Нова пісня"></label>
         <label>Стиль і звучання <textarea id="sgg-prompt" rows="3" placeholder="Наприклад: енергійний поп-рок, жіночий вокал, яскраві гітари, 120 BPM" data-hint="Опишіть жанр, інструменти, настрій і голос. Кнопки нижче додають підказки, які модель розуміє найточніше">${escapeHtml(st.prompt || "")}</textarea></label>
+        <label class="sg-enr" data-hint="${o.plan_ready ? "Перед створенням мовна модель розгорне ваш короткий опис у детальний: інструменти, настрій, темп, тональність. Саме так працює «Пісня з одного рядка», тому звучання виходить багатшим, особливо в інструменталках. Додає 30–90 секунд на процесорі" : "Потрібна модель «Пісня з одного рядка» — її можна встановити кнопкою у блоці вгорі"}"><input type="checkbox" id="sgg-enr" ${o.plan_ready ? (st.enrich === false ? "" : "checked") : "disabled"}> Розгорнути опис автоматично${o.plan_ready ? "" : " (потрібна модель «Пісня з одного рядка»)"}</label>
         <div class="sg-chips"><span class="muted small">Жанр</span>${sgChips(SG_STYLES, "st")}</div>
         <div class="sg-chips sg-vonly"><span class="muted small">Голос</span>${sgChips(SG_VOICE, "vo")}</div>
         <div class="sg-chips"><span class="muted small">Настрій</span>${sgChips(SG_MOOD, "mo")}</div>
@@ -527,6 +528,7 @@ async function openSongStudio(opts = {}) {
     st.vocal = !r.instrumental;
     $("#sgg-title", m).value = r.title || "";
     $("#sgg-prompt", m).value = r.prompt || "";
+    st.planned = r.prompt || "";
     $("#sgg-lyrics", m).value = r.lyrics || "";
     $("#sgg-bpm", m).value = r.bpm || "";
     const ks = $("#sgg-key", m);
@@ -586,11 +588,13 @@ async function openSongStudio(opts = {}) {
     else if (st.task === "cover") body.src_id = st.coverSrc.id;
     if (tim || mine) body.ref_id = st.voice.id;
     if (mine) Object.assign(body, { my_voice: true, consent: true, voice_shift: ma.shift, voice_steps: ma.steps });
+    st.enrich = $("#sgg-enr", m).checked;
+    if (st.enrich && o.plan_ready && st.prompt !== st.planned) body.enrich = true;
     res.hidden = true;
     const upd = sgBusy(m, "Створюю пісню…");
     upd(0, "Готую створення…");
     try {
-      const r = await sgJob("/api/song/generate", body, (f) => { const t = f < 0.15 ? "Завантажую модель…" : mine && f >= 0.5 ? (f < 0.65 ? "Відділяю вокал…" : "Співаю вашим голосом…") : "Створюю музику…"; sgBar(bar, f, t); upd(f, t); });
+      const r = await sgJob("/api/song/generate", body, (f) => { const t = body.enrich && f < 0.2 ? "Розгортаю опис стилю…" : f < (body.enrich ? 0.3 : 0.15) ? "Завантажую модель…" : mine && f >= 0.5 ? (f < 0.65 ? "Відділяю вокал…" : "Співаю вашим голосом…") : "Створюю музику…"; sgBar(bar, f, t); upd(f, t); });
       sgBusy(m, null);
       bar.hidden = true;
       SGS.lastSong = r;
@@ -598,9 +602,19 @@ async function openSongStudio(opts = {}) {
       const canMine = vocalOn && !r.orig_url && o.voice && o.voice.ready;
       res.innerHTML = `<b>${escapeHtml(r.name)}</b> <span class="muted small">варіант №${body.seed}</span><audio controls src="${r.url}"></audio>
         ${r.orig_url ? `<div class="sg-orig"><span class="muted small">Той самий варіант з голосом, який створила модель:</span><audio controls src="${r.orig_url}"></audio></div>` : ""}
+        ${r.enriched ? `<div class="sg-enr-res"><span class="muted small">Розгорнутий опис, за яким створено пісню${r.enriched.bpm ? ` · ${r.enriched.bpm} BPM` : ""}${r.enriched.key ? ` · ${escapeHtml(r.enriched.key)}` : ""}:</span><div class="small">${escapeHtml(r.enriched.prompt)}</div><button class="btn ghost sm" id="sgg-enr-use" data-hint="Записати цей опис у поле «Стиль і звучання», щоб доопрацювати або повторити">Підставити в поле</button></div>` : ""}
         <div id="sgm-bar" hidden></div>
         <div class="row-end">${canMine ? `<button class="btn ghost sm" id="sgg-mine-go" data-hint="Перезаспівати вокал цієї пісні вашим голосом. Оригінал залишиться">Заспівати моїм голосом</button>` : ""}<button class="btn ghost sm" id="sgg-again" data-hint="Ті самі налаштування, інший варіант">Ще варіант</button><button class="btn ghost sm" id="sgg-keep" data-hint="Запам'ятати номер варіанта, щоб доопрацьовувати саме його">Залишити цей варіант</button><button class="btn primary sm" id="sgg-open" data-hint="Розкласти пісню на доріжки, ноти й акорди та відкрити як звичайний проєкт">Відкрити як проєкт</button></div>`;
       $("#sgg-again", m).onclick = () => { $("#sgg-seed", m).value = ""; $("#sgg-go", m).click(); };
+      const eu = $("#sgg-enr-use", m);
+      if (eu) eu.onclick = () => {
+        $("#sgg-prompt", m).value = r.enriched.prompt;
+        st.planned = r.enriched.prompt;
+        if (r.enriched.bpm && !$("#sgg-bpm", m).value) $("#sgg-bpm", m).value = r.enriched.bpm;
+        const ks = $("#sgg-key", m);
+        if (r.enriched.key && !ks.value) { if (![...ks.options].some((x) => x.value === r.enriched.key)) ks.add(new Option(r.enriched.key, r.enriched.key)); ks.value = r.enriched.key; }
+        toast("Опис підставлено в поле «Стиль і звучання».");
+      };
       const mg = $("#sgg-mine-go", m);
       if (mg) mg.onclick = async () => {
         const a = sgMineArgs(m);

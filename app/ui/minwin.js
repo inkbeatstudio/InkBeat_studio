@@ -265,6 +265,8 @@ new MutationObserver((muts) => {
       if (!m.hidden) {
         mwDecorate(m);
         if (MW.items.has(m.id)) { MW.items.delete(m.id); delete m.dataset.minimized; mwRender(); }
+      } else if (!m.dataset.minimized) {
+        m.querySelectorAll("audio, video").forEach((x) => { try { x.pause(); } catch (e) {} });
       }
     }
   }

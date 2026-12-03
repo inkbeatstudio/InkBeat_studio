@@ -1613,17 +1613,33 @@ def song_generate():
     if data.get("my_voice") and not data.get("consent"):
         return jsonify({"error": "Підтвердьте, що це ваш голос або що власник голосу дав згоду."}), 400
 
+    want_enrich = bool(data.get("enrich")) and args.get("task") in ("text2music", "cover") and CM.planner_ready() is not None
+    if want_enrich and data.get("tier"):
+        from .engine import device as DV
+
+        args["planner"] = DV.tier_check(str(data["tier"]))["planner"]
+
     def run(progress):
         if args.get("task") in ("cover", "repaint") and pid:
             args["src"] = str(_mix_full(_pdir(pid)))
-        span = 0.5 if mine else 0.98
-        out = CM.song(args, P.workspace() / "_generated", lambda f: progress(span * f))
+        lo = 0.0
+        used = None
+        if want_enrich:
+            extra = CM.enrich(args, lambda f: progress(0.2 * f))
+            if extra:
+                args.update(extra)
+                used = extra
+            lo = 0.2
+        span = (0.5 if mine else 0.98) - lo
+        out = CM.song(args, P.workspace() / "_generated", lambda f: progress(lo + span * f))
         orig = None
         if mine:
             r = CM.sing_as_me(out, Path(args["ref"]), int(data.get("voice_steps") or 25),
                               None if data.get("voice_shift") in (None, "", "auto") else int(data["voice_shift"]), lambda f: progress(0.5 + 0.48 * f))
             orig, out = out, Path(r["path"])
         res = {"path": str(out), "name": out.stem, "url": "/api/song/file/" + out.name}
+        if used:
+            res["enriched"] = used
         if orig is not None:
             res.update(orig_url="/api/song/file/" + orig.name, orig_name=orig.stem)
         if data.get("analyze", True):

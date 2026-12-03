@@ -973,3 +973,34 @@ def test_voice_api_guards():
     assert j["voice"]["ready"] is False and j["voice"]["size"] > 1e9
     js = (ROOT / "app" / "ui" / "create.js").read_text(encoding="utf-8")
     assert "openMyVoice" in js and "/api/voice/sing" in js and "sgm-ok" in js
+
+
+def test_enrich_expands_short_style(monkeypatch):
+    from app.engine import compose as CM
+
+    seen = {}
+    monkeypatch.setattr(CM, "planner_ready", lambda: "song_plan")
+
+    def fake_plan(a, progress=None):
+        seen.update(a)
+        return {"prompt": "dreamy lo-fi hip hop, dusty drums, warm rhodes, vinyl crackle", "bpm": 82, "key": "A minor", "ts": "4"}
+
+    monkeypatch.setattr(CM, "plan_song", fake_plan)
+    out = CM.enrich({"task": "text2music", "prompt": "лоу-фай, нічне місто", "lyrics": "", "duration": 60, "bpm": None, "key": "C major"})
+    assert seen["cot_only"] and seen["instrumental"] and seen["query"] == "лоу-фай, нічне місто"
+    assert out["prompt"].startswith("лоу-фай, нічне місто, dreamy") and out["bpm"] == 82 and "key" not in out
+    out = CM.enrich({"task": "cover", "prompt": "rock", "lyrics": "[verse]\nрядок"})
+    assert "bpm" not in out and "Song lyrics begin: рядок" in seen["query"] and not seen["instrumental"]
+    monkeypatch.setattr(CM, "plan_song", lambda a, p=None: (_ for _ in ()).throw(RuntimeError("x")))
+    assert CM.enrich({"prompt": "pop"}) == {}
+    monkeypatch.setattr(CM, "planner_ready", lambda: None)
+    assert CM.enrich({"prompt": "pop"}) == {}
+
+
+def test_planner_stops_after_thinking_for_style_only():
+    src = (ROOT / "app" / "engine" / "sidework.py").read_text(encoding="utf-8")
+    assert 'tok.convert_tokens_to_ids("</think>")' in src and "cot_only" in src
+    mw = (ROOT / "app" / "ui" / "minwin.js").read_text(encoding="utf-8")
+    assert 'querySelectorAll("audio, video")' in mw and "x.pause()" in mw
+    js = (ROOT / "app" / "ui" / "create.js").read_text(encoding="utf-8")
+    assert "body.enrich = true" in js and "sgg-enr" in js and 'data-task="repaint"' not in js

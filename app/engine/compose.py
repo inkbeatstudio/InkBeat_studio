@@ -299,7 +299,7 @@ def plan_song(args: dict, progress=None) -> dict:
     dur = int(max(15, min(285, float(args.get("duration") or 90))))
     lang = str(args.get("lang") or "uk")
     payload = {"models": str(models_dir(key)), "query": query, "instrumental": instrumental, "duration": dur,
-               "lang": lang, "seed": args.get("seed"), "temperature": float(args.get("temperature") or 0.85)}
+               "lang": lang, "seed": args.get("seed"), "temperature": float(args.get("temperature") or 0.85), "cot_only": bool(args.get("cot_only"))}
     try:
         meta = sidecar.run("song", "plan", payload, progress)
     except sidecar.CrashError as e:
@@ -326,6 +326,42 @@ def plan_song(args: dict, progress=None) -> dict:
             "bpm": bpm, "key": _plan_key(meta.get("keyscale")), "ts": ts if ts in ("2", "3", "4", "6") else "4",
             "lang": lang if not instrumental else "unknown", "duration": dur, "instrumental": instrumental or not lyrics,
             "mixed_lang": bool(meta.get("mixed_lang")), "planner": key}
+
+
+def planner_ready() -> str | None:
+    return next((k for k in PLANNER_ORDER if X.path(k) is not None), None)
+
+
+def enrich(args: dict, progress=None) -> dict:
+    prompt = re.sub(r"\s+", " ", str(args.get("prompt") or "")).strip()
+    if not prompt or planner_ready() is None:
+        return {}
+    task = args.get("task") or "text2music"
+    instrumental = bool(args.get("instrumental")) or not str(args.get("lyrics") or "").strip()
+    query = prompt
+    lyr = str(args.get("lyrics") or "").strip()
+    if not instrumental and lyr:
+        words = re.sub(r"\s+", " ", re.sub(r"\[[^\]]*\]", " ", lyr)).strip()[:200]
+        query = f"{prompt}. Song lyrics begin: {words}"
+    try:
+        meta = plan_song({"query": query, "instrumental": instrumental, "duration": args.get("duration") or 90, "lang": args.get("lang") or "uk",
+                          "seed": args.get("seed"), "planner": args.get("planner"), "temperature": 0.7, "cot_only": True}, progress)
+    except Exception:
+        return {}
+    cap = str(meta.get("prompt") or "").strip()
+    if not cap or cap == query:
+        return {}
+    low = cap.lower()
+    lead = ", ".join(w.strip() for w in prompt.split(",") if w.strip() and w.strip().lower() not in low)
+    out = {"prompt": (f"{lead}, {cap}" if lead else cap)[:1200]}
+    if task == "text2music":
+        if not args.get("bpm") and meta.get("bpm"):
+            out["bpm"] = meta["bpm"]
+        if not args.get("key") and meta.get("key"):
+            out["key"] = meta["key"]
+        if not args.get("ts") and meta.get("ts"):
+            out["ts"] = meta["ts"]
+    return out
 
 
 REGEN_ROLES = {

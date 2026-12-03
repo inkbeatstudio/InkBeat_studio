@@ -579,9 +579,14 @@ def plan(a: dict) -> dict:
     if lang and lang != "unknown" and not a.get("instrumental"):
         force["language"] = lang
     dur = int(a.get("duration") or 120)
-    max_new = 260 if a.get("instrumental") else int(min(1600, 320 + dur * 6))
+    cot = bool(a.get("cot_only"))
+    max_new = 260 if a.get("instrumental") or cot else int(min(1600, 320 + dur * 6))
     eos = [tok.eos_token_id] + [t for t in (tok.convert_tokens_to_ids("<|im_end|>"),) if isinstance(t, int)]
-    tries = int(a.get("tries") or (2 if lang == "uk" else 1))
+    if cot:
+        end = tok.convert_tokens_to_ids("</think>")
+        if isinstance(end, int) and end != tok.unk_token_id:
+            eos.append(end)
+    tries = 1 if cot else int(a.get("tries") or (2 if lang == "uk" else 1))
     best = None
     for k in range(tries):
         seed = a.get("seed")
