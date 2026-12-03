@@ -1017,3 +1017,17 @@ def test_loaders_are_circular_and_continuous():
 
     info = {"ram_total": 8, "tiers": {"eco": {"status": "slow", "need_ram": 5}, "best": {"status": "slow", "need_ram": 22}}}
     assert "якість вища" not in DV.tier_check("eco", info)["warn"] and "якість вища" in DV.tier_check("best", info)["warn"]
+
+
+def test_installers_are_dark_and_sharp():
+    nsi = (ROOT / "installer" / "setup.nsi").read_text(encoding="utf-8")
+    for key in ("ManifestDPIAware true", "MUI_CUSTOMFUNCTION_GUIINIT DarkInit", "DwmSetWindowAttribute", "DarkMode_Explorer", "SendMessage $1 0x111D 0 ${CR_PANEL}", "MUI_WELCOMEFINISHPAGE_BITMAP_STRETCH"):
+        assert key in nsi
+    from PIL import Image
+
+    assert Image.open(ROOT / "installer" / "welcome.bmp").size == (328, 628)
+    assert Image.open(ROOT / "installer" / "header.bmp").size == (300, 114)
+    sh = (ROOT / "installer" / "bootstrap.sh").read_text(encoding="utf-8")
+    assert "\\033]11;#0c0d11" in sh and "wait_spin" in sh and "--progress-bar" not in sh
+    mac = (ROOT / "tools" / "build_macos.sh").read_text(encoding="utf-8")
+    assert "set background color of t" in mac

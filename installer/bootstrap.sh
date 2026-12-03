@@ -29,7 +29,54 @@ die()  {
   printf "\n  Журнал встановлення: ${B}%s${N}\n  Запустіть інсталятор ще раз — він продовжить з цього місця.\n\n" "$LOG"
   exit 1
 }
-run()  { "$@" >> "$LOG" 2>&1; }
+SPIN=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
+
+wait_spin() {
+  local pid=$1 file="${2:-}" i=0 t0=$SECONDS extra
+  trap 'kill "$pid" 2>/dev/null' INT TERM
+  while kill -0 "$pid" 2>/dev/null; do
+    extra=""
+    if [ -n "$file" ] && [ -f "$file" ]; then
+      extra=" · $(( $(wc -c < "$file" 2>/dev/null || echo 0) / 1048576 )) МБ"
+    fi
+    printf "\r  ${A}%s${N} ${D}%s с%s${N}\033[K" "${SPIN[i % 10]}" "$((SECONDS - t0))" "$extra"
+    i=$((i + 1))
+    sleep 0.1
+  done
+  trap - INT TERM
+  wait "$pid"
+  local code=$?
+  printf "\r\033[K"
+  return $code
+}
+
+run() {
+  if [ -t 1 ]; then
+    "$@" >> "$LOG" 2>&1 &
+    wait_spin $!
+    return $?
+  fi
+  "$@" >> "$LOG" 2>&1
+}
+
+dl() {
+  if [ -t 1 ]; then
+    curl -fsSL --retry 5 --retry-delay 3 -o "$2" "$1" >> "$LOG" 2>&1 &
+    wait_spin $! "$2"
+    return $?
+  fi
+  curl -fL --retry 5 --retry-delay 3 -sS -o "$2" "$1" >> "$LOG" 2>&1
+}
+
+dark_on() {
+  [ -t 1 ] || return 0
+  printf '\033]11;#0c0d11\007\033]10;#e9ebf1\007\033]12;#ffb547\007\033[2J\033[H'
+  trap dark_off EXIT
+}
+
+dark_off() {
+  [ -t 1 ] && printf '\033]111\007\033]110\007\033]112\007'
+}
 
 banner() {
   printf "\n${A}${B}  ▌▐▐ ☰  INKBEAT${N}\n  ${D}Встановлення версії %s · %s %s${N}\n" "$(app_version "$SRC")" "$OS" "$ARCH"
@@ -73,7 +120,7 @@ get_python() {
   URL="https://github.com/astral-sh/python-build-standalone/releases/download/${PBS}/cpython-${PYVER}%2B${PBS}-${TRIPLE}-install_only.tar.gz"
   TMP="$DEST/python.tar.gz"
   say "  Завантажую середовище (≈30 МБ)…"
-  curl -fL --retry 5 --retry-delay 3 --progress-bar -o "$TMP" "$URL" || die "Не вдалося завантажити середовище Python."
+  dl "$URL" "$TMP" || die "Не вдалося завантажити середовище Python."
   rm -rf "$RT" "$DEST/python"
   tar -xzf "$TMP" -C "$DEST" || die "Не вдалося розпакувати середовище Python."
   mv "$DEST/python" "$RT"
@@ -208,6 +255,7 @@ EOF
 main() {
   mkdir -p "$DEST" || die "Не вдалося створити папку $DEST"
   : > "$LOG"
+  dark_on
   banner
   TOTAL=8
   step 1 $TOTAL "Перевіряю інтернет"; need_net; ok "З'єднання є"

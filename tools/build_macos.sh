@@ -45,7 +45,23 @@ NEED=0
 [ -f "$DEST/runtime/installed.ok" ] || NEED=1
 if [ $NEED = 0 ] && newer "$(ver "$RES/InkBeat")" "$(ver "$DEST")"; then NEED=1; fi
 if [ $NEED = 1 ]; then
-  osascript -e 'tell application "Terminal" to activate' -e "tell application \"Terminal\" to do script \"clear; bash '$RES/install.sh'\"" >/dev/null 2>&1
+  osascript - "$RES/install.sh" >/dev/null 2>&1 <<'OSA'
+on run argv
+  tell application "Terminal"
+    activate
+    set t to do script "clear; bash " & quoted form of (item 1 of argv)
+    try
+      set background color of t to {3084, 3341, 4369}
+      set normal text color of t to {59881, 60395, 61937}
+      set bold text color of t to {65535, 65535, 65535}
+      set cursor color of t to {65535, 46517, 18247}
+      set custom title of t to "Встановлення InkBeat"
+      set number of columns of t to 96
+      set number of rows of t to 30
+    end try
+  end tell
+end run
+OSA
   exit 0
 fi
 cd "$DEST" && exec "$PY" "$DEST/run.py" --auto-exit

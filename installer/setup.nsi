@@ -14,6 +14,7 @@ OutFile "${OUTDIR}/InkBeat-Setup-${APPVER}.exe"
 InstallDir "$LOCALAPPDATA\Programs\InkBeat"
 InstallDirRegKey HKCU "Software\InkBeat" "InstallDir"
 RequestExecutionLevel user
+ManifestDPIAware true
 SetCompressor /SOLID lzma
 BrandingText "InkBeat ${APPVER}"
 ShowInstDetails show
@@ -38,6 +39,12 @@ VIAddVersionKey "LegalCopyright" "InkBeat"
 !define MUI_HEADERIMAGE_RIGHT
 !define MUI_HEADERIMAGE_BITMAP "header.bmp"
 !define MUI_HEADERIMAGE_UNBITMAP "header.bmp"
+!define MUI_HEADERIMAGE_BITMAP_STRETCH "AspectFitHeight"
+!define MUI_HEADERIMAGE_UNBITMAP_STRETCH "AspectFitHeight"
+!define MUI_WELCOMEFINISHPAGE_BITMAP_STRETCH "AspectFitHeight"
+!define MUI_UNWELCOMEFINISHPAGE_BITMAP_STRETCH "AspectFitHeight"
+!define MUI_CUSTOMFUNCTION_GUIINIT DarkInit
+!define MUI_CUSTOMFUNCTION_UNGUIINIT un.DarkInit
 !define MUI_WELCOMEFINISHPAGE_BITMAP "welcome.bmp"
 !define MUI_UNWELCOMEFINISHPAGE_BITMAP "welcome.bmp"
 !define MUI_INSTFILESPAGE_COLORS "${FG} ${BG}"
@@ -52,6 +59,7 @@ VIAddVersionKey "LegalCopyright" "InkBeat"
 !ifndef FULL
 !define MUI_WELCOMEPAGE_TEXT "InkBeat — музична студія: розбирає пісню на редаговані доріжки й MIDI, має вокальну студію, зведення, мастеринг і відеостудію. Результат зберігається у стандартних форматах і відкривається в будь-якій музичній програмі.$\r$\n$\r$\nPython та інші програми встановлювати не потрібно — усе необхідне інсталятор завантажить сам у папку програми.$\r$\n$\r$\nБазова програма завантажує близько 150 МБ і ставиться за кілька хвилин. Модуль розбору готової пісні на доріжки (ще 0,25–2,5 ГБ) можна поставити одразу або пізніше з самої програми — вона запропонує це сама."
 !endif
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW DarkWelcome
 !insertmacro MUI_PAGE_WELCOME
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW DarkPage
 !insertmacro MUI_PAGE_COMPONENTS
@@ -64,44 +72,125 @@ VIAddVersionKey "LegalCopyright" "InkBeat"
 !define MUI_FINISHPAGE_TEXT "Програму встановлено. Ярлик InkBeat — на робочому столі та в меню «Пуск».$\r$\n$\r$\nПерший запуск може тривати до хвилини."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\InkBeat.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Запустити InkBeat"
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW DarkFinish
 !insertmacro MUI_PAGE_FINISH
 
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW un.DarkPage
 !insertmacro MUI_UNPAGE_CONFIRM
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW un.DarkPage
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Ukrainian"
 
 
-!macro DarkChildren ID
-  FindWindow $0 "#32770" "" $HWNDPARENT
-  SetCtlColors $0 ${FG} ${BG}
+!define CR_BG 0x00110d0c
+!define CR_PANEL 0x001b1614
+!define CR_FG 0x00f1ebe9
+!define CR_AMBER 0x0047b5ff
+
+!macro DarkTheme H
+  ${If} $R8 == 1
+    System::Call 'uxtheme::#133(p ${H}, i 1)'
+    System::Call 'uxtheme::SetWindowTheme(p ${H}, w "DarkMode_Explorer", p 0)'
+  ${EndIf}
+!macroend
+
+!macro DarkWalk PARENT ID
   StrCpy $1 0
   StrCpy $2 0
   loop_${ID}:
-    FindWindow $1 "" "" $0 $1
+    FindWindow $1 "" "" ${PARENT} $1
     StrCmp $1 0 done_${ID}
     System::Call 'user32::GetClassName(p r1, t .r3, i 64)'
     ${If} $3 == "Static"
-    ${OrIf} $3 == "Button"
       SetCtlColors $1 ${FG} ${BG}
+    ${ElseIf} $3 == "Button"
+      System::Call 'user32::GetWindowLong(p r1, i -16) i .r4'
+      IntOp $4 $4 & 0xF
+      ${If} $4 == 7
+      ${OrIf} $4 == 2
+      ${OrIf} $4 == 3
+      ${OrIf} $4 == 4
+      ${OrIf} $4 == 5
+      ${OrIf} $4 == 6
+      ${OrIf} $4 == 9
+        System::Call 'uxtheme::SetWindowTheme(p r1, w "", w "")'
+        SetCtlColors $1 ${FG} ${BG}
+      ${Else}
+        !insertmacro DarkTheme $1
+      ${EndIf}
     ${ElseIf} $3 == "Edit"
       SetCtlColors $1 ${FG} 1b1e26
-    ${ElseIf} $3 == "SysListView32"
-    ${OrIf} $3 == "SysTreeView32"
+    ${ElseIf} $3 == "SysTreeView32"
+      !insertmacro DarkTheme $1
       SetCtlColors $1 ${FG} 14161b
+      SendMessage $1 0x111D 0 ${CR_PANEL}
+      SendMessage $1 0x111E 0 ${CR_FG}
+      SendMessage $1 0x1128 0 0x00463f36
+    ${ElseIf} $3 == "SysListView32"
+      !insertmacro DarkTheme $1
+      SetCtlColors $1 ${FG} 14161b
+      SendMessage $1 0x1001 0 ${CR_PANEL}
+      SendMessage $1 0x1026 0 ${CR_PANEL}
+      SendMessage $1 0x1024 0 ${CR_FG}
+    ${ElseIf} $3 == "msctls_progress32"
+      System::Call 'uxtheme::SetWindowTheme(p r1, w "", w "")'
+      SendMessage $1 0x0409 0 ${CR_AMBER}
+      SendMessage $1 0x2001 0 ${CR_PANEL}
+    ${ElseIf} $3 == "ScrollBar"
+      !insertmacro DarkTheme $1
     ${EndIf}
+    System::Call 'user32::InvalidateRect(p r1, p 0, i 1)'
     IntOp $2 $2 + 1
-    IntCmp $2 60 done_${ID}
+    IntCmp $2 80 done_${ID}
     Goto loop_${ID}
   done_${ID}:
   StrCpy $1 0
 !macroend
 
+!macro DarkInitBody ID
+  StrCpy $R8 0
+  ReadRegStr $0 HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion" "CurrentBuildNumber"
+  IntCmp $0 17763 0 skip_${ID}
+    StrCpy $R8 1
+    System::Call 'uxtheme::#135(i 2)'
+    System::Call 'uxtheme::#136()'
+    System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 20, *i 1, i 4) i .r0'
+    ${If} $0 != 0
+      System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 19, *i 1, i 4)'
+    ${EndIf}
+  skip_${ID}:
+  SetCtlColors $HWNDPARENT ${FG} ${BG}
+  !insertmacro DarkWalk $HWNDPARENT ${ID}
+!macroend
+
+!macro DarkPageBody ID
+  FindWindow $0 "#32770" "" $HWNDPARENT
+  SetCtlColors $0 ${FG} ${BG}
+  !insertmacro DarkWalk $0 ${ID}
+  !insertmacro DarkWalk $HWNDPARENT ${ID}o
+!macroend
+
+Function DarkInit
+  !insertmacro DarkInitBody ia
+FunctionEnd
+Function un.DarkInit
+  !insertmacro DarkInitBody ib
+FunctionEnd
 Function DarkPage
-  !insertmacro DarkChildren a
+  !insertmacro DarkPageBody pa
 FunctionEnd
 Function un.DarkPage
-  !insertmacro DarkChildren b
+  !insertmacro DarkPageBody pb
+FunctionEnd
+Function DarkWelcome
+  !insertmacro DarkWalk $HWNDPARENT wo
+FunctionEnd
+Function DarkFinish
+  ${If} $mui.FinishPage.Run != ""
+    System::Call 'uxtheme::SetWindowTheme(p $mui.FinishPage.Run, w "", w "")'
+    SetCtlColors $mui.FinishPage.Run ${FG} ${BG}
+  ${EndIf}
+  !insertmacro DarkWalk $HWNDPARENT fo
 FunctionEnd
 
 !macro Step NUM TOTAL TEXT STEP NAME
