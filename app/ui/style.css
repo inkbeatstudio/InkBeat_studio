@@ -2243,3 +2243,12 @@ button.ld-wait::after,.btn.ld-wait::after{content:"";position:absolute;right:9px
 .sg-busy-head>div:last-child{flex:1;display:flex;flex-direction:column;gap:2px}
 .sg-busy-note>.pbar:not(.pb-ring){display:none}
 .sg-busy-note .pbar.pb-ring{width:40px!important;height:40px!important}
+.sg-presets{display:flex;flex-direction:column;gap:8px;margin:10px 0 4px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:linear-gradient(180deg,rgba(255,181,71,.05),transparent)}
+.sg-pcats{display:flex;gap:4px;flex-wrap:wrap}
+.sg-pcat{border:1px solid var(--line);background:var(--bg2);color:var(--muted);border-radius:999px;padding:4px 12px;font-size:12.5px;cursor:pointer}
+.sg-pcat:hover{color:var(--text);border-color:var(--line2)}
+.sg-pcat.on{background:var(--amber);border-color:var(--amber);color:#16130c;font-weight:600}
+.sg-plist{margin:0}
+.chip.sg-preset.on{border-color:var(--amber);color:var(--amber)}
+.sg-pinfo{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sg-ptitle{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}

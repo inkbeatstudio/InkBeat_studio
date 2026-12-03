@@ -1031,3 +1031,20 @@ def test_installers_are_dark_and_sharp():
     assert "\\033]11;#0c0d11" in sh and "wait_spin" in sh and "--progress-bar" not in sh
     mac = (ROOT / "tools" / "build_macos.sh").read_text(encoding="utf-8")
     assert "set background color of t" in mac
+
+
+def test_style_presets_are_complete():
+    js = (ROOT / "app" / "ui" / "sgpresets.js").read_text(encoding="utf-8")
+    import re
+
+    cats = set(re.findall(r'\["(\w+)", "[^"]+", "[^"]+"\]', js.split("const SG_PRESETS")[0]))
+    body = js.split("const SG_PRESETS")[1]
+    items = re.findall(r'\{ cat: "(\w+)", n: "([^"]+)".*?bpm: \[(\d+), (\d+)\].*?p: \[(.*?)\]', body, re.S)
+    assert len(items) >= 30 and {c for c, *_ in items} == cats
+    names = [n for _, n, *_ in items]
+    assert len(names) == len(set(names)) and "Кальянний реп" in names and "Драм-енд-бейс" in names and "Клубний хаус" in names
+    for _, n, lo, hi, ps in items:
+        assert 60 <= int(lo) <= int(hi) <= 180, n
+        prompts = re.findall(r'"([^"]+)"', ps)
+        assert len(prompts) >= 2 and all("bass" in p or "808" in p for p in prompts), n
+    assert '<script src="/ui/sgpresets.js"></script>' in (ROOT / "app" / "ui" / "index.html").read_text(encoding="utf-8")

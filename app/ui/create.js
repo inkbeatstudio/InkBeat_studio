@@ -371,6 +371,7 @@ async function openSongStudio(opts = {}) {
       <button data-task="cover" data-hint="Нова версія пісні в іншому стилі: та сама мелодія й структура, нове звучання. Можна взяти відкритий проєкт або будь-який аудіофайл">Кавер на пісню</button>
       <button data-task="hum" data-hint="Наспівайте або насвистіть мелодію — InkBeat зробить з неї повноцінну пісню з аранжуванням у вибраному стилі">З мого наспіву</button>
     </div>
+    ${sgPresetsHtml()}
     <div class="sg-row sg-coversrc">
       <span class="muted small">Пісня для кавера:</span>
       ${inProj ? `<label class="sg-radio"><input type="radio" name="sgc-from" value="proj" ${st.coverFrom === "proj" ? "checked" : ""}> Відкритий проєкт «${escapeHtml(S.B.project.title || "")}»</label>` : ""}
@@ -542,13 +543,13 @@ async function openSongStudio(opts = {}) {
     ks.value = r.key || "";
     setMode();
   };
-  const runPlan = async (thenCreate) => {
-    const q = $("#sgi-q", m).value.trim();
+  const runPlan = async (thenCreate, keepQ) => {
+    const q = (keepQ || $("#sgi-q", m).value).trim();
     if (q.length < 3) return toast("Опишіть пісню хоча б кількома словами: про що вона, настрій і жанр.", true);
     st.query = q;
     const bar = $("#sgi-bar", m);
-    const vocal = st.task !== "text2music" ? true : st.vocal;
-    const upd = sgBusy(m, "Складаю пісню…");
+    const vocal = keepQ ? true : st.task !== "text2music" ? true : st.vocal;
+    const upd = sgBusy(m, keepQ ? "Пишу текст під стиль…" : "Складаю пісню…");
     upd(0, "Складаю пісню…");
     let r;
     try {
@@ -559,12 +560,24 @@ async function openSongStudio(opts = {}) {
     $("#sgi-plan", m).disabled = $("#sgi-auto", m).disabled = !o.plan_ready;
     try {
       bar.hidden = true;
+      if (keepQ) {
+        if (!r.lyrics) throw new Error(tr("Не вдалося скласти текст. Спробуйте ще раз — щоразу виходить новий варіант."));
+        if (!$("#sgg-title", m).value.trim()) $("#sgg-title", m).value = r.title || "";
+        $("#sgg-lyrics", m).value = r.lyrics;
+        if (st.task === "text2music" && !st.vocal) { st.vocal = true; setMode(); }
+        if (r.mixed_lang) toast("У тексті трапилися російські літери. Перевірте текст і виправте, або натисніть «Скласти» ще раз.", true);
+        else toast("Текст складено під вибраний стиль. Перегляньте його й натисніть «Створити».");
+        const pi = $(".sg-pinfo", m);
+        if (pi) pi.hidden = true;
+        return;
+      }
       fillPlan(r);
       if (r.mixed_lang) toast("У тексті трапилися російські літери. Перевірте текст і виправте, або натисніть «Скласти» ще раз.", true);
       if (thenCreate && !r.mixed_lang) $("#sgg-go", m).click();
       else toast(r.lyrics ? "Пісню складено: перегляньте текст і стиль, змініть що хочете й натисніть «Створити»." : "Стиль складено. Натисніть «Створити».");
     } catch (e) { bar.hidden = true; toast(e.message, true); }
   };
+  sgPresetsBind(st, m, o, { setMode, lyricsFor: (q) => runPlan(false, q) });
   $("#sgi-plan", m).onclick = () => runPlan(false);
   $("#sgi-auto", m).onclick = () => runPlan(true);
   $("#sgi-q", m).onkeydown = (e) => { if (e.key === "Enter") runPlan(false); };
