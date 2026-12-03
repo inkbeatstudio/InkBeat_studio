@@ -1004,3 +1004,16 @@ def test_planner_stops_after_thinking_for_style_only():
     assert 'querySelectorAll("audio, video")' in mw and "x.pause()" in mw
     js = (ROOT / "app" / "ui" / "create.js").read_text(encoding="utf-8")
     assert "body.enrich = true" in js and "sgg-enr" in js and 'data-task="repaint"' not in js
+
+
+def test_loaders_are_circular_and_continuous():
+    ui = ROOT / "app" / "ui"
+    js = (ui / "ring.js").read_text(encoding="utf-8")
+    assert "RING.last" in js and "performance.now() % RING.spin" in js and "MutationObserver" in js
+    assert '<script src="/ui/ring.js"></script>' in (ui / "index.html").read_text(encoding="utf-8")
+    css = (ui / "style.css").read_text(encoding="utf-8")
+    assert ".pbar.pb-ring" in css and "@keyframes pbspin" in css and ".mw-bar{display:none!important}" in css
+    from app.engine import device as DV
+
+    info = {"ram_total": 8, "tiers": {"eco": {"status": "slow", "need_ram": 5}, "best": {"status": "slow", "need_ram": 22}}}
+    assert "якість вища" not in DV.tier_check("eco", info)["warn"] and "якість вища" in DV.tier_check("best", info)["warn"]

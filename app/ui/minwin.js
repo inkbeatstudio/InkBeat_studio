@@ -1,6 +1,6 @@
 "use strict";
 const MW = { items: new Map(), timer: 0, chime: null };
-const MW_SPIN = ".fx-spin,.ld-spin,.stages li.now i,.sb2-play.busy,.mw-busy,[aria-busy='true']";
+const MW_SPIN = ".fx-spin,.ld-spin,.spin,.ld-wait,.stages li.now i,.sb2-play.busy,.mw-busy,[aria-busy='true']";
 const MW_SPIN_MS = 800;
 const MW_SHEEN_MS = 1600;
 function mwTitle(m) {

@@ -66,13 +66,19 @@ function sgBusy(m, text) {
     note.className = "sg-busy-note";
     body.prepend(note);
   }
+  if (!note.firstChild) note.innerHTML = `<div class="sg-busy-head"><div class="pbar"><div style="width:0%"></div></div><div><b class="sg-busy-t"></b><div class="muted small">${tr("Поки йде створення, налаштування заблоковано. Вікно можна згорнути — про готовність прийде сповіщення.")}</div></div></div>`;
   return (f, t) => {
-    note.innerHTML = `<div class="sg-busy-head"><span class="spin"></span><b>${escapeHtml(t || text)}</b><span class="muted small">${Math.round(f * 100)}%</span></div><div class="pbar"><div style="width:${Math.round(f * 100)}%"></div></div><div class="muted small">Поки йде створення, налаштування заблоковано. Вікно можна згорнути — про готовність прийде сповіщення.</div>`;
+    note.querySelector(".pbar > div:last-child").style.width = `${Math.round(f * 100)}%`;
+    const b = note.querySelector(".sg-busy-t"), s = tr(t || text);
+    if (b.textContent !== s) b.textContent = s;
   };
 }
 function sgBar(el, f, text) {
   el.hidden = false;
-  el.innerHTML = `<div class="pbar"><div style="width:${Math.round(f * 100)}%"></div></div><div class="muted small">${escapeHtml(text)} ${Math.round(f * 100)}%</div>`;
+  if (!el.querySelector(":scope > .pb-row")) el.innerHTML = `<div class="pb-row"><div class="pbar"><div style="width:0%"></div></div><div class="muted small pb-txt"></div></div>`;
+  el.querySelector(".pbar > div:last-child").style.width = `${Math.round(f * 100)}%`;
+  const t = el.querySelector(".pb-txt"), s = tr(text);
+  if (t.textContent !== s) t.textContent = s;
 }
 const SG_KIND = { drums: "drums", bass: "bass", piano: "keys", guitar: "keys", strings: "pad", pad: "pad", brass: "lead", woodwinds: "lead", synth: "lead", other: "lead", fx: "lead" };
 function sgAddTracks(parts, prefix) {
