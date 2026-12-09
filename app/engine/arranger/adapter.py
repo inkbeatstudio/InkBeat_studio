@@ -1,0 +1,171 @@
+from __future__ import annotations
+
+import copy
+import json
+import shutil
+from pathlib import Path
+
+from . import contracts as K
+from .. import project as P
+from ..jsonio import read_json, write_json
+
+ROLE_PROGRAM = {"bass": 38, "chords": 0, "pad": 89, "arp": 81, "lead": 81, "counter": 48, "fx": 98, "perc": 0, "drums": 0}
+FALLBACK_SYNTH = {"bass": "Синт-бас", "chords": "Піаніно (FM)", "pad": "Теплий пад", "arp": "Плак", "lead": "Пила-лід", "counter": "Струнні", "fx": "Райзер (шум)"}
+KIT_SYN = {"808", "909", "acoustic", "rock", "trap", "lofi", "electro", "perc"}
+MULTI_PARAMS = {"gain": 1, "attack": 1, "release": 1, "vel": 0.7, "tune": 0}
+
+
+def _gs_index(program: int, bank: int, drums: bool) -> int | None:
+    from .. import content as CT
+
+    items = CT.builtin_list()
+    if drums:
+        hit = next((x for x in items if x["drums"] and x["program"] == program), None) or next((x for x in items if x["drums"]), None)
+    else:
+        hit = next((x for x in items if not x["drums"] and x["program"] == program and x["bank"] == bank), None) \
+            or next((x for x in items if not x["drums"] and x["program"] == program and x["bank"] == 0), None)
+    return hit["index"] if hit else None
+
+
+def _pk_ready(gid: str | None) -> bool:
+    if not gid:
+        return False
+    try:
+        from .. import genrebank
+
+        return any(g["id"] == gid and g.get("built") for g in genrebank.status())
+    except Exception:
+        return False
+
+
+def resolve_instrument(pdir: Path, ref: dict, role: str, reasons: list) -> tuple[dict, int]:
+    eng = ref.get("engine")
+    if eng == "synth":
+        return {"type": "synth", "preset": ref["preset"], "params": None}, ROLE_PROGRAM.get(role, 0)
+    if eng in ("gm", "gmkit"):
+        from .. import content as CT
+
+        drums = eng == "gmkit"
+        try:
+            idx = _gs_index(int(ref.get("program", 0)), int(ref.get("bank", 0)), drums)
+            if idx is None:
+                raise ValueError("немає такого інструмента у вбудованій бібліотеці")
+            z = CT.builtin_zones(pdir, idx)
+            inst = {"type": "multi", "name": z["name"], "zones": z["zones"], "drums": bool(z.get("drums")), "src": z.get("src"), "params": dict(MULTI_PARAMS)}
+            return inst, int(ref.get("program", 0))
+        except Exception as e:
+            reasons.append(f"{K.ROLE_NAMES.get(role, role)}: інструмент «{ref.get('name') or ref.get('program')}» недоступний ({e}), використано синтезатор")
+            if drums:
+                return {"type": "drums", "kit": "acoustic", "pads": {}}, 0
+            name = FALLBACK_SYNTH.get(role, "Плак")
+            return {"type": "synth", "preset": name, "params": None}, ROLE_PROGRAM.get(role, 0)
+    if eng == "kit":
+        pk = ref.get("pk")
+        if pk and _pk_ready(pk):
+            return {"type": "drums", "kit": "pk:" + pk, "pads": {}}, 0
+        if ref.get("gm_kit") is not None and ref.get("kit") in ("acoustic", "rock"):
+            return resolve_instrument(pdir, {"engine": "gmkit", "program": ref["gm_kit"], "name": "GM"}, role, reasons)
+        kit = ref.get("kit") if ref.get("kit") in KIT_SYN else "808"
+        if pk:
+            reasons.append(f"{K.ROLE_NAMES.get(role, role)}: семпловий набір «{pk}» ще не зібрано, звучить синтезований набір «{kit}»")
+        return {"type": "drums", "kit": kit, "pads": {}}, 0
+    reasons.append(f"{role}: невідомий тип інструмента, використано синтезатор")
+    return {"type": "synth", "preset": FALLBACK_SYNTH.get(role, "Плак"), "params": None}, ROLE_PROGRAM.get(role, 0)
+
+
+def _fx(lst: list, ids: dict | None = None) -> list:
+    out = []
+    for i, it in enumerate(lst):
+        typ, preset = it[0], it[1]
+        fx = {"id": f"fxa{i}{abs(hash((typ, preset))) % 10000}", "type": typ, "on": True, "params": None, "preset": preset}
+        if len(it) > 2 and str(it[2]).startswith("@"):
+            src = (ids or {}).get(str(it[2])[1:])
+            if not src:
+                continue
+            fx["source"] = src
+        out.append(fx)
+    return out
+
+
+def _beats(tick: int, ppq: int) -> float:
+    return round(tick / ppq, 5)
+
+
+def analysis_from_spec(spec: dict) -> tuple[list, list]:
+    ppq = spec["ppq"]
+    bpb = spec["meter"]["numerator"]
+    chords = [{"start_beat": _beats(c["start_tick"], ppq), "end_beat": _beats(c["end_tick"], ppq), "label": c["label"], "root": c["root"], "kind": c["kind"]}
+              for c in spec["chords"]]
+    groups, sections = {}, []
+    for s in spec["sections"]:
+        g = groups.setdefault(s["kind"], chr(ord("A") + len(groups)))
+        sections.append({"start_bar": s["start_tick"] // (ppq * bpb), "end_bar": s["end_tick"] // (ppq * bpb), "group": g, "kind": s["ui_kind"],
+                         "name": s["name"], "name_ua": s["name_ua"], "color": s["color"], "energy": s["energy"], "arr_kind": s["kind"]})
+    return chords, sections
+
+
+def gens_and_tracks(spec: dict, pdir: Path, reasons: list, period: float, end_beats: float) -> tuple[list, dict]:
+    ppq = spec["ppq"]
+    gens, tracks = [], {}
+    ids = {t["role"]: t["id"] for t in spec["tracks"]}
+    for t in spec["tracks"]:
+        inst, program = resolve_instrument(pdir, t["instrument_ref"], t["role"], reasons)
+        notes = [[_beats(n["start_tick"], ppq), _beats(n["duration_tick"], ppq), n["pitch"], n["velocity"]] for n in t["notes"]]
+        gens.append({"id": t["id"], "name": t["name"], "color": t["color"], "role": t["role"], "is_drums": t["role"] in ("drums", "perc"),
+                     "program": program, "notes": notes, "arr": {"role": t["role"], "locked": False, "ref": t["instrument_ref"]},
+                     "spec": {"type": "arr", "style": spec["genre"], "role": t["role"]}})
+        tracks[t["id"]] = {"vol": t["mix"]["vol"], "pan": t["mix"]["pan"], "mute": False, "solo": False, "mode": "midi", "fx": _fx(t["fx"], ids), "inst": inst,
+                           "mfx": [{"type": "glide", "on": True, "time": 0.07}] if t.get("glide") else None, "source": None, "notes": None,
+                           "sends": {k: v for k, v in t["sends"].items() if v > -59}, "auto": copy.deepcopy(t["automation"]),
+                           "clips": [{"id": f"c_{t['id']}", "start": 0, "src": 0, "dur": round((end_beats + 16) * period, 4), "gain": 0, "fi": 5e-3, "fo": 5e-3, "mute": False}]}
+        if tracks[t["id"]]["mfx"] is None:
+            del tracks[t["id"]]["mfx"]
+    return gens, tracks
+
+
+def spec_meta(spec: dict) -> dict:
+    meta = {k: v for k, v in spec.items() if k not in ("tracks",)}
+    meta["track_refs"] = {t["id"]: {"role": t["role"], "ref": t["instrument_ref"]} for t in spec["tracks"]}
+    return meta
+
+
+def _unique_pid(title: str, bpm: float, bpb: int, tonic: int, mode: str, bars: int) -> str:
+    from .. import extras as X
+
+    return X.create_empty(title, bpm, bpb, tonic, mode, bars)
+
+
+def commit(spec: dict, progress=None) -> dict:
+    say = progress or (lambda f, m=None: None)
+    bpb = spec["meter"]["numerator"]
+    bars = spec["total_ticks"] // (spec["ppq"] * bpb)
+    say(0.05, "Створюю проєкт…")
+    pid = _unique_pid(spec["title"], spec["bpm"], bpb, spec["key"]["tonic"], spec["key"]["mode"], bars)
+    pdir = P.workspace() / pid
+    try:
+        p = P.load_project(pid)
+        chords, sections = analysis_from_spec(spec)
+        p["analysis"]["chords"] = chords
+        p["analysis"]["sections"] = sections
+        p["mode"] = "arranged"
+        p["arranged"] = {"engine": spec["engine"], "genre": spec["genre"], "seed": spec["seed"]}
+        write_json(pdir / "project.json", p)
+        say(0.2, "Готую інструменти…")
+        reasons = list(spec["provenance"].get("fallbacks") or [])
+        b = P.build(pid)
+        period = 60.0 / spec["bpm"]
+        end_beats = spec["total_ticks"] / spec["ppq"]
+        gens, tracks = gens_and_tracks(spec, pdir, reasons, period, end_beats)
+        say(0.85, "Записую мікс…")
+        mix = {"v": 1, "timingKey": f"{b['timing']['bpm']:.4f}|{b['timing']['pad']:.4f}", "tracks": tracks, "clones": [], "gens": gens,
+               "buses": [{**bb, "fx": _fx(bb["fx"])} for bb in spec["buses"]], "master": {"vol": 0, "fx": _fx(spec["master_fx"])},
+               "arr": {"meta": spec_meta(spec), "fallbacks": reasons, "version": 1}}
+        write_json(pdir / "mix.json", mix, None)
+        adir = pdir / "arrange"
+        adir.mkdir(exist_ok=True)
+        write_json(adir / "spec_v1.json", spec, None)
+        say(1.0, "Готово")
+        return {"pid": pid, "fallbacks": reasons, "warnings": spec.get("warnings", []), "report": spec.get("report", {})}
+    except Exception:
+        shutil.rmtree(pdir, ignore_errors=True)
+        raise

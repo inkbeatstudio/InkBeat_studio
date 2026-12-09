@@ -386,8 +386,12 @@ def create_empty(title: str, bpm: float, bpb: int, tonic: int, mode: str, bars: 
     tonic = int(tonic or 0) % 12
     mode = "minor" if mode == "minor" else "major"
     title = P.slugify((title or "").strip() or "Новий трек")
-    pid = time.strftime("%Y%m%d-%H%M%S") + "-" + re.sub(r"\W+", "-", title.lower(), flags=re.UNICODE)[:30]
+    base = time.strftime("%Y%m%d-%H%M%S") + "-" + re.sub(r"\W+", "-", title.lower(), flags=re.UNICODE)[:30]
+    pid, n = base, 2
+    while (P.workspace() / pid).exists():
+        pid, n = f"{base}-{n}", n + 1
     pdir = P.workspace() / pid
+    pdir.mkdir(parents=True)
     for sub in ("stems", "preview", "cache"):
         (pdir / sub).mkdir(parents=True, exist_ok=True)
     period = 60.0 / bpm

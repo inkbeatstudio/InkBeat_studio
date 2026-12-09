@@ -366,12 +366,14 @@ async function openSongStudio(opts = {}) {
     </div>` : "";
   const m = sgModal("sg-song", "Студія пісень", `${warn}${idea}${tierBox}
     <div class="seg sg-modes" id="sgg-mode" data-hint="Що створити">
+      <button data-task="arrange" data-hint="Редагований проєкт: MIDI-ноти, інструменти, семпли, ефекти й автоматизація — усе можна правити. Працює без нейромережі й без інтернету">Редагований проєкт</button>
       <button data-task="text2music" data-v="1">Пісня з вокалом</button>
       <button data-task="text2music" data-v="0">Інструменталка</button>
       <button data-task="cover" data-hint="Нова версія пісні в іншому стилі: та сама мелодія й структура, нове звучання. Можна взяти відкритий проєкт або будь-який аудіофайл">Кавер на пісню</button>
       <button data-task="hum" data-hint="Наспівайте або насвистіть мелодію — InkBeat зробить з неї повноцінну пісню з аранжуванням у вибраному стилі">З мого наспіву</button>
     </div>
     ${sgPresetsHtml()}
+    ${typeof arrPanelHtml === "function" ? arrPanelHtml(st) : ""}
     <div class="sg-row sg-coversrc">
       <span class="muted small">Пісня для кавера:</span>
       ${inProj ? `<label class="sg-radio"><input type="radio" name="sgc-from" value="proj" ${st.coverFrom === "proj" ? "checked" : ""}> Відкритий проєкт «${escapeHtml(S.B.project.title || "")}»</label>` : ""}
@@ -421,7 +423,19 @@ async function openSongStudio(opts = {}) {
     $(".sg-coversrc", m).hidden = st.task !== "cover";
     $("#sgc-pick", m).hidden = st.coverFrom !== "file";
     $("#sgc-stat", m).hidden = st.coverFrom !== "file";
-    $("#sgg-dur", m).closest("label").hidden = st.task !== "text2music";
+    $("#sgg-dur", m).closest("label").hidden = st.task !== "text2music" && st.task !== "arrange";
+    const arr = st.task === "arrange";
+    const ap = $("#sga-panel", m);
+    if (ap) ap.hidden = !arr;
+    for (const sel of [".sg-idea", ".sg-tier", ".sg-voice", ".sg-enr", ".sg-col.sg-vonly"]) { const el = $(sel, m); if (el) el.classList.toggle("sga-hide", arr); }
+    const wq = $(".sg-warn:not(.soft)", m);
+    if (wq) wq.classList.toggle("sga-hide", arr);
+    $("#sgg-steps", m).closest("label").classList.toggle("sga-hide", arr);
+    $$(".sg-chips.sg-vonly", m).forEach((x) => x.classList.toggle("sga-hide", arr));
+    const go = $("#sgg-go", m);
+    go.textContent = tr(arr ? "Створити проєкт" : "Створити");
+    go.disabled = arr ? false : !o.ready;
+    if (arr) return;
     const hum = st.task === "hum", tim = vocalOn && !hum && $("#sgg-tim", m).checked, mine = vocalOn && $("#sgg-mine", m).checked;
     $(".sg-tim", m).hidden = hum || !vocalOn;
     $(".sg-mine-on", m).hidden = !vocalOn;
@@ -581,7 +595,9 @@ async function openSongStudio(opts = {}) {
   $("#sgi-plan", m).onclick = () => runPlan(false);
   $("#sgi-auto", m).onclick = () => runPlan(true);
   $("#sgi-q", m).onkeydown = (e) => { if (e.key === "Enter") runPlan(false); };
+  if (typeof arrBind === "function") arrBind(st, m);
   $("#sgg-go", m).onclick = async () => {
+    if (st.task === "arrange") return arrGo(st, m);
     const btn = $("#sgg-go", m), bar = $("#sgg-bar", m), res = $("#sgg-res", m);
     Object.assign(st, { title: $("#sgg-title", m).value.trim(), prompt: $("#sgg-prompt", m).value.trim(), lyrics: $("#sgg-lyrics", m).value, lang: $("#sgg-lang", m).value,
       duration: +$("#sgg-dur", m).value, bpm: +$("#sgg-bpm", m).value || null, key: $("#sgg-key", m).value || null, steps: +$("#sgg-steps", m).value,
@@ -728,7 +744,7 @@ async function openMyVoice(t) {
   };
 }
 function sgTrackItems(t) {
-  const out = [];
+  const out = typeof arrTrackItems === "function" ? arrTrackItems(t) : [];
   if (typeof openRegen === "function") out.push(["Перегенерувати доріжку…", () => openRegen({ tid: t.id })]);
   if (t.has_audio && (typeof rgRoleOf !== "function" || rgRoleOf(t) === "vocals")) out.push(["Заспівати моїм голосом…", () => openMyVoice(t)]);
   if (t.has_audio) {

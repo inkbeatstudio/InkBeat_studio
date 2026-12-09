@@ -1,0 +1,89 @@
+from __future__ import annotations
+
+ELECTRONIC = {"house", "techno", "trance", "dnb", "dubstep", "trap", "pop", "latin", "afro"}
+PUMP = {"house", "techno", "trance", "dubstep", "dnb"}
+
+ROLE_MIX = {
+    "drums": {"vol": -2.0, "pan": 0.0, "rev": -60, "dly": -60},
+    "perc": {"vol": -10.0, "pan": 0.3, "rev": -22, "dly": -60},
+    "bass": {"vol": -3.0, "pan": 0.0, "rev": -60, "dly": -60},
+    "chords": {"vol": -7.0, "pan": -0.12, "rev": -16, "dly": -60},
+    "pad": {"vol": -11.0, "pan": 0.0, "rev": -12, "dly": -60},
+    "arp": {"vol": -12.0, "pan": 0.35, "rev": -16, "dly": -14},
+    "lead": {"vol": -5.0, "pan": 0.0, "rev": -15, "dly": -16},
+    "counter": {"vol": -10.0, "pan": -0.3, "rev": -13, "dly": -60},
+    "fx": {"vol": -13.0, "pan": 0.0, "rev": -10, "dly": -60},
+}
+TARGET_DB = {"drums": 0.0, "bass": -1.5, "chords": -7.0, "pad": -11.0, "lead": -4.0, "arp": -10.0, "counter": -10.0, "perc": -11.0, "fx": -12.0}
+
+
+def chain(role: str, arch: str, inst: dict) -> list:
+    acoustic = inst.get("engine") in ("gm", "gmkit")
+    if role == "drums":
+        if acoustic:
+            return [["transient", "Більше кімнати" if arch in ("ballad", "folk", "cine") else "Панчеві барабани"], ["eq", "Яскравіше"], ["comp", "Барабани: удар"]]
+        return [["transient", "Панчеві барабани"], ["eq", "Яскравіше"], ["comp", "Барабани: удар"]] + ([["drive", "Барабани: агресія"]] if arch in ("trap", "dubstep", "dnb", "techno") else [])
+    if role == "perc":
+        return [["eq", "Яскравіше"]]
+    if role == "bass":
+        c = [["eq", "Бас: щільний низ"], ["comp", "Бас: рівний"]]
+        if arch in ("trap", "dubstep", "dnb", "techno") and not acoustic:
+            c.append(["drive", "Теплий бас"])
+        return c + [["stereo", "Моно"], ["duck", "Бас під бочку", "@drums"]]
+    if role == "chords":
+        c = [["eq", "Прибрати каламуть"]] + ([["duck", "Пади: дихання", "@drums"]] if arch in PUMP else [])
+        if not acoustic:
+            c.append(["chorus", "Легкий"])
+        if inst.get("program") in (4, 5) or "Rhodes" in str(inst.get("preset", "")):
+            c.append(["tremolo", "Rhodes"])
+        return c + ([["stereo", "Широко"]] if not acoustic else [])
+    if role == "pad":
+        return [["eq", "Прибрати каламуть"], ["chorus", "Широкий пад"], ["stereo", "Широко"]] + ([["duck", "EDM-помпа" if arch in ("house", "trance", "dubstep") else "Пади: дихання", "@drums"]] if arch in PUMP else [])
+    if role == "arp":
+        return [["filter", "Тонкий (HP)"], ["stereo", "Широко"]]
+    if role == "lead":
+        return [["eq", "Яскравіше"]] + ([["chorus", "Легкий"]] if not acoustic else [])
+    if role == "counter":
+        return [["eq", "Прибрати каламуть"]]
+    return []
+
+
+def buses(arch: str) -> list:
+    rev = "Кімната" if arch in ("trap", "techno", "latin", "afro") else "Собор" if arch == "cine" else "Зал"
+    return [{"id": "bus_rev", "name": "Ревер", "color": "#38bdf8", "kind": "reverb", "fx": [["reverb", rev]], "vol": 0.0, "pan": 0.0, "mute": False},
+            {"id": "bus_dly", "name": "Дилей", "color": "#a78bfa", "kind": "delay", "fx": [["delay", "Ефірний"]], "vol": -2.0, "pan": 0.0, "mute": False}]
+
+
+def master() -> list:
+    return [["eq", "Тепліше"], ["mbcomp", "Master: склеїти"], ["limiter", "Master: делікатно"]]
+
+
+def automation(spec: dict, role: str, arch: str) -> dict:
+    ppq = spec["ppq"]
+    bpb = spec["meter"]["numerator"]
+    secs = spec["sections"]
+    auto = {"vol": [], "cut": []}
+    for i, s in enumerate(secs):
+        a = s["start_bar"] * bpb
+        b = (s["start_bar"] + s["bars"]) * bpb
+        if s["kind"] in ("build", "prechorus") and role in ("chords", "pad", "arp", "lead") and s["bars"] >= 4:
+            auto["cut"] += ([[a - 0.01, 20000.0]] if a > 0 else []) + [[a, 1500.0], [b - 0.25, 16000.0], [b, 20000.0]]
+        if s["kind"] == "intro" and i == 0 and role in ("pad", "chords", "arp") and s["bars"] >= 2:
+            auto["vol"] += [[0.0, -30.0], [min(b, 2 * bpb), 0.0]]
+        if s["kind"] == "outro" and i == len(secs) - 1 and s["bars"] >= 2:
+            fade = min(4, s["bars"]) * bpb
+            auto["vol"] += [[b - fade, 0.0], [b, -40.0]]
+    for k in auto:
+        auto[k].sort(key=lambda x: x[0])
+        dedup = []
+        for p in auto[k]:
+            if dedup and abs(dedup[-1][0] - p[0]) < 1e-6:
+                dedup[-1] = p
+            else:
+                dedup.append(p)
+        auto[k] = dedup
+        if auto[k] and k == "cut":
+            last = auto[k][-1]
+            if last[1] < 20000:
+                auto[k].append([last[0] + 0.01, 20000.0])
+    return {k: v for k, v in auto.items() if v}

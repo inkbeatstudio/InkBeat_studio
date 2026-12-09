@@ -1,0 +1,81 @@
+from __future__ import annotations
+
+import random
+
+from . import theory as T
+from .profiles import PROG
+
+SECTION_PROG = {"intro": 0, "verse": 0, "prechorus": 2, "build": 2, "chorus": 1, "drop": 1, "breakdown": 2, "bridge": 3, "outro": 0}
+
+
+def choose_progressions(profile: dict, mode: str, rng: random.Random) -> dict:
+    bank = PROG[profile["prog"]["minor" if mode == "minor" else "major"]]
+    order = list(range(len(bank)))
+    rng.shuffle(order)
+    picks = {}
+    main = bank[order[0]]
+    hook = bank[order[1 % len(bank)]]
+    alt = bank[order[2 % len(bank)]]
+    br = bank[order[3 % len(bank)]] if len(bank) > 3 else list(reversed(alt))
+    for kind, idx in SECTION_PROG.items():
+        picks[kind] = [main, hook, alt, br][idx]
+    if profile.get("form") in ("club", "bass"):
+        picks["intro"] = picks["drop"]
+        picks["outro"] = picks["drop"]
+        picks["breakdown"] = picks["drop"] if rng.random() < 0.6 else picks["breakdown"]
+        picks["build"] = picks["drop"]
+    return picks
+
+
+def build_chords(sections: list[dict], profile: dict, tonic: int, mode: str, bpb: int, ppq: int, rng: random.Random, locked: list | None = None) -> list[dict]:
+    if locked:
+        return [dict(c) for c in locked]
+    picks = choose_progressions(profile, mode, rng)
+    hr = max(1, int(profile.get("hr") or 1))
+    bar = bpb * ppq
+    out = []
+    for s in sections:
+        prog = picks.get(s["kind"]) or picks["verse"]
+        n = s["bars"]
+        span = hr if n >= len(prog) * hr else max(1, n // max(1, len(prog)))
+        if n < len(prog):
+            span = 1
+        b = 0
+        i = 0
+        while b < n:
+            tok = prog[i % len(prog)]
+            root, kind = T.degree_chord(tonic, mode, tok)
+            ln = min(span, n - b)
+            if s["kind"] in ("prechorus", "build") and b + ln >= n and ln >= 1 and mode == "minor" and profile.get("form") not in ("club", "bass"):
+                root, kind = T.degree_chord(tonic, mode, "V")
+            st = (s["start_bar"] + b) * bar
+            out.append({"start_tick": st, "end_tick": st + ln * bar, "root": root, "quality": kind, "section": s["id"]})
+            b += ln
+            i += 1
+    merged = []
+    for c in out:
+        if merged and merged[-1]["root"] == c["root"] and merged[-1]["quality"] == c["quality"] and merged[-1]["section"] == c["section"] and (c["end_tick"] - merged[-1]["start_tick"]) <= 4 * bar:
+            merged[-1]["end_tick"] = c["end_tick"]
+        else:
+            merged.append(c)
+    prev = None
+    for c in merged:
+        c["voicing"] = T.voice(c["root"], c["quality"], prev, 53, 77, 4)
+        prev = c["voicing"]
+        lab, kind = T.chord_label(c["root"], c["quality"])
+        c["label"], c["kind"] = lab, kind
+    return merged
+
+
+def chord_at(chords: list[dict], tick: int) -> dict:
+    lo, hi = 0, len(chords) - 1
+    while lo <= hi:
+        m = (lo + hi) // 2
+        c = chords[m]
+        if tick < c["start_tick"]:
+            hi = m - 1
+        elif tick >= c["end_tick"]:
+            lo = m + 1
+        else:
+            return c
+    return chords[max(0, min(len(chords) - 1, lo))]

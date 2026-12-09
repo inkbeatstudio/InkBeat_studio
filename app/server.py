@@ -1335,7 +1335,7 @@ def _bg(fn):
 
     def work():
         try:
-            job["result"] = fn(lambda f: job.__setitem__("progress", float(f)))
+            job["result"] = fn(lambda f, m=None: (job.__setitem__("progress", float(f)), m and job.__setitem__("stage", str(m))))
             job["progress"] = 1.0
             job["status"] = "done"
         except Exception as e:
@@ -1755,6 +1755,201 @@ def song_file(name):
     return send_file(f, mimetype="audio/wav", conditional=True)
 
 
+ARR_LOCK = threading.Semaphore(1)
+
+
+def _arr_req(data: dict) -> dict:
+    keys = ("prompt", "preset", "title", "bpm", "key", "meter", "seconds", "energy", "complexity", "humanize", "seed", "exclude", "pump")
+    req = {k: data.get(k) for k in keys if data.get(k) not in (None, "")}
+    if isinstance(req.get("exclude"), list):
+        req["exclude"] = [str(x) for x in req["exclude"]][:9]
+    for k in ("prompt", "title", "preset", "key"):
+        if k in req:
+            req[k] = str(req[k])[:600]
+    return req
+
+
+@app.post("/api/arrange/plan")
+def arrange_plan():
+    from .engine import arranger as AR
+    from .engine.arranger import engine as AE, profiles as APR
+
+    data = request.get_json(force=True) or {}
+    try:
+        spec = AR.plan(_arr_req(data))
+    except AR.SpecError as e:
+        return jsonify({"error": str(e)}), 400
+    prof = APR.get(spec["genre"])
+    act = AE.active_roles(spec, prof)
+    roles = [r for r in AR.ROLES if any(r in v for v in act.values())]
+    from .engine.arranger import contracts as AK
+
+    kits = {"808": "808 (синтез)", "909": "909 (синтез)", "trap": "Трап (синтез)", "electro": "Електро (синтез)", "perc": "Перкусія (синтез)",
+            "lofi": "Лоу-фай (синтез)", "rock": "Рок (синтез)", "acoustic": "Акустичний (синтез)"}
+    inst = {r: (prof["inst"][r].get("name") or prof["inst"][r].get("preset") or kits.get(prof["inst"][r].get("kit"), prof["inst"][r].get("kit"))) for r in roles}
+    bar = spec["meter"]["numerator"] * spec["ppq"]
+    return jsonify({"genre": spec["genre"], "genre_name": spec["genre_name"], "bpm": spec["bpm"], "key": spec["key"]["name"], "meter": spec["meter"],
+                    "seconds": spec["actual_seconds"], "target": spec["target_seconds"], "seed": spec["seed"],
+                    "sections": [{"name": s["name_ua"], "kind": s["kind"], "bars": (s["end_tick"] - s["start_tick"]) // bar, "energy": s["energy"], "color": s["color"],
+                                  "roles": act[s["id"]]} for s in spec["sections"]],
+                    "chords": [c["label"] for c in spec["chords"][:16]], "roles": [{"role": r, "name": AK.ROLE_NAMES[r], "inst": inst[r]} for r in roles]})
+
+
+@app.post("/api/arrange/generate")
+def arrange_generate():
+    from .engine import arranger as AR
+    from .engine.arranger import adapter as AD
+
+    data = request.get_json(force=True) or {}
+    req = _arr_req(data)
+    n = max(1, min(3, int(data.get("variants") or 1)))
+    try:
+        first = AR.plan(req)
+    except AR.SpecError as e:
+        return jsonify({"error": str(e)}), 400
+    req["seed"] = first["seed"]
+
+    def run(progress):
+        if not ARR_LOCK.acquire(timeout=1):
+            raise RuntimeError("Уже створюється інший проєкт. Дочекайтеся завершення.")
+        try:
+            out = []
+            for i in range(n):
+                r = dict(req, seed=(req["seed"] + i * 7919) & 0x7FFFFFFF)
+                if n > 1:
+                    r["title"] = f"{req.get('title') or first['title']} · варіант {i + 1}"
+                base = i / n
+                pre = f"Варіант {i + 1} з {n}: " if n > 1 else ""
+                progress(base + 0.02 / n, pre + "Складаю форму, гармонію й партії…")
+                spec = AR.generate(r)
+                progress(base + 0.15 / n, pre + "Партії готові, перевіряю ноти…")
+                res = AD.commit(spec, lambda f, m=None: progress(base + (0.15 + 0.85 * f) / n, pre + (m or "")))
+                res.update(title=spec["title"], seed=spec["seed"], genre=spec["genre_name"], bpm=spec["bpm"], key=spec["key"]["name"], seconds=spec["actual_seconds"])
+                out.append(res)
+            return {"projects": out}
+        finally:
+            ARR_LOCK.release()
+
+    return _bg(run)
+
+
+def _arr_meta(d: Path) -> tuple[dict, dict]:
+    from .engine.jsonio import read_json
+
+    mix = read_json(d / "mix.json", {}) or {}
+    meta = (mix.get("arr") or {}).get("meta")
+    return mix, meta
+
+
+@app.post("/api/project/<pid>/arrange/regen")
+def arrange_regen(pid):
+    from .engine.arranger import engine as AE
+
+    d = _pdir(pid)
+    data = request.get_json(force=True) or {}
+    mix, meta = _arr_meta(d)
+    if not meta:
+        return jsonify({"error": "Цей проєкт створено не генератором партій. Скористайтеся «Додати партії»."}), 400
+    role = str(data.get("role") or "")
+    roles = [r for r in (data.get("roles") or [role]) if r]
+    secs = data.get("sections") or None
+    seed = int(data.get("seed") or 0) or None
+    spec = dict(meta)
+    spec["exclude"] = []
+    if isinstance(data.get("complexity"), (int, float)):
+        spec["complexity"] = max(0.0, min(1.0, float(data["complexity"])))
+    try:
+        parts = AE.compose(spec, roles=roles, section_ids=secs, seed=seed)
+    except Exception as e:
+        return jsonify({"error": f"Не вдалося перегенерувати: {e}"}), 400
+    ppq = spec["ppq"]
+    ranges = [[s["start_tick"] / ppq, s["end_tick"] / ppq] for s in spec["sections"] if not secs or s["id"] in secs]
+    return jsonify({"parts": [{"role": p["role"], "notes": [[round(n[0] / ppq, 5), round(n[1] / ppq, 5), n[2], n[3]] for n in p["notes"]]} for p in parts],
+                    "ranges": ranges})
+
+
+@app.post("/api/project/<pid>/arrange/add")
+def arrange_add(pid):
+    from .engine.arranger import adapter as AD, engine as AE, mixplan as AMP, profiles as APR, contracts as AK
+    from .engine.arranger import theory as ATH
+
+    d = _pdir(pid)
+    data = request.get_json(force=True) or {}
+    b = P.build(Path(pid).name)
+    tm = b["timing"]
+    roles = [r for r in (data.get("roles") or []) if r in AK.ROLES][:9]
+    if not roles:
+        return jsonify({"error": "Виберіть, які партії додати."}), 400
+    chords = [c for c in b["chords"] if c.get("label") != "N" and c["end"] > c["start"]]
+    if not chords:
+        return jsonify({"error": "У проєкті немає акордів. Додайте акорди на доріжці акордів або створіть проєкт генератором."}), 400
+    pid_prof = APR.match(str(data.get("prompt") or ""), data.get("preset"))
+    prof = APR.get(pid_prof)
+    ppq = AK.PPQ
+    bpb = int(tm["bpb"])
+    padb = float(tm.get("pad") or 0) / float(tm["period"])
+    chords = [{**c, "start": max(0.0, c["start"] - padb), "end": max(0.0, c["end"] - padb)} for c in chords]
+    end_beat = max(float(b.get("end_beat") or 0) - padb, max(c["end"] for c in chords))
+    bars = max(1, int(-(-end_beat // bpb)))
+    total = bars * bpb * ppq
+    secs_src = [{**s0, "start": max(0.0, s0["start"] - padb), "end": max(0.0, s0["end"] - padb)} for s0 in (b.get("sections") or [])] or [{"start": 0, "end": bars * bpb, "kind": "verse", "name_ua": "Пісня"}]
+    sections, pos = [], 0
+    for i, s0 in enumerate(secs_src):
+        st = int(round(s0["start"] / bpb)) * bpb * ppq
+        en = int(round(s0["end"] / bpb)) * bpb * ppq if i < len(secs_src) - 1 else total
+        st, en = max(pos, st), max(max(pos, st) + bpb * ppq, min(total, en))
+        if st > pos:
+            sections.append({"id": f"g{i}", "kind": "verse", "start_tick": pos, "end_tick": st, "energy": 0.6})
+        k = s0.get("arr_kind") or {"chorus": "chorus", "prechorus": "prechorus", "bridge": "bridge", "intro": "intro", "outro": "outro"}.get(s0.get("kind"), "verse")
+        sections.append({"id": f"s{i}", "kind": k, "start_tick": st, "end_tick": en, "energy": float(s0.get("energy") or {"chorus": 0.95, "intro": 0.35, "outro": 0.35, "bridge": 0.55}.get(k, 0.65))})
+        pos = en
+        if pos >= total:
+            break
+    if pos < total:
+        sections.append({"id": "tail", "kind": "outro", "start_tick": pos, "end_tick": total, "energy": 0.35})
+    for s in sections:
+        s["start_bar"] = s["start_tick"] // (bpb * ppq)
+        s["bars"] = max(1, (s["end_tick"] - s["start_tick"]) // (bpb * ppq))
+    cl, cpos = [], 0
+    for c in chords:
+        st = max(cpos, int(round(c["start"] * ppq)))
+        en = int(round(c["end"] * ppq))
+        if en <= st:
+            continue
+        if st > cpos and cl:
+            cl[-1]["end_tick"] = st
+        elif st > cpos:
+            st = cpos
+        q = c["kind"] if c["kind"] in ATH.QUALITY else ""
+        cl.append({"start_tick": st, "end_tick": en, "root": int(c["root"]) % 12, "quality": q, "label": c["label"], "kind": c["kind"]})
+        cpos = en
+    if cl:
+        cl[-1]["end_tick"] = max(cl[-1]["end_tick"], total)
+        cl[0]["start_tick"] = 0
+    key = b.get("key") or {}
+    spec = {"schema_version": AK.SCHEMA_VERSION, "ppq": ppq, "bpm": tm["bpm"], "meter": {"numerator": bpb, "denominator": 4},
+            "key": {"tonic": int(key.get("tonic", 0)), "mode": "minor" if key.get("mode") == "minor" else "major"}, "total_ticks": total,
+            "sections": sections, "chords": cl, "genre": pid_prof, "seed": int(data.get("seed") or 0) or int(time.time()) & 0xFFFFFF,
+            "complexity": 0.55, "humanize": 0.5, "exclude": [], "pump": False}
+    try:
+        parts = AE.compose(spec, roles=roles)
+    except Exception as e:
+        return jsonify({"error": f"Не вдалося скласти партії: {e}"}), 400
+    reasons = []
+    out = []
+    for p in parts:
+        if not p["notes"]:
+            continue
+        r = p["role"]
+        inst, program = AD.resolve_instrument(d, prof["inst"][r], r, reasons)
+        mixd = AMP.ROLE_MIX[r]
+        out.append({"role": r, "name": AK.ROLE_NAMES[r], "color": AK.ROLE_COLORS[r], "program": program, "is_drums": r in ("drums", "perc"),
+                    "notes": [[round(n[0] / ppq + padb, 5), round(n[1] / ppq, 5), n[2], n[3]] for n in p["notes"]],
+                    "inst": inst, "fx": AD._fx(AMP.chain(r, prof["arch"], prof["inst"][r])), "vol": mixd["vol"], "pan": mixd["pan"],
+                    "glide": r == "bass" and str(prof["bass"]).startswith("808")})
+    return jsonify({"parts": out, "fallbacks": reasons, "genre": prof["name"]})
+
+
 @app.get("/api/process/<jid>")
 def process_status(jid):
     j = PROC_JOBS.get(jid)
@@ -1971,6 +2166,9 @@ def project_midi(pid):
     d = _pdir(pid)
     ex = d / "export"
     mids = sorted(ex.rglob("* - all tracks.mid")) if ex.exists() else []
+    mix = d / "mix.json"
+    if mids and mix.exists() and mix.stat().st_mtime > mids[0].stat().st_mtime:
+        mids = []
     if not mids:
         P.export(pid)
         mids = sorted(ex.rglob("* - all tracks.mid"))

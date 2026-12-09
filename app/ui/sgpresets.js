@@ -209,7 +209,7 @@ function sgPresetsBind(st, m, o, api2) {
     }
     $("#sgg-prompt", m).value = p.p[st.pvar];
     st.planned = p.p[st.pvar];
-    if (st.task === "text2music") {
+    if (st.task === "text2music" || st.task === "arrange") {
       $("#sgg-bpm", m).value = p.bpm[0] + Math.round(Math.random() * (p.bpm[1] - p.bpm[0]));
       const ks = $("#sgg-key", m), k = pick(p.keys);
       if (![...ks.options].some((x) => x.value === k)) ks.add(new Option(k, k));

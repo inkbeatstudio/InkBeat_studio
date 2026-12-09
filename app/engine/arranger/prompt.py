@@ -1,0 +1,59 @@
+from __future__ import annotations
+
+import re
+
+UA_NOTES = {"до": 0, "ре": 2, "мі": 4, "фа": 5, "соль": 7, "сіль": 7, "ля": 9, "сі": 11}
+ROLE_WORDS = {
+    "drums": ("барабан", "ударн", "drums", "drum"), "bass": ("бас", "bass", "808"), "lead": ("мелоді", "лід", "lead", "melody"),
+    "pad": ("пад", "pad"), "arp": ("арпедж", "arp"), "chords": ("акорд", "піаніно", "гітар", "chords", "piano", "guitar"),
+    "perc": ("перкус", "perc", "шейкер"), "counter": ("струнн", "strings", "контрмелод"), "fx": ("райзер", "ефект", "переход", "fx", "riser"),
+}
+
+
+def parse(text: str) -> dict:
+    t = (text or "").strip()
+    low = t.lower()
+    out: dict = {}
+    m = re.search(r"(\d{2,3})\s*(?:bpm|бпм|уд\.?\s*/?\s*хв|ударів)", low) or re.search(r"(?:bpm|темп)\s*[:=]?\s*(\d{2,3})", low)
+    if m:
+        out["bpm"] = int(m.group(1))
+    m = re.search(r"\b([a-g])\s*(#|b|♯|♭)?\s*(minor|major|min|maj|moll|dur|m)\b", low)
+    if m:
+        acc = {"♯": "#", "♭": "b"}.get(m.group(2) or "", m.group(2) or "")
+        mode = "minor" if m.group(3) in ("minor", "min", "moll", "m") else "major"
+        out["key"] = f"{m.group(1).upper()}{acc} {mode}"
+    else:
+        m = re.search(r"\b(до|ре|мі|фа|соль|сіль|ля|сі)\s*(дієз|бемоль)?\s*(мінор|мажор)", low)
+        if m:
+            pc = (UA_NOTES[m.group(1)] + (1 if m.group(2) == "дієз" else -1 if m.group(2) == "бемоль" else 0)) % 12
+            names = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
+            out["key"] = f"{names[pc]} {'minor' if m.group(3) == 'мінор' else 'major'}"
+    m = re.search(r"(\d+(?:[.,]\d+)?)\s*(хв|min|хвилин)", low)
+    if m:
+        out["seconds"] = float(m.group(1).replace(",", ".")) * 60
+    m2 = re.search(r"(\d{1,3})\s*(с|сек|секунд|s|sec)\b", low)
+    if m2 and "seconds" not in out:
+        out["seconds"] = float(m2.group(1))
+    m = re.search(r"\b([2-7])\s*/\s*([248])\b", low)
+    if m:
+        out["meter"] = [int(m.group(1)), int(m.group(2))]
+    if any(w in low for w in ("спокійн", "ніжн", "м'як", "мʼяк", "calm", "soft", "chill", "сумн")):
+        out["energy"] = 0.45
+    if any(w in low for w in ("енергійн", "агресив", "потужн", "важк", "aggressive", "energetic", "hard", "heavy", "бойов")):
+        out["energy"] = 0.9
+    if any(w in low for w in ("простий", "простіш", "мінімал", "minimal", "simple")):
+        out["complexity"] = 0.3
+    if any(w in low for w in ("складн", "насичен", "багат", "complex", "rich")):
+        out["complexity"] = 0.8
+    excl = []
+    for role, words in ROLE_WORDS.items():
+        for w in words:
+            if re.search(r"(?<!\w)(без|no|without)\s+(\w+\s+)?" + re.escape(w), low):
+                excl.append(role)
+                break
+    if excl:
+        out["exclude"] = sorted(set(excl))
+    m = re.search(r"(?:два|2|two)\s+(?:дропи|drops)", low)
+    if m:
+        out["drops"] = 2
+    return out

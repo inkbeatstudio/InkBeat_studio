@@ -47,6 +47,7 @@ function syncMix() {
     saveMix();
   }
   S.mix.timingKey = timingKey();
+  if (typeof arrHydrate === "function" && arrHydrate(S.mix)) saveMix();
   for (const t of tracksAll()) if (!S.mix.tracks[t.id]) S.mix.tracks[t.id] = defaultTrackMix(t);
   _arrCache.clear();
 }

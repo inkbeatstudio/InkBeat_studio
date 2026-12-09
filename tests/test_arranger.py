@@ -1,0 +1,287 @@
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+os.environ["HOME"] = os.environ.get("INKBEAT_TEST_HOME") or tempfile.mkdtemp(prefix="inkbeat_create_")
+os.environ["USERPROFILE"] = os.environ["HOME"]
+
+import pytest
+
+HOST = {"Host": "127.0.0.1:47800"}
+OWN = {**HOST, "Origin": "http://127.0.0.1:47800", "Sec-Fetch-Site": "same-origin"}
+
+
+def _gen(**kw):
+    from app.engine import arranger as A
+
+    kw.setdefault("seed", 7)
+    return A.generate(kw)
+
+
+def test_same_seed_same_song_and_new_seed_differs():
+    a, b, c = _gen(preset="Трап", seconds=60), _gen(preset="Трап", seconds=60), _gen(preset="Трап", seconds=60, seed=8)
+    strip = lambda s: json.dumps([t["notes"] for t in s["tracks"]])
+    assert strip(a) == strip(b) and strip(a) != strip(c)
+    assert a["chords"] == b["chords"]
+
+
+@pytest.mark.parametrize("req,bpm,key,num,secs", [
+    ({"prompt": "українська фортепіанна балада 30 секунд"}, None, None, 4, 30),
+    ({"prompt": "трап 140 bpm A minor 90 сек без вокалу", "preset": "Трап"}, 140, "A minor", 4, 90),
+    ({"prompt": "neurofunk 170 BPM F minor два дропи 3 хв", "preset": "Нейрофанк"}, 170, "F minor", 4, 180),
+    ({"preset": "Клубний хаус", "bpm": 124, "seconds": 120}, 124, None, 4, 120),
+    ({"prompt": "епічна кіномузика 3/4", "preset": "Кіно і трейлер", "seconds": 90}, None, None, 3, 90),
+])
+def test_acceptance_prompts(req, bpm, key, num, secs):
+    s = _gen(**req)
+    assert s["meter"] == {"numerator": num, "denominator": 4}
+    if bpm:
+        assert s["bpm"] == bpm
+    if key:
+        assert s["key"]["name"] == key
+    bar_s = 60 / s["bpm"] * num
+    assert abs(s["actual_seconds"] - secs) <= bar_s + 1e-6
+    roles = {t["role"] for t in s["tracks"]}
+    assert {"drums", "bass", "chords"} <= roles or "drums" in s["exclude"]
+    assert not s["report"]["issues"]
+    for t in s["tracks"]:
+        for n in t["notes"]:
+            assert 0 <= n["start_tick"] < s["total_ticks"] and n["duration_tick"] > 0 and 0 <= n["pitch"] <= 127 and 1 <= n["velocity"] <= 127
+    kinds = [x["kind"] for x in s["sections"]]
+    if secs >= 90:
+        assert len(set(kinds)) >= 3
+    if "два дропи" in req.get("prompt", ""):
+        assert kinds.count("drop") == 2
+
+
+def test_form_has_development_not_one_loop():
+    s = _gen(preset="Український поп-хіт", seconds=150)
+    lead = next(t for t in s["tracks"] if t["role"] == "lead")["notes"]
+    bar = 4 * s["ppq"]
+    phrases = {}
+    for n in lead:
+        phrases.setdefault(n["start_tick"] // (4 * bar), []).append((n["start_tick"] % (4 * bar), n["pitch"]))
+    assert len({tuple(v) for v in phrases.values()}) >= 3
+    by_sec = {}
+    for t in s["tracks"]:
+        for sec in s["sections"]:
+            if any(sec["start_tick"] <= n["start_tick"] < sec["end_tick"] for n in t["notes"]):
+                by_sec.setdefault(sec["kind"], set()).add(t["role"])
+    assert len(by_sec["chorus"]) > len(by_sec.get("intro", set()))
+
+
+def test_validation_rejects_bad_specs():
+    from app.engine import arranger as A
+    from app.engine.arranger import contracts as K
+
+    with pytest.raises(A.SpecError):
+        A.plan({"preset": "Трап", "meter": [6, 8]})
+    s = _gen(preset="Трап", seconds=30)
+    bad = json.loads(json.dumps(s))
+    bad["tracks"][0]["notes"][0]["pitch"] = 140
+    with pytest.raises(K.SpecError):
+        K.validate(bad)
+    bad = json.loads(json.dumps(s))
+    bad["sections"][1]["start_tick"] += 1
+    with pytest.raises(K.SpecError):
+        K.validate(bad)
+    bad = json.loads(json.dumps(s))
+    bad["bpm"] = float("nan")
+    with pytest.raises(K.SpecError):
+        K.validate(bad)
+
+
+def test_prompt_parser():
+    from app.engine.arranger import prompt as PP
+
+    p = PP.parse("Темний трап 140 BPM, ля мінор, 2 хв, без барабанів, piano melody")
+    assert p["bpm"] == 140 and p["key"] == "A minor" and p["seconds"] == 120 and p["exclude"] == ["drums"]
+    assert "exclude" not in PP.parse("dark grand piano melody")
+    assert PP.parse("вальс 3/4 до дієз мажор")["key"] == "C# major"
+
+
+def test_profiles_cover_all_presets_and_reference_real_sounds():
+    from app.engine import content as CT
+    from app.engine.arranger import profiles as PR
+
+    js = (ROOT / "app" / "ui" / "sgpresets.js").read_text(encoding="utf-8")
+    names = re.findall(r'\{ cat: "\w+", n: "([^"]+)"', js)
+    assert names and all(n in PR.PRESET_MAP for n in names)
+    out = subprocess.run(["node", "-e", r"""
+global.window=global;global.document={createElement:()=>({getContext:()=>null}),querySelector:()=>null};
+const fs=require('fs');const Plugins=eval(fs.readFileSync(process.argv[1],'utf8')+'\n;Plugins');
+const o={fx:{},synth:[]};for(const [k,v] of Object.entries(Plugins.FX))o.fx[k]=Object.keys(v.presets||{});
+for(const g of Object.values(Plugins.SYNTH_PRESETS))o.synth.push(...Object.keys(g));console.log(JSON.stringify(o));""", str(ROOT / "app" / "ui" / "plugins.js")], capture_output=True, text=True)
+    if out.returncode != 0:
+        pytest.skip("node недоступний")
+    have = json.loads(out.stdout)
+    mixing = (ROOT / "app" / "ui" / "mixing.js").read_text(encoding="utf-8")
+    gs = {(x["program"], x["drums"]) for x in CT.builtin_list()}
+    from app.engine.arranger import mixplan as MP
+
+    for pid, prof in PR.PROFILES.items():
+        for role, ref in prof["inst"].items():
+            if ref["engine"] == "synth":
+                assert ref["preset"] in have["synth"], (pid, role, ref)
+            elif ref["engine"] in ("gm", "gmkit"):
+                assert (ref["program"], ref["engine"] == "gmkit") in gs, (pid, role, ref)
+            for fx in MP.chain(role, prof["arch"], ref):
+                if fx[0] in have["fx"]:
+                    assert fx[1] in have["fx"][fx[0]], (fx, pid)
+                else:
+                    assert f'"{fx[1]}"' in mixing, fx
+    for fx in MP.master() + [f for b in MP.buses("pop") for f in b["fx"]]:
+        assert fx[1] in have["fx"].get(fx[0], []) or f'"{fx[1]}"' in mixing
+
+
+def _no_audio_path(monkeypatch):
+    from app.engine import compose as CM, separation
+    from app.engine import project as P
+
+    def boom(*a, **k):
+        raise AssertionError("рушій проєктів не повинен викликати аудіогенерацію чи розпізнавання")
+    monkeypatch.setattr(CM, "song", boom)
+    monkeypatch.setattr(separation, "separate", boom)
+    monkeypatch.setattr(P, "transcribe_track", boom, raising=False)
+
+
+def test_commit_builds_native_editable_project(monkeypatch):
+    from app.engine import project as P
+    from app.engine.arranger import adapter as AD
+
+    _no_audio_path(monkeypatch)
+    s = _gen(preset="Фортепіанна балада" if False else "Інді-фолк", seconds=40)
+    r = AD.commit(s)
+    d = P.workspace() / r["pid"]
+    mix = json.loads((d / "mix.json").read_text(encoding="utf-8"))
+    proj = json.loads((d / "project.json").read_text(encoding="utf-8"))
+    assert not list((d / "stems").glob("*")) and proj["mode"] == "arranged"
+    assert proj["analysis"]["chords"] and proj["analysis"]["sections"]
+    b = P.build(r["pid"])
+    assert b["chords"] and b["sections"] and b["timing"]["pad"] == 0
+    assert len(mix["gens"]) == len(s["tracks"]) and mix["timingKey"] == f"{s['bpm']:.4f}|0.0000"
+    for g in mix["gens"]:
+        m = mix["tracks"][g["id"]]
+        assert m["mode"] == "midi" and m["inst"]["type"] in ("synth", "multi", "drums") and g["notes"]
+        assert all(len(n) == 4 and n[0] >= 0 and n[1] > 0 for n in g["notes"])
+        if m["inst"]["type"] == "multi":
+            for z in m["inst"]["zones"][:3]:
+                assert (d / "samples" / z["file"]).exists()
+    bass = next(g for g in mix["gens"] if g["role"] == "bass")
+    assert any(f["type"] == "duck" and f["source"] == "arr_drums" for f in mix["tracks"][bass["id"]]["fx"])
+    assert (d / "arrange" / "spec_v1.json").exists() and mix["arr"]["meta"]["sections"]
+    P.export(r["pid"])
+    import mido
+
+    mid = next((d / "export").rglob("* - all tracks.mid"))
+    tracks = mido.MidiFile(str(mid)).tracks
+    assert len(tracks) >= len(mix["gens"])
+    assert sum(1 for t in tracks for msg in t if msg.type == "note_on" and msg.velocity > 0) >= sum(len(g["notes"]) for g in mix["gens"]) * 0.95
+
+
+def test_create_empty_ids_never_collide():
+    from app.engine import extras as X
+
+    a = X.create_empty("Одне", 120, 4, 0, "major", 8)
+    b = X.create_empty("Одне", 120, 4, 0, "major", 8)
+    assert a != b
+
+
+def _client():
+    from app.server import app
+
+    c = app.test_client()
+    c.get("/", headers=HOST)
+    return c
+
+
+def _wait(c, jid):
+    import time
+
+    for _ in range(300):
+        j = c.get(f"/api/process/{jid}", headers=OWN).get_json()
+        if j["status"] != "running":
+            return j
+        time.sleep(0.1)
+    raise AssertionError("job timeout")
+
+
+def test_api_plan_generate_regen_and_add(monkeypatch):
+    _no_audio_path(monkeypatch)
+    c = _client()
+    r = c.post("/api/arrange/plan", json={"preset": "Трап", "seconds": 45, "seed": 3}, headers=OWN)
+    j = r.get_json()
+    assert r.status_code == 200 and j["sections"] and j["roles"] and j["seed"] == 3
+    assert c.post("/api/arrange/plan", json={"preset": "Трап", "meter": [7, 8]}, headers=OWN).status_code == 400
+    job = c.post("/api/arrange/generate", json={"preset": "Трап", "seconds": 45, "seed": 3, "variants": 2}, headers=OWN).get_json()["job"]
+    res = _wait(c, job)
+    assert res["status"] == "done", res.get("error")
+    pids = [p["pid"] for p in res["result"]["projects"]]
+    assert len(pids) == 2 and pids[0] != pids[1]
+    pid = pids[0]
+    from app.engine import project as P
+
+    mix = json.loads((P.workspace() / pid / "mix.json").read_text(encoding="utf-8"))
+    sec = mix["arr"]["meta"]["sections"][1]
+    rr = c.post(f"/api/project/{pid}/arrange/regen", json={"roles": ["bass"], "sections": [sec["id"]], "seed": 99}, headers=OWN).get_json()
+    a, z = rr["ranges"][0]
+    notes = rr["parts"][0]["notes"]
+    assert rr["parts"][0]["role"] == "bass" and notes and all(a <= n[0] < z for n in notes)
+    old = [n for n in next(g for g in mix["gens"] if g["role"] == "bass")["notes"] if a <= n[0] < z]
+    assert notes != old
+    same = c.post(f"/api/project/{pid}/arrange/regen", json={"roles": ["bass"], "sections": [sec["id"]], "seed": 99}, headers=OWN).get_json()
+    assert same["parts"][0]["notes"] == notes
+    add = c.post(f"/api/project/{pid}/arrange/add", json={"roles": ["arp", "pad"], "preset": "Транс", "seed": 5}, headers=OWN).get_json()
+    assert {p["role"] for p in add["parts"]} <= {"arp", "pad"} and add["parts"]
+    for p in add["parts"]:
+        assert p["inst"]["type"] in ("synth", "multi") and all(n[0] >= 0 for n in p["notes"])
+    from app.engine import extras as X
+
+    empty = X.create_empty("Порожній", 100, 4, 0, "major", 8)
+    assert c.post(f"/api/project/{empty}/arrange/add", json={"roles": ["bass"]}, headers=OWN).status_code == 400
+    assert c.post(f"/api/project/{empty}/arrange/regen", json={"roles": ["bass"]}, headers=OWN).status_code == 400
+
+
+def test_humanize_bounded_and_no_negative_starts():
+    s = _gen(preset="Лоу-фай хіп-хоп", seconds=40, humanize=1.0)
+    for t in s["tracks"]:
+        assert min(n["start_tick"] for n in t["notes"]) >= 0
+    s0 = _gen(preset="Лоу-фай хіп-хоп", seconds=40, humanize=0.0)
+    d0 = next(t for t in s0["tracks"] if t["role"] == "chords")["notes"]
+    d1 = next(t for t in s["tracks"] if t["role"] == "chords")["notes"]
+    shifts = [abs(x["start_tick"] - y["start_tick"]) for x, y in zip(d0, d1) if x["pitch"] == y["pitch"]]
+    assert shifts and max(shifts) <= 960 // 4
+
+
+def test_exclusions_and_meter_bars():
+    s = _gen(prompt="хаус без басу і без арпеджіо", preset="Клубний хаус", seconds=60)
+    roles = {t["role"] for t in s["tracks"]}
+    assert "bass" not in roles and "arp" not in roles
+    w = _gen(preset="Кіно і трейлер", meter=[3, 4], seconds=40)
+    bar = 3 * w["ppq"]
+    assert all((x["end_tick"] - x["start_tick"]) % bar == 0 for x in w["sections"])
+
+
+def test_ui_wiring():
+    ui = ROOT / "app" / "ui"
+    idx = (ui / "index.html").read_text(encoding="utf-8")
+    assert '<script src="/ui/arranger.js"></script>' in idx
+    js = (ui / "arranger.js").read_text(encoding="utf-8")
+    for k in ("arrHydrate", "arrGo", "arrAutoGain", "openArrRegen", "openArrAdd", "/api/arrange/generate", "/arrange/regen", "/arrange/add"):
+        assert k in js
+    cr = (ui / "create.js").read_text(encoding="utf-8")
+    assert 'data-task="arrange"' in cr and "arrGo(st, m)" in cr and "arrTrackItems" in cr
+    mx = (ui / "mixing.js").read_text(encoding="utf-8")
+    assert "include: pick" in mx
+    assert "arrHydrate" in (ui / "editor.js").read_text(encoding="utf-8")
+    for f in ("arranger.js", "create.js", "mixing.js", "editor.js", "sgpresets.js"):
+        r = subprocess.run(["node", "--check", str(ui / f)], capture_output=True, text=True)
+        if r.returncode not in (0,) and "not found" not in r.stderr:
+            raise AssertionError(r.stderr)

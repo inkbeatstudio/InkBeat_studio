@@ -509,13 +509,13 @@ function buildOfflineGraph(ctx, masterFx, from, end, buffers, ibuf, opts = {}) {
   }
   return master;
 }
-renderMixQuick = async function(masterFx, from = 0, to = null) {
+renderMixQuick = async function(masterFx, from = 0, to = null, pick = null) {
   const A = ensureCtx(), SR = A.ctx.sampleRate, P = period();
   const end = to ?? arrEnd(), len = Math.ceil(((end - from) * P + 1) * SR);
   const ctx = new OfflineAudioContext(2, len, SR);
   await DSP.ensureWorklets(ctx);
   await loadInstrumentBuffers();
-  buildOfflineGraph(ctx, masterFx, from, end, (t) => A.buffers[srcKey(t)], A.ibuf, { forSidechain: true });
+  buildOfflineGraph(ctx, masterFx, from, end, (t) => A.buffers[srcKey(t)], A.ibuf, pick ? { forSidechain: true, include: pick } : { forSidechain: true });
   return ctx.startRendering();
 };
 renderAll = async function(progress) {

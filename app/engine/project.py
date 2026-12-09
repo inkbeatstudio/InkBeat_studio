@@ -15,7 +15,7 @@ from . import cleanup, drums, harmony, midi_export, rhythm, samples, separation,
 from .jsonio import read_json, write_json
 from .transcribe import Note, Transcriber
 
-VERSION = "3.21.1"
+VERSION = "3.22.0"
 ANALYSIS_SR = 22050
 
 GRIDS = {"off": 0, "1/4": 1.0, "1/8": 0.5, "1/16": 0.25, "1/32": 0.125, "1/8T": 1 / 3, "1/16T": 1 / 6}
@@ -901,6 +901,20 @@ DRUM_SPLIT = {"Kick": [36], "Snare & Clap": [38, 39, 40], "Hi-Hats": [42, 44, 46
               "Toms": [45, 47, 48, 50]}
 
 
+def mix_gen_tracks(pdir: Path) -> list[dict]:
+    mix = read_json(pdir / "mix.json", {}) or {}
+    tr = mix.get("tracks") or {}
+    out = []
+    for g in mix.get("gens") or []:
+        m = tr.get(g.get("id")) or {}
+        notes = [n for n in g.get("notes") or [] if isinstance(n, (list, tuple)) and len(n) >= 4]
+        if not notes or m.get("mute"):
+            continue
+        out.append({"name": g.get("name") or "Track", "notes": [[float(n[0]), float(n[1]), int(n[2]), int(n[3])] for n in notes],
+                    "is_drums": bool(g.get("is_drums")), "program": int(g.get("program") or 0), "enabled": True})
+    return out
+
+
 def export(pid: str, options: dict | None = None) -> dict:
     options = options or {}
     p = load_project(pid)
@@ -913,7 +927,7 @@ def export(pid: str, options: dict | None = None) -> dict:
     (out / "MIDI").mkdir(parents=True, exist_ok=True)
     markers = [(sec["start"], sec["name"]) for sec in b["sections"]]
     cond = lambda: midi_export.conductor(tm["bpm"], tm["bpb"], b["key"], markers, p["title"])
-    enabled = [t for t in b["tracks"] if t["enabled"] and t["notes"]]
+    enabled = [t for t in b["tracks"] if t["enabled"] and t["notes"]] + mix_gen_tracks(pdir)
     all_tracks = [cond()]
     files = []
     mel_ch = [c for c in range(16) if c != 9]
