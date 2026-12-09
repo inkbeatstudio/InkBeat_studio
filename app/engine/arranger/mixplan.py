@@ -58,21 +58,38 @@ def master() -> list:
     return [["eq", "Тепліше"], ["mbcomp", "Master: склеїти"], ["limiter", "Master: делікатно"]]
 
 
+def _lift(e: float, role: str) -> float:
+    f = 0.45 if role in ("drums", "perc") else 1.0
+    return round(-6.5 * f * max(0.0, 1.0 - e) ** 1.4, 2)
+
+
 def automation(spec: dict, role: str, arch: str) -> dict:
-    ppq = spec["ppq"]
     bpb = spec["meter"]["numerator"]
     secs = spec["sections"]
     auto = {"vol": [], "cut": []}
+    vol = []
+    prev = None
     for i, s in enumerate(secs):
         a = s["start_bar"] * bpb
         b = (s["start_bar"] + s["bars"]) * bpb
+        o = 0.0 if role == "fx" else _lift(s["energy"], role)
         if s["kind"] in ("build", "prechorus") and role in ("chords", "pad", "arp", "lead") and s["bars"] >= 4:
             auto["cut"] += ([[a - 0.01, 20000.0]] if a > 0 else []) + [[a, 1500.0], [b - 0.25, 16000.0], [b, 20000.0]]
+        if prev is not None and prev != o and a > 0:
+            vol.append([a - 0.25, prev])
         if s["kind"] == "intro" and i == 0 and role in ("pad", "chords", "arp") and s["bars"] >= 2:
-            auto["vol"] += [[0.0, -30.0], [min(b, 2 * bpb), 0.0]]
+            vol += [[0.0, -30.0], [min(b, 2 * bpb), o]]
+        else:
+            vol.append([a, o])
+        end = o
+        if s["kind"] in ("build", "prechorus") and role != "fx" and i + 1 < len(secs):
+            end = _lift(secs[i + 1]["energy"], role)
+            vol.append([b - 0.25, end])
         if s["kind"] == "outro" and i == len(secs) - 1 and s["bars"] >= 2:
             fade = min(4, s["bars"]) * bpb
-            auto["vol"] += [[b - fade, 0.0], [b, -40.0]]
+            vol += [[b - fade, o], [b, -40.0]]
+        prev = end
+    auto["vol"] = vol if any(abs(v) > 0.01 for _, v in vol) else []
     for k in auto:
         auto[k].sort(key=lambda x: x[0])
         dedup = []

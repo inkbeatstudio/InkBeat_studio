@@ -56,8 +56,9 @@ def conductor(bpm: float, beats_per_bar: int, key: dict | None, markers: list[tu
               title: str, tempos: list[tuple[float, float]] | None = None) -> mido.MidiTrack:
     tr = mido.MidiTrack()
     tr.append(mido.MetaMessage("track_name", name=_ascii(title), time=0))
-    tr.append(mido.MetaMessage("set_tempo", tempo=mido.bpm2tempo(bpm), time=0))
-    denom = 8 if beats_per_bar == 6 else 4
+    denom = 8 if beats_per_bar in (6, 12) else 4
+    q = 2.0 if denom == 8 else 1.0
+    tr.append(mido.MetaMessage("set_tempo", tempo=mido.bpm2tempo(bpm / q), time=0))
     tr.append(mido.MetaMessage("time_signature", numerator=beats_per_bar, denominator=denom, time=0))
     if key:
         k = KEY_SIG.get((key["mode"], key["tonic"]))
@@ -67,9 +68,9 @@ def conductor(bpm: float, beats_per_bar: int, key: dict | None, markers: list[tu
     for m, b in tempos or []:
         t = int(round(m * PPQ))
         if t <= 0:
-            tr[1] = mido.MetaMessage("set_tempo", tempo=mido.bpm2tempo(b), time=0)
+            tr[1] = mido.MetaMessage("set_tempo", tempo=mido.bpm2tempo(b / q), time=0)
         else:
-            ev.append((t, 0, mido.MetaMessage("set_tempo", tempo=mido.bpm2tempo(b))))
+            ev.append((t, 0, mido.MetaMessage("set_tempo", tempo=mido.bpm2tempo(b / q))))
     last = 0
     for t, _, msg in sorted(ev, key=lambda e: (e[0], e[1])):
         msg.time = max(0, t - last)
@@ -123,7 +124,8 @@ def note_track(name: str, notes: list[tuple[float, float, int, int]], channel: i
 
 
 def write(path: Path, tracks: list[mido.MidiTrack]):
-    mf = mido.MidiFile(type=1, ticks_per_beat=PPQ, charset="utf-8")
+    eighth = any(m.type == "time_signature" and m.denominator == 8 for m in (tracks[0] if tracks else []))
+    mf = mido.MidiFile(type=1, ticks_per_beat=PPQ * 2 if eighth else PPQ, charset="utf-8")
     mf.tracks.extend(tracks)
     path.parent.mkdir(parents=True, exist_ok=True)
     mf.save(str(path))

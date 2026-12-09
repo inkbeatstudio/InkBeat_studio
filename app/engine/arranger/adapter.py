@@ -92,20 +92,20 @@ def _beats(tick: int, ppq: int) -> float:
 
 
 def analysis_from_spec(spec: dict) -> tuple[list, list]:
-    ppq = spec["ppq"]
-    bpb = spec["meter"]["numerator"]
+    ppq = K.beat_ticks(spec)
+    bar = K.bar_ticks(spec)
     chords = [{"start_beat": _beats(c["start_tick"], ppq), "end_beat": _beats(c["end_tick"], ppq), "label": c["label"], "root": c["root"], "kind": c["kind"]}
               for c in spec["chords"]]
     groups, sections = {}, []
     for s in spec["sections"]:
         g = groups.setdefault(s["kind"], chr(ord("A") + len(groups)))
-        sections.append({"start_bar": s["start_tick"] // (ppq * bpb), "end_bar": s["end_tick"] // (ppq * bpb), "group": g, "kind": s["ui_kind"],
+        sections.append({"start_bar": s["start_tick"] // bar, "end_bar": s["end_tick"] // bar, "group": g, "kind": s["ui_kind"],
                          "name": s["name"], "name_ua": s["name_ua"], "color": s["color"], "energy": s["energy"], "arr_kind": s["kind"]})
     return chords, sections
 
 
 def gens_and_tracks(spec: dict, pdir: Path, reasons: list, period: float, end_beats: float) -> tuple[list, dict]:
-    ppq = spec["ppq"]
+    ppq = K.beat_ticks(spec)
     gens, tracks = [], {}
     ids = {t["role"]: t["id"] for t in spec["tracks"]}
     for t in spec["tracks"]:
@@ -138,9 +138,9 @@ def _unique_pid(title: str, bpm: float, bpb: int, tonic: int, mode: str, bars: i
 def commit(spec: dict, progress=None) -> dict:
     say = progress or (lambda f, m=None: None)
     bpb = spec["meter"]["numerator"]
-    bars = spec["total_ticks"] // (spec["ppq"] * bpb)
+    bars = spec["total_ticks"] // K.bar_ticks(spec)
     say(0.05, "Створюю проєкт…")
-    pid = _unique_pid(spec["title"], spec["bpm"], bpb, spec["key"]["tonic"], spec["key"]["mode"], bars)
+    pid = _unique_pid(spec["title"], K.app_bpm(spec), bpb, spec["key"]["tonic"], spec["key"]["mode"], bars)
     pdir = P.workspace() / pid
     try:
         p = P.load_project(pid)
@@ -153,8 +153,8 @@ def commit(spec: dict, progress=None) -> dict:
         say(0.2, "Готую інструменти…")
         reasons = list(spec["provenance"].get("fallbacks") or [])
         b = P.build(pid)
-        period = 60.0 / spec["bpm"]
-        end_beats = spec["total_ticks"] / spec["ppq"]
+        period = 60.0 / K.app_bpm(spec)
+        end_beats = spec["total_ticks"] / K.beat_ticks(spec)
         gens, tracks = gens_and_tracks(spec, pdir, reasons, period, end_beats)
         say(0.85, "Записую мікс…")
         mix = {"v": 1, "timingKey": f"{b['timing']['bpm']:.4f}|{b['timing']['pad']:.4f}", "tracks": tracks, "clones": [], "gens": gens,

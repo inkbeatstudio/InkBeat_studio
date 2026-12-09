@@ -504,7 +504,7 @@ function renderEditor() {
   $("#ed-title").textContent = B.project.title;
   $("#ro-bpm").textContent = tm.bpm.toFixed(tm.bpm % 1 ? 2 : 0);
   $("#ro-key").textContent = keyUa(B.key);
-  $("#ro-sig").textContent = tm.bpb === 6 ? "6/8" : `${tm.bpb}/4`;
+  $("#ro-sig").textContent = tm.bpb === 6 || tm.bpb === 12 ? `${tm.bpb}/8` : `${tm.bpb}/4`;
   $("#ro-len").textContent = fmtTime(B.project.duration);
   $("#s-bpm").value = tm.bpm.toFixed(2);
   $("#s-bpm-hint").textContent = `визначено: ${tm.detected_bpm.toFixed(2)} BPM · впевненість ${Math.round(B.confidence.tempo * 100)}%`;

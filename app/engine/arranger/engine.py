@@ -28,19 +28,30 @@ def resolve(req: dict) -> dict:
     prof = PR.get(pid)
     seed = int(req.get("seed") if req.get("seed") not in (None, "") else random.randrange(1, 2 ** 31 - 1)) & 0x7FFFFFFF
     rng = random.Random(seed)
-    bpm = req.get("bpm") or parsed.get("bpm")
-    bpm = float(bpm) if bpm else float(rng.randint(*prof["bpm"]))
-    bpm = float(_clamp(round(bpm, 2), *K.LIMITS["bpm"]))
+    bpm_given = req.get("bpm") or parsed.get("bpm")
     key_txt = req.get("key") or parsed.get("key")
     if key_txt in (None, "", "auto"):
         key_txt = rng.choice(prof["keys"])
     tonic, mode = T.parse_key(key_txt, (9, prof["modes"][0]))
-    meter = req.get("meter") or parsed.get("meter") or [4, 4]
+    meter = req.get("meter")
+    if parsed.get("meter") and (not meter or list(meter) in ([4, 4], [4])):
+        meter = parsed["meter"]
+    meter = meter or [4, 4]
     if isinstance(meter, (int, float)):
         meter = [int(meter), 4]
     num, den = int(meter[0]), int(meter[1] if len(meter) > 1 else 4)
-    if den != 4 or num not in K.METERS:
-        raise K.SpecError(f"Розмір {num}/{den} поки не підтримується: оберіть 2/4, 3/4, 4/4, 5/4, 6/4 або 7/4.")
+    if not ((den == 4 and num in K.METERS) or (den == 8 and num in K.COMPOUND)):
+        raise K.SpecError(f"Розмір {num}/{den} поки не підтримується: оберіть 2/4, 3/4, 4/4, 5/4, 7/4, 6/8 або 12/8.")
+    if bpm_given:
+        bpm = float(bpm_given)
+    else:
+        bpm = float(rng.randint(*prof["bpm"]))
+        if den == 8:
+            bpm = round(bpm * (0.93 if num == 6 else 1.2))
+    lim = (45, 198) if den == 8 else K.LIMITS["bpm"]
+    bpm = float(_clamp(round(bpm, 2), *lim))
+    if den == 8:
+        bpm = round(bpm / 1.5, 4)
     seconds = req.get("seconds") or parsed.get("seconds") or 90
     seconds = float(_clamp(float(seconds), *K.LIMITS["seconds"]))
     energy = float(_clamp(float(req.get("energy") if req.get("energy") is not None else parsed.get("energy", 0.75)), 0.1, 1.0))
@@ -48,7 +59,7 @@ def resolve(req: dict) -> dict:
     human = float(_clamp(float(req.get("humanize") if req.get("humanize") is not None else 0.5), 0.0, 1.0))
     exclude = sorted(set((req.get("exclude") or []) + parsed.get("exclude", [])) & set(K.ROLES))
     title = (str(req.get("title") or "").strip() or prof["name"])[: K.LIMITS["title"]]
-    return {"profile_id": pid, "profile": prof, "seed": seed, "bpm": bpm, "tonic": tonic, "mode": mode, "meter": [num, 4], "seconds": seconds,
+    return {"profile_id": pid, "profile": prof, "seed": seed, "bpm": bpm, "tonic": tonic, "mode": mode, "meter": [num, den], "seconds": seconds,
             "energy": energy, "complexity": complexity, "humanize": human, "exclude": exclude, "title": title, "prompt": text,
             "pump": bool(req.get("pump", True)), "parsed": parsed}
 
@@ -57,25 +68,81 @@ def plan(req: dict) -> dict:
     r = resolve(req)
     prof = r["profile"]
     rng = random.Random(r["seed"])
-    bpb = r["meter"][0]
+    num, den = r["meter"]
+    bpb = num // 3 if den == 8 else num
     bars = F.bars_for(r["seconds"], r["bpm"], bpb)
     bars = int(_clamp(bars, *K.LIMITS["bars"]))
     custom = None
     if r["parsed"].get("drops") == 2 and prof.get("form") not in ("club", "bass"):
         custom = PR.FORMS["bass"]
-    secs = F.plan_form(prof.get("form", "song"), bars, r["energy"], custom)
+    if bpb == 2 and bars >= 16:
+        secs = F.plan_form(prof.get("form", "song"), bars // 2, r["energy"], custom)
+        for x in secs:
+            x["start_bar"] *= 2
+            x["bars"] *= 2
+        secs[-1]["bars"] += bars - (secs[-1]["start_bar"] + secs[-1]["bars"])
+    else:
+        secs = F.plan_form(prof.get("form", "song"), bars, r["energy"], custom)
     ppq = K.PPQ
     bar = bpb * ppq
     sections = [{**s, "start_tick": s["start_bar"] * bar, "end_tick": (s["start_bar"] + s["bars"]) * bar} for s in secs]
     chords = H.build_chords(secs, prof, r["tonic"], r["mode"], bpb, ppq, rng, req.get("locked_chords"))
     total = bars * bar
-    return {"schema_version": K.SCHEMA_VERSION, "engine": K.ENGINE_VERSION, "title": r["title"], "seed": r["seed"], "prompt": r["prompt"],
+    spec = {"schema_version": K.SCHEMA_VERSION, "engine": K.ENGINE_VERSION, "title": r["title"], "seed": r["seed"], "prompt": r["prompt"],
             "genre": r["profile_id"], "genre_name": prof["name"], "arch": prof["arch"], "bpm": r["bpm"], "meter": {"numerator": bpb, "denominator": 4},
             "key": {"tonic": r["tonic"], "mode": r["mode"], "name": T.key_name(r["tonic"], r["mode"])}, "target_seconds": r["seconds"],
             "actual_seconds": round(total / ppq * 60.0 / r["bpm"], 2), "total_ticks": total, "ppq": ppq, "energy": r["energy"], "complexity": r["complexity"],
             "humanize": r["humanize"], "exclude": r["exclude"], "pump": r["pump"], "sections": sections, "chords": chords, "tracks": [], "assets": [],
             "provenance": {"engine": "inkbeat-arranger", "version": K.ENGINE_VERSION, "seed": r["seed"], "profile": r["profile_id"], "created": time.strftime("%Y-%m-%d %H:%M:%S"),
                            "models": [], "fallbacks": []}}
+    return _to_real(spec, num) if den == 8 else spec
+
+
+def _to_real(v: dict, num: int) -> dict:
+    s = dict(v)
+    k = lambda t: t * 3 // 2
+    s["meter"] = {"numerator": num, "denominator": 8}
+    s["pulse_bpm"] = v["bpm"]
+    s["bpm"] = round(v["bpm"] * 1.5, 2)
+    s["total_ticks"] = k(v["total_ticks"])
+    s["sections"] = [{**x, "start_tick": k(x["start_tick"]), "end_tick": k(x["end_tick"])} for x in v["sections"]]
+    s["chords"] = [{**c, "start_tick": k(c["start_tick"]), "end_tick": k(c["end_tick"])} for c in v["chords"]]
+    return s
+
+
+def _to_virtual(spec: dict) -> dict:
+    v = dict(spec)
+    k = lambda t: t * 2 // 3
+    v["meter"] = {"numerator": spec["meter"]["numerator"] // 3, "denominator": 4}
+    v["bpm"] = spec.get("pulse_bpm") or round(spec["bpm"] / 1.5, 3)
+    v["total_ticks"] = k(spec["total_ticks"])
+    v["sections"] = [{**x, "start_tick": k(x["start_tick"]), "end_tick": k(x["end_tick"])} for x in spec["sections"]]
+    v["chords"] = [{**c, "start_tick": k(c["start_tick"]), "end_tick": k(c["end_tick"])} for c in spec["chords"]]
+    v["no_swing"] = True
+    return v
+
+
+def _warp(t: int, ppq: int) -> float:
+    beat, r = divmod(t, ppq)
+    f = r / ppq
+    g = f * 4 / 3 if f <= 0.5 else 2 / 3 + (f - 0.5) * 2 / 3
+    return (beat + g) * ppq * 1.5
+
+
+def _unwarp(t: float, ppq: int) -> int:
+    beat, r = divmod(t, ppq * 1.5)
+    g = r / (ppq * 1.5)
+    f = g * 3 / 4 if g <= 2 / 3 else 0.5 + (g - 2 / 3) * 1.5
+    return int(round((beat + f) * ppq))
+
+
+def _warp_notes(ns: list, ppq: int) -> list:
+    out = []
+    for a, d, p, v in ns:
+        st = _warp(a, ppq)
+        en = _warp(a + d, ppq)
+        out.append([int(round(st)), max(30, int(round(en - st))), p, v])
+    return out
 
 
 def active_roles(spec: dict, prof: dict) -> dict:
@@ -95,10 +162,23 @@ def active_roles(spec: dict, prof: dict) -> dict:
     return out
 
 
-def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] | None = None, seed: int | None = None) -> list[dict]:
+def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] | None = None, seed: int | None = None,
+            kicks: list[int] | None = None) -> list[dict]:
+    if K.compound(spec):
+        v = _to_virtual(spec)
+        vk = [_unwarp(t, spec["ppq"]) for t in kicks] if kicks is not None else None
+        parts = compose(v, roles, section_ids, seed, vk)
+        return [{"role": p["role"], "notes": _clean(_warp_notes(p["notes"], spec["ppq"]), p["role"], spec["total_ticks"], spec["ppq"])} for p in parts]
     prof = PR.get(spec["genre"])
     rng = random.Random(seed if seed is not None else spec["seed"])
     C = PT.Ctx(spec, prof, rng)
+    if kicks is not None and (roles is None or "drums" not in roles):
+        for s in spec["sections"]:
+            for b in range(s["bars"]):
+                C.kicks[s["start_bar"] + b] = []
+        for t in sorted(set(int(x) for x in kicks)):
+            if 0 <= t < spec["total_ticks"]:
+                C.kicks.setdefault(t // C.bar, []).append(t)
     keep_drums = roles is not None and "drums" not in roles
     drng = random.Random(spec["seed"] ^ 0x5bd1e995) if keep_drums else rng
     groove = lanes(prof["drums"])
@@ -154,7 +234,7 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
 
 
 def _clean(ns: list, role: str, total: int, ppq: int) -> list:
-    ns = [n for n in ns if 0 <= n[0] < total and n[1] > 0]
+    ns = [[n[0], min(n[1], total - n[0]), n[2], n[3]] for n in ns if 0 <= n[0] < total and n[1] > 0]
     ns.sort(key=lambda n: (n[0], n[2]))
     seen = {}
     for n in ns:
@@ -198,8 +278,7 @@ def generate(req: dict) -> dict:
 
 
 def quality_report(spec: dict) -> dict:
-    ppq = spec["ppq"]
-    bar = spec["meter"]["numerator"] * ppq
+    bar = K.bar_ticks(spec)
     rep = {"tracks": {}, "repetition": {}, "issues": []}
     for t in spec["tracks"]:
         ns = t["notes"]

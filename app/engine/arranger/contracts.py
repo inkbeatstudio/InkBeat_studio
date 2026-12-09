@@ -10,12 +10,29 @@ ROLE_NAMES = {"drums": "Барабани", "perc": "Перкусія", "bass": "
               "lead": "Мелодія", "counter": "Контрмелодія", "fx": "Переходи (FX)"}
 ROLE_COLORS = {"drums": "#f59e0b", "perc": "#fb923c", "bass": "#8b5cf6", "chords": "#22c55e", "pad": "#6366f1", "arp": "#06b6d4",
                "lead": "#f43f5e", "counter": "#14b8a6", "fx": "#94a3b8"}
-METERS = (2, 3, 4, 5, 6, 7)
+METERS = (2, 3, 4, 5, 7)
+COMPOUND = (6, 12)
 LIMITS = {"bpm": (40, 260), "seconds": (8, 600), "prompt": 600, "title": 80, "bars": (4, 512)}
 
 
 class SpecError(ValueError):
     pass
+
+
+def beat_ticks(spec: dict) -> int:
+    return spec["ppq"] * 4 // spec["meter"]["denominator"]
+
+
+def bar_ticks(spec: dict) -> int:
+    return spec["meter"]["numerator"] * beat_ticks(spec)
+
+
+def app_bpm(spec: dict) -> float:
+    return spec["bpm"] * spec["meter"]["denominator"] / 4
+
+
+def compound(spec: dict) -> bool:
+    return spec["meter"].get("denominator") == 8
 
 
 def _num(x, name):
@@ -35,14 +52,14 @@ def validate(spec: dict) -> list[str]:
     if not LIMITS["bpm"][0] <= bpm <= LIMITS["bpm"][1]:
         raise SpecError("bpm поза межами 40–260")
     m = spec.get("meter") or {}
-    if m.get("numerator") not in METERS or m.get("denominator") != 4:
-        raise SpecError("Підтримуються розміри 2/4–7/4")
+    if not ((m.get("denominator") == 4 and m.get("numerator") in METERS) or (m.get("denominator") == 8 and m.get("numerator") in COMPOUND)):
+        raise SpecError("Підтримуються розміри 2/4, 3/4, 4/4, 5/4, 7/4, 6/8 і 12/8")
     key = spec.get("key") or {}
     if not isinstance(key.get("tonic"), int) or not 0 <= key["tonic"] < 12 or key.get("mode") not in ("major", "minor"):
         raise SpecError("key")
     total = spec.get("total_ticks")
     _num(total, "total_ticks")
-    bar = m["numerator"] * ppq
+    bar = bar_ticks(spec)
     secs = spec.get("sections") or []
     if not secs:
         raise SpecError("немає секцій")

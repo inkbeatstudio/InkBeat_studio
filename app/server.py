@@ -1328,16 +1328,40 @@ def album_open():
     return jsonify({"ok": True})
 
 
+class JobCancelled(Exception):
+    pass
+
+
+@app.post("/api/process/<jid>/cancel")
+def process_cancel(jid):
+    job = PROC_JOBS.get(jid)
+    if job and job.get("status") == "running":
+        job["cancel"] = True
+    return jsonify({"ok": bool(job)})
+
+
 def _bg(fn):
     jid = uuid.uuid4().hex[:10]
-    job = {"id": jid, "status": "running", "progress": 0.0, "result": None, "error": None}
+    job = {"id": jid, "status": "running", "progress": 0.0, "result": None, "error": None, "cancel": False}
     PROC_JOBS[jid] = job
+
+    def tick(f, m=None):
+        if job["cancel"]:
+            raise JobCancelled("Скасовано.")
+        job["progress"] = float(f)
+        if m:
+            job["stage"] = str(m)
 
     def work():
         try:
-            job["result"] = fn(lambda f, m=None: (job.__setitem__("progress", float(f)), m and job.__setitem__("stage", str(m))))
+            job["result"] = fn(tick)
+            if job["cancel"]:
+                raise JobCancelled("Скасовано.")
             job["progress"] = 1.0
             job["status"] = "done"
+        except JobCancelled:
+            job["status"] = "cancelled"
+            job["error"] = "Скасовано."
         except Exception as e:
             job["status"] = "error"
             job["error"] = _friendly(e)
@@ -1787,8 +1811,8 @@ def arrange_plan():
     kits = {"808": "808 (синтез)", "909": "909 (синтез)", "trap": "Трап (синтез)", "electro": "Електро (синтез)", "perc": "Перкусія (синтез)",
             "lofi": "Лоу-фай (синтез)", "rock": "Рок (синтез)", "acoustic": "Акустичний (синтез)"}
     inst = {r: (prof["inst"][r].get("name") or prof["inst"][r].get("preset") or kits.get(prof["inst"][r].get("kit"), prof["inst"][r].get("kit"))) for r in roles}
-    bar = spec["meter"]["numerator"] * spec["ppq"]
-    return jsonify({"genre": spec["genre"], "genre_name": spec["genre_name"], "bpm": spec["bpm"], "key": spec["key"]["name"], "meter": spec["meter"],
+    bar = AK.bar_ticks(spec)
+    return jsonify({"genre": spec["genre"], "genre_name": spec["genre_name"], "bpm": spec["bpm"], "pulse": spec.get("pulse_bpm"), "key": spec["key"]["name"], "meter": spec["meter"],
                     "seconds": spec["actual_seconds"], "target": spec["target_seconds"], "seed": spec["seed"],
                     "sections": [{"name": s["name_ua"], "kind": s["kind"], "bars": (s["end_tick"] - s["start_tick"]) // bar, "energy": s["energy"], "color": s["color"],
                                   "roles": act[s["id"]]} for s in spec["sections"]],
@@ -1812,8 +1836,8 @@ def arrange_generate():
     def run(progress):
         if not ARR_LOCK.acquire(timeout=1):
             raise RuntimeError("Уже створюється інший проєкт. Дочекайтеся завершення.")
+        out = []
         try:
-            out = []
             for i in range(n):
                 r = dict(req, seed=(req["seed"] + i * 7919) & 0x7FFFFFFF)
                 if n > 1:
@@ -1826,7 +1850,12 @@ def arrange_generate():
                 res = AD.commit(spec, lambda f, m=None: progress(base + (0.15 + 0.85 * f) / n, pre + (m or "")))
                 res.update(title=spec["title"], seed=spec["seed"], genre=spec["genre_name"], bpm=spec["bpm"], key=spec["key"]["name"], seconds=spec["actual_seconds"])
                 out.append(res)
+            progress(1.0, "Готово")
             return {"projects": out}
+        except BaseException:
+            for r in out:
+                shutil.rmtree(P.workspace() / r["pid"], ignore_errors=True)
+            raise
         finally:
             ARR_LOCK.release()
 
@@ -1843,7 +1872,7 @@ def _arr_meta(d: Path) -> tuple[dict, dict]:
 
 @app.post("/api/project/<pid>/arrange/regen")
 def arrange_regen(pid):
-    from .engine.arranger import engine as AE
+    from .engine.arranger import contracts as AK, engine as AE
 
     d = _pdir(pid)
     data = request.get_json(force=True) or {}
@@ -1858,11 +1887,17 @@ def arrange_regen(pid):
     spec["exclude"] = []
     if isinstance(data.get("complexity"), (int, float)):
         spec["complexity"] = max(0.0, min(1.0, float(data["complexity"])))
+    kicks = None
+    drums = next((g for g in mix.get("gens") or [] if (g.get("arr") or {}).get("role") == "drums"), None)
+    if "drums" not in roles and isinstance(data.get("kicks"), list):
+        kicks = [round(float(x) * AK.beat_ticks(spec)) for x in data["kicks"][:20000] if isinstance(x, (int, float))]
+    elif drums and "drums" not in roles:
+        kicks = [round(float(n[0]) * AK.beat_ticks(spec)) for n in drums.get("notes") or [] if len(n) >= 3 and int(n[2]) in (35, 36)]
     try:
-        parts = AE.compose(spec, roles=roles, section_ids=secs, seed=seed)
+        parts = AE.compose(spec, roles=roles, section_ids=secs, seed=seed, kicks=kicks)
     except Exception as e:
         return jsonify({"error": f"Не вдалося перегенерувати: {e}"}), 400
-    ppq = spec["ppq"]
+    ppq = AK.beat_ticks(spec)
     ranges = [[s["start_tick"] / ppq, s["end_tick"] / ppq] for s in spec["sections"] if not secs or s["id"] in secs]
     return jsonify({"parts": [{"role": p["role"], "notes": [[round(n[0] / ppq, 5), round(n[1] / ppq, 5), n[2], n[3]] for n in p["notes"]]} for p in parts],
                     "ranges": ranges})
@@ -1887,17 +1922,19 @@ def arrange_add(pid):
     prof = APR.get(pid_prof)
     ppq = AK.PPQ
     bpb = int(tm["bpb"])
+    den = 8 if bpb in AK.COMPOUND else 4
+    bt = ppq * 4 // den
     padb = float(tm.get("pad") or 0) / float(tm["period"])
     chords = [{**c, "start": max(0.0, c["start"] - padb), "end": max(0.0, c["end"] - padb)} for c in chords]
     end_beat = max(float(b.get("end_beat") or 0) - padb, max(c["end"] for c in chords))
     bars = max(1, int(-(-end_beat // bpb)))
-    total = bars * bpb * ppq
+    total = bars * bpb * bt
     secs_src = [{**s0, "start": max(0.0, s0["start"] - padb), "end": max(0.0, s0["end"] - padb)} for s0 in (b.get("sections") or [])] or [{"start": 0, "end": bars * bpb, "kind": "verse", "name_ua": "Пісня"}]
     sections, pos = [], 0
     for i, s0 in enumerate(secs_src):
-        st = int(round(s0["start"] / bpb)) * bpb * ppq
-        en = int(round(s0["end"] / bpb)) * bpb * ppq if i < len(secs_src) - 1 else total
-        st, en = max(pos, st), max(max(pos, st) + bpb * ppq, min(total, en))
+        st = int(round(s0["start"] / bpb)) * bpb * bt
+        en = int(round(s0["end"] / bpb)) * bpb * bt if i < len(secs_src) - 1 else total
+        st, en = max(pos, st), max(max(pos, st) + bpb * bt, min(total, en))
         if st > pos:
             sections.append({"id": f"g{i}", "kind": "verse", "start_tick": pos, "end_tick": st, "energy": 0.6})
         k = s0.get("arr_kind") or {"chorus": "chorus", "prechorus": "prechorus", "bridge": "bridge", "intro": "intro", "outro": "outro"}.get(s0.get("kind"), "verse")
@@ -1908,12 +1945,12 @@ def arrange_add(pid):
     if pos < total:
         sections.append({"id": "tail", "kind": "outro", "start_tick": pos, "end_tick": total, "energy": 0.35})
     for s in sections:
-        s["start_bar"] = s["start_tick"] // (bpb * ppq)
-        s["bars"] = max(1, (s["end_tick"] - s["start_tick"]) // (bpb * ppq))
+        s["start_bar"] = s["start_tick"] // (bpb * bt)
+        s["bars"] = max(1, (s["end_tick"] - s["start_tick"]) // (bpb * bt))
     cl, cpos = [], 0
     for c in chords:
-        st = max(cpos, int(round(c["start"] * ppq)))
-        en = int(round(c["end"] * ppq))
+        st = max(cpos, int(round(c["start"] * bt)))
+        en = int(round(c["end"] * bt))
         if en <= st:
             continue
         if st > cpos and cl:
@@ -1927,7 +1964,7 @@ def arrange_add(pid):
         cl[-1]["end_tick"] = max(cl[-1]["end_tick"], total)
         cl[0]["start_tick"] = 0
     key = b.get("key") or {}
-    spec = {"schema_version": AK.SCHEMA_VERSION, "ppq": ppq, "bpm": tm["bpm"], "meter": {"numerator": bpb, "denominator": 4},
+    spec = {"schema_version": AK.SCHEMA_VERSION, "ppq": ppq, "bpm": tm["bpm"] * 4 / den, "meter": {"numerator": bpb, "denominator": den},
             "key": {"tonic": int(key.get("tonic", 0)), "mode": "minor" if key.get("mode") == "minor" else "major"}, "total_ticks": total,
             "sections": sections, "chords": cl, "genre": pid_prof, "seed": int(data.get("seed") or 0) or int(time.time()) & 0xFFFFFF,
             "complexity": 0.55, "humanize": 0.5, "exclude": [], "pump": False}
@@ -1944,10 +1981,112 @@ def arrange_add(pid):
         inst, program = AD.resolve_instrument(d, prof["inst"][r], r, reasons)
         mixd = AMP.ROLE_MIX[r]
         out.append({"role": r, "name": AK.ROLE_NAMES[r], "color": AK.ROLE_COLORS[r], "program": program, "is_drums": r in ("drums", "perc"),
-                    "notes": [[round(n[0] / ppq + padb, 5), round(n[1] / ppq, 5), n[2], n[3]] for n in p["notes"]],
+                    "notes": [[round(n[0] / bt + padb, 5), round(n[1] / bt, 5), n[2], n[3]] for n in p["notes"]],
                     "inst": inst, "fx": AD._fx(AMP.chain(r, prof["arch"], prof["inst"][r])), "vol": mixd["vol"], "pan": mixd["pan"],
                     "glide": r == "bass" and str(prof["bass"]).startswith("808")})
     return jsonify({"parts": out, "fallbacks": reasons, "genre": prof["name"]})
+
+
+def _align_lag(ref, y, sr, max_s=0.75) -> int:
+    import numpy as np
+
+    hop = 512
+    def env(x):
+        m = np.asarray(x, np.float32)
+        m = m.mean(axis=0) if m.ndim > 1 else m
+        n = len(m) // hop
+        if n < 8:
+            return None
+        e = np.sqrt((m[: n * hop].reshape(n, hop) ** 2).mean(axis=1) + 1e-12)
+        d = np.maximum(0.0, np.diff(np.log(e + 1e-6), prepend=np.log(e[0] + 1e-6)))
+        return (d - d.mean()) / (d.std() + 1e-9)
+    a, b = env(ref), env(y)
+    if a is None or b is None:
+        return 0
+    n = min(len(a), len(b))
+    a, b = a[:n], b[:n]
+    k = int(max_s * sr / hop)
+    best, lag = -1e18, 0
+    for L in range(-k, k + 1):
+        v = float(np.dot(a[max(0, L): n + min(0, L)], b[max(0, -L): n - max(0, L)]))
+        if v > best:
+            best, lag = v, L
+    return -lag * hop
+
+
+@app.post("/api/project/<pid>/arrange/vocal")
+def arrange_vocal(pid):
+    from .engine import compose as CM
+    from .engine import extra_models as XM
+
+    d = _pdir(pid)
+    data = request.get_json(force=True) or {}
+    if XM.path("song") is None:
+        return jsonify({"error": "Потрібен модуль «Генерація пісень». Встановіть його: Налаштування → Додаткові модулі."}), 400
+    up = P.workspace() / "_generated" / "_src"
+    sid = Path(str(data.get("src_id") or "")).name
+    src = up / sid
+    if not sid or not src.exists():
+        return jsonify({"error": "Не вдалося передати звук аранжування. Спробуйте ще раз."}), 400
+    lyrics = str(data.get("lyrics") or "").strip()
+    if len(lyrics) < 4:
+        return jsonify({"error": "Напишіть текст пісні — без нього вокалу не буде."}), 400
+    b = P.build(Path(pid).name)
+    tm = b["timing"]
+    bpb = int(tm["bpb"])
+    qbpm = float(tm["bpm"]) / (2 if bpb in (6, 12) else 1)
+    key = (b.get("key") or {}).get("name")
+    args = {"task": "cover", "src": str(src), "title": f"{b['project'].get('title') or 'InkBeat'} — вокал",
+            "prompt": str(data.get("prompt") or "")[:1200], "lyrics": lyrics[:6000], "lang": data.get("lang") or "uk",
+            "bpm": int(round(qbpm)), "key": key, "ts": "6" if bpb == 6 else "3" if bpb == 3 else "4", "steps": int(data.get("steps") or 8),
+            "seed": data.get("seed"), "strength": max(0.25, min(0.85, float(data.get("strength") or 0.55)))}
+    if data.get("tier"):
+        from .engine import device as DV
+
+        args["plan"] = DV.tier_check(str(data["tier"]))["plan"]
+    name = str(data.get("name") or "Вокал (аудіо, згенерований)").strip()[:60]
+
+    def run(progress):
+        import numpy as np
+        import soundfile as sf
+
+        try:
+            progress(0.01, "Готую модель генерації пісень…")
+            out = CM.song(args, P.workspace() / "_generated", lambda f: progress(0.02 + 0.76 * f, "Співаю за вашим текстом поверх аранжування…"))
+            progress(0.8, "Відокремлюю вокал від музики…")
+            y, sr = sf.read(str(out), dtype="float32", always_2d=True)
+            voc, inst, sr = CM.split_vocals(y.T, sr, lambda f: progress(0.8 + 0.12 * f, "Відокремлюю вокал від музики…"))
+            rms = float(np.sqrt(np.mean(voc ** 2)) + 1e-12)
+            if rms < 3e-4:
+                raise ValueError("У створеній пісні не знайшлося вокалу. Спробуйте інший текст, опис голосу або менше значення «Близькість до аранжування».")
+            progress(0.93, "Вирівнюю вокал за тактами…")
+            ref, rsr = sf.read(str(src), dtype="float32", always_2d=True)
+            if rsr != sr:
+                import librosa
+
+                ref = librosa.resample(ref.T, orig_sr=rsr, target_sr=sr, axis=-1).T
+            lag = _align_lag(ref.T, inst, sr, min(0.75, 0.45 * 60.0 / qbpm))
+            if lag > 0:
+                voc = voc[:, lag:]
+            elif lag < 0:
+                voc = np.pad(voc, ((0, 0), (-lag, 0)))
+            voc = voc * min(4.0, 0.1 / rms)
+            pk = float(np.max(np.abs(voc)))
+            if pk > 0.95:
+                voc *= 0.95 / pk
+            tmp = d / "cache" / f"hybrid_{uuid.uuid4().hex[:6]}.wav"
+            tmp.parent.mkdir(parents=True, exist_ok=True)
+            sf.write(str(tmp), voc.T, sr)
+            try:
+                res = X.add_recording(Path(pid).name, tmp, -float(tm.get("pad") or 0), name, "vocals", False)
+            finally:
+                tmp.unlink(missing_ok=True)
+            progress(1.0, "Готово")
+            return {**res, "song_url": "/api/song/file/" + out.name, "song_name": out.stem, "shift_ms": round(1000 * lag / sr)}
+        finally:
+            src.unlink(missing_ok=True)
+
+    return _bg(run)
 
 
 @app.get("/api/process/<jid>")

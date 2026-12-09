@@ -24,7 +24,7 @@ class Ctx:
         self.scale = T.scale_pcs(self.tonic, "harmonic" if profile.get("lead") == "oriental" and self.mode == "minor" else self.mode)
         self.complexity = float(spec.get("complexity", 0.5))
         self.human = float(spec.get("humanize", 0.5))
-        self.swing = float(profile.get("swing") or 0.0)
+        self.swing = 0.0 if spec.get("no_swing") else float(profile.get("swing") or 0.0)
         self.kicks: dict[int, list[int]] = {}
 
     def steps(self) -> int:

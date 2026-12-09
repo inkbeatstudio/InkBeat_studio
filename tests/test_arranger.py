@@ -82,7 +82,7 @@ def test_validation_rejects_bad_specs():
     from app.engine.arranger import contracts as K
 
     with pytest.raises(A.SpecError):
-        A.plan({"preset": "Трап", "meter": [6, 8]})
+        A.plan({"preset": "Трап", "meter": [6, 4]})
     s = _gen(preset="Трап", seconds=30)
     bad = json.loads(json.dumps(s))
     bad["tracks"][0]["notes"][0]["pitch"] = 140
@@ -285,3 +285,152 @@ def test_ui_wiring():
         r = subprocess.run(["node", "--check", str(ui / f)], capture_output=True, text=True)
         if r.returncode not in (0,) and "not found" not in r.stderr:
             raise AssertionError(r.stderr)
+
+
+@pytest.mark.parametrize("num,pre", [(6, "Інді-фолк"), (12, "Поп-рок гімн"), (6, "Кіно і трейлер")])
+def test_compound_meters(num, pre):
+    from app.engine.arranger import contracts as K
+
+    s = _gen(preset=pre, meter=[num, 8], seconds=45)
+    assert s["meter"] == {"numerator": num, "denominator": 8}
+    bar = K.bar_ticks(s)
+    assert bar == num * 480
+    assert all((x["end_tick"] - x["start_tick"]) % bar == 0 for x in s["sections"])
+    assert abs(s["actual_seconds"] - 45) <= bar / 960 * 60 / s["bpm"] + 1e-6
+    dr = next(t for t in s["tracks"] if t["role"] == "drums")["notes"]
+    kicks = {n["start_tick"] % bar for n in dr if n["pitch"] in (35, 36)}
+    assert 0 in {round(k / 120) * 120 for k in kicks}
+    pulses = [k for k in range(0, bar, 1440)]
+    near = sum(1 for n in dr if n["pitch"] in (36, 38) and min(abs(n["start_tick"] % bar - p) for p in pulses + [bar]) <= 60)
+    assert near >= 0.6 * sum(1 for n in dr if n["pitch"] in (36, 38))
+    assert not s["report"]["issues"]
+    assert _gen(preset=pre, meter=[num, 8], seconds=45)["tracks"] == s["tracks"]
+
+
+def test_compound_project_midi_and_daw_export():
+    import mido
+    import zipfile
+    from app.engine import project as P
+    from app.engine.arranger import adapter as AD
+
+    s = _gen(preset="Інді-фолк", meter=[6, 8], seconds=30, bpm=90)
+    r = AD.commit(s)
+    b = P.build(r["pid"])
+    assert b["timing"]["bpb"] == 6 and abs(b["timing"]["bpm"] - 180) < 1e-6
+    d = P.workspace() / r["pid"]
+    mix = json.loads((d / "mix.json").read_text(encoding="utf-8"))
+    end = max(n[0] + n[1] for g in mix["gens"] for n in g["notes"])
+    assert end <= b["end_beat"] + 1e-6 and abs(b["end_beat"] - s["total_ticks"] / 480) < 1e-6
+    P.export(r["pid"])
+    mf = mido.MidiFile(str(next((d / "export").rglob("* - all tracks.mid"))))
+    ts = next(m for m in mf.tracks[0] if m.type == "time_signature")
+    tempo = next(m for m in mf.tracks[0] if m.type == "set_tempo")
+    assert (ts.numerator, ts.denominator) == (6, 8) and mf.ticks_per_beat == 1920
+    assert abs(mido.tempo2bpm(tempo.tempo) - 90) < 0.01
+    assert abs(mf.length - s["actual_seconds"]) < 3
+    from app.engine import daw_export as DX
+
+    out = d / "t.dawproject"
+    DX.write_dawproject(out, "t", 180, 6, [{"name": "a", "notes": [[6, 3, 60, 100]], "color": "#ffffff"}], 12)
+    xml = zipfile.ZipFile(out).read("project.xml").decode()
+    assert 'denominator="8" numerator="6"' in xml and 'value="90.000000"' in xml and 'time="3.00000"' in xml
+
+
+def test_regen_bass_follows_edited_kicks(monkeypatch):
+    _no_audio_path(monkeypatch)
+    from app.engine.arranger import adapter as AD
+
+    s = _gen(preset="Трап", seconds=40, seed=11)
+    r = AD.commit(s)
+    from app.engine import project as P
+
+    mix = json.loads((P.workspace() / r["pid"] / "mix.json").read_text(encoding="utf-8"))
+    sec = next(x for x in mix["arr"]["meta"]["sections"] if x["kind"] in ("chorus", "drop"))
+    a, z = sec["start_tick"] / 960, sec["end_tick"] / 960
+    kicks = [a + i * 1.25 for i in range(int((z - a) / 1.25))]
+    c = _client()
+    rr = c.post(f"/api/project/{r['pid']}/arrange/regen", json={"roles": ["bass"], "sections": [sec["id"]], "seed": 5, "kicks": kicks}, headers=OWN).get_json()
+    starts = [n[0] for n in rr["parts"][0]["notes"]]
+    assert sum(1 for k in kicks if any(abs(k - x) < 0.07 for x in starts)) >= 0.8 * len(kicks)
+
+
+def test_section_dynamics_automation():
+    s = _gen(preset="Клубний хаус", seconds=75)
+    pad = next(t for t in s["tracks"] if t["role"] == "pad")["automation"]["vol"]
+    bpb = 4
+    at = lambda beat: [v for b, v in pad if b <= beat][-1]
+    secs = {x["kind"]: x for x in s["sections"]}
+    drop = secs["drop"]["start_bar"] * bpb + 4
+    brk = secs["breakdown"]["start_bar"] * bpb + 4
+    assert at(drop) == 0 and at(brk) < -2
+
+
+def test_generate_job_can_be_cancelled(monkeypatch):
+    import time
+    from app.engine.arranger import adapter as AD
+    from app.engine import project as P
+
+    before = {p.name for p in P.workspace().iterdir()} if P.workspace().exists() else set()
+    real = AD.commit
+
+    def slow(spec, progress=None):
+        r = real(spec, progress)
+        time.sleep(0.4)
+        return r
+    monkeypatch.setattr(AD, "commit", slow)
+    c = _client()
+    job = c.post("/api/arrange/generate", json={"preset": "Трап", "seconds": 20, "variants": 3}, headers=OWN).get_json()["job"]
+    time.sleep(0.15)
+    assert c.post(f"/api/process/{job}/cancel", headers=OWN).get_json()["ok"]
+    res = _wait(c, job)
+    assert res["status"] == "cancelled"
+    after = {p.name for p in P.workspace().iterdir()}
+    assert not [x for x in after - before if "трап" in x]
+
+
+def test_hybrid_vocal_track(monkeypatch):
+    import numpy as np
+    import soundfile as sf
+    from app.engine import compose as CM, extra_models as XM, project as P
+    from app.engine.arranger import adapter as AD
+
+    s = _gen(preset="Інді-фолк", seconds=20)
+    pid = AD.commit(s)["pid"]
+    sr = 44100
+    n = int(s["actual_seconds"] * sr)
+    t = np.arange(n) / sr
+    clicks = np.zeros(n, np.float32)
+    clicks[(np.arange(0, s["actual_seconds"], 60 / s["bpm"]) * sr).astype(int)] = 1.0
+    mixwav = np.convolve(clicks, np.exp(-np.arange(800) / 120.0))[:n].astype(np.float32)
+    up = P.workspace() / "_generated" / "_src"
+    up.mkdir(parents=True, exist_ok=True)
+    sf.write(str(up / "hyb.wav"), np.stack([mixwav, mixwav], 1), sr)
+    calls = {}
+
+    def fake_song(args, out_dir, progress=None):
+        calls.update(args)
+        assert args["task"] == "cover" and Path(args["src"]).exists() and args["lyrics"].startswith("[verse]")
+        sh = int(0.12 * sr)
+        inst = np.concatenate([np.zeros(sh, np.float32), mixwav])[:n]
+        voc = 0.2 * np.sin(2 * np.pi * 220 * t).astype(np.float32)
+        out = out_dir / "hyb_song.wav"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        sf.write(str(out), np.stack([inst + voc, inst + voc], 1), sr)
+        calls["voc"], calls["inst"] = voc, inst
+        return out
+
+    monkeypatch.setattr(CM, "song", fake_song)
+    monkeypatch.setattr(CM, "split_vocals", lambda y, sr_, progress=None: (np.stack([calls["voc"]] * 2), np.stack([calls["inst"]] * 2), sr_))
+    real_path = XM.path
+    monkeypatch.setattr(XM, "path", lambda k: Path("/") if k == "song" else real_path(k))
+    c = _client()
+    assert c.post(f"/api/project/{pid}/arrange/vocal", json={"src_id": "hyb.wav", "lyrics": ""}, headers=OWN).status_code == 400
+    job = c.post(f"/api/project/{pid}/arrange/vocal", json={"src_id": "hyb.wav", "lyrics": "[verse]\nрядок пісні", "prompt": "folk, female vocals"}, headers=OWN).get_json()["job"]
+    res = _wait(c, job)
+    assert res["status"] == "done", res.get("error")
+    assert abs(res["result"]["shift_ms"] - 120) <= 15
+    assert calls["bpm"] == round(s["bpm"]) and calls["key"] == s["key"]["name"]
+    p = P.load_project(pid)
+    tr = next(x for x in p["tracks"] if x["id"] == res["result"]["track"])
+    assert tr["kind"] == "vocals" and tr["role"] == "skip" and "аудіо" in tr["name"]
+    assert not (up / "hyb.wav").exists()

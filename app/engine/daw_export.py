@@ -43,8 +43,12 @@ def _midi_events(notes, drums: bool):
 
 
 def write_rpp(path: Path, title: str, bpm: float, bpb: int, tracks: list[dict], end_beat: float):
+    den = 8 if int(bpb) in (6, 12) else 4
+    if den == 8:
+        bpm, end_beat = bpm / 2, end_beat / 2
+        tracks = [dict(t, notes=[[float(n[0]) / 2, float(n[1]) / 2, *n[2:]] for n in t["notes"]]) if t.get("notes") else t for t in tracks]
     sec_per_beat = 60.0 / bpm
-    L = ['<REAPER_PROJECT 0.1 "6.0/InkBeat" 0', f'  TITLE {quoteattr(title)}', f"  TEMPO {bpm:.6f} {int(bpb)} 4", "  SAMPLERATE 44100 0 0"]
+    L = ['<REAPER_PROJECT 0.1 "6.0/InkBeat" 0', f'  TITLE {quoteattr(title)}', f"  TEMPO {bpm:.6f} {int(bpb)} {den}", "  SAMPLERATE 44100 0 0"]
     for t in tracks:
         r, g, b = _hex_rgb(t.get("color"))
         vol = 10 ** (float(t.get("vol_db", 0)) / 20)
@@ -71,6 +75,10 @@ def write_rpp(path: Path, title: str, bpm: float, bpb: int, tracks: list[dict], 
 
 
 def write_dawproject(path: Path, title: str, bpm: float, bpb: int, tracks: list[dict], end_beat: float, version: str = ""):
+    den = 8 if int(bpb) in (6, 12) else 4
+    if den == 8:
+        bpm, end_beat = bpm / 2, end_beat / 2
+        tracks = [dict(t, notes=[[float(n[0]) / 2, float(n[1]) / 2, *n[2:]] for n in t["notes"]]) if t.get("notes") else t for t in tracks]
     ids = iter(range(1, 1_000_000))
     nid = lambda: f"id{next(ids)}"
     st, ar = [], []
@@ -112,7 +120,7 @@ def write_dawproject(path: Path, title: str, bpm: float, bpb: int, tracks: list[
               f'        <Volume max="2.0" min="0.0" unit="linear" value="1.0" id="{nid()}" name="Volume"/>\n      </Channel>\n    </Track>')
     xml = (f'<?xml version="1.0" encoding="UTF-8"?>\n<Project version="1.0">\n  <Application name="InkBeat" version={quoteattr(version)}/>\n'
            f'  <Transport>\n    <Tempo max="666.0" min="20.0" unit="bpm" value="{bpm:.6f}" id="{nid()}" name="Tempo"/>\n'
-           f'    <TimeSignature denominator="4" numerator="{int(bpb)}" id="{nid()}"/>\n  </Transport>\n'
+           f'    <TimeSignature denominator="{den}" numerator="{int(bpb)}" id="{nid()}"/>\n  </Transport>\n'
            f'  <Structure>\n' + "\n".join(st) + '\n  </Structure>\n'
            f'  <Arrangement id="{nid()}">\n    <Lanes timeUnit="beats" id="{nid()}">\n' + "\n".join(ar) + '\n    </Lanes>\n  </Arrangement>\n</Project>\n')
     meta = f'<?xml version="1.0" encoding="UTF-8"?>\n<MetaData>\n  <Title>{escape(title)}</Title>\n  <Comment>InkBeat</Comment>\n</MetaData>\n'

@@ -380,8 +380,8 @@ def prepare_transform(job, log):
 
 
 def create_empty(title: str, bpm: float, bpb: int, tonic: int, mode: str, bars: int) -> str:
-    bpm = float(min(260.0, max(40.0, bpm or 120.0)))
-    bpb = int(bpb) if int(bpb or 4) in (2, 3, 4, 5, 6, 7) else 4
+    bpb = int(bpb) if int(bpb or 4) in (2, 3, 4, 5, 6, 7, 12) else 4
+    bpm = float(min(400.0 if bpb in (6, 12) else 260.0, max(40.0, bpm or 120.0)))
     bars = int(min(512, max(4, bars or 64)))
     tonic = int(tonic or 0) % 12
     mode = "minor" if mode == "minor" else "major"

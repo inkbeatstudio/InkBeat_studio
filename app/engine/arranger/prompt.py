@@ -34,7 +34,7 @@ def parse(text: str) -> dict:
     m2 = re.search(r"(\d{1,3})\s*(с|сек|секунд|s|sec)\b", low)
     if m2 and "seconds" not in out:
         out["seconds"] = float(m2.group(1))
-    m = re.search(r"\b([2-7])\s*/\s*([248])\b", low)
+    m = re.search(r"\b(12|[2-7])\s*/\s*([248])\b", low)
     if m:
         out["meter"] = [int(m.group(1)), int(m.group(2))]
     if any(w in low for w in ("спокійн", "ніжн", "м'як", "мʼяк", "calm", "soft", "chill", "сумн")):

@@ -50,7 +50,7 @@ function sgModal(id, title, body, cls = "") {
   m.hidden = false;
   return m;
 }
-function sgBusy(m, text) {
+function sgBusy(m, text, onCancel) {
   const body = $(".modal-body", m);
   let note = $(".sg-busy-note", m);
   if (!text) {
@@ -67,6 +67,14 @@ function sgBusy(m, text) {
     body.prepend(note);
   }
   if (!note.firstChild) note.innerHTML = `<div class="sg-busy-head"><div class="pbar"><div style="width:0%"></div></div><div><b class="sg-busy-t"></b><div class="muted small">${tr("Поки йде створення, налаштування заблоковано. Вікно можна згорнути — про готовність прийде сповіщення.")}</div></div></div>`;
+  if (onCancel && !note.querySelector(".sg-busy-x")) {
+    const x = document.createElement("button");
+    x.className = "btn ghost sm sg-busy-x";
+    x.textContent = tr("Скасувати");
+    x.title = tr("Зупинити створення. Незавершені проєкти буде видалено");
+    x.onclick = () => { x.disabled = true; x.textContent = tr("Скасовую…"); onCancel(); };
+    note.querySelector(".sg-busy-head").append(x);
+  }
   return (f, t) => {
     note.querySelector(".pbar > div:last-child").style.width = `${Math.round(f * 100)}%`;
     const b = note.querySelector(".sg-busy-t"), s = tr(t || text);
