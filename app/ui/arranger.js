@@ -38,6 +38,7 @@ function arrPanelHtml(st) {
       <label data-hint="Наскільки щільно й гучно звучать кульмінації. Ліворуч — спокійніше, праворуч — потужніше">Енергія <input type="range" id="sga-energy" min="0.2" max="1" step="0.05" value="${a.energy ?? 0.75}"></label>
       <label data-hint="Скільки партій і деталей: контрмелодії, арпеджіо, збивки, варіації">Насиченість <input type="range" id="sga-complex" min="0" max="1" step="0.05" value="${a.complexity ?? 0.55}"></label>
       <label data-hint="Природні мікровідхилення часу й сили удару, як у живого музиканта. 0 — ідеально рівно">Живість <input type="range" id="sga-human" min="0" max="1" step="0.05" value="${a.humanize ?? 0.5}"></label>
+      <label data-hint="Найкращий — записані інструменти з пакетів звуків (рояль, струнні, гітари, баси, живі ударні), якщо їх встановлено. Легкий — лише вбудовані звуки: менше пам'яті й навантаження на процесор">Звук <select id="sga-sound"><option value="best">${tr("Найкращий")}</option><option value="light" ${a.sound === "light" ? "selected" : ""}>${tr("Легкий")}</option></select></label>
       <label data-hint="Створити кілька різних варіантів одразу — кожен окремим проєктом">Варіантів <select id="sga-var">${[1, 2, 3].map((n) => `<option value="${n}" ${(a.variants || 1) === n ? "selected" : ""}>${n}</option>`).join("")}</select></label>
     </div>
     <div class="sg-chips sga-roles"><span class="muted small">Партії</span>${ARG.roles.map(([k, n]) => `<button class="chip ${off.has(k) ? "" : "on"}" data-arole="${k}" data-hint="${escapeHtml(tr("Натисніть, щоб увімкнути або вимкнути цю партію"))}">${escapeHtml(n)}</button>`).join("")}</div>
@@ -50,11 +51,11 @@ function arrPanelHtml(st) {
 function arrRequest(st, m) {
   const a = st.arr || (st.arr = {});
   Object.assign(a, { meter: $("#sga-meter", m).value, energy: +$("#sga-energy", m).value, complexity: +$("#sga-complex", m).value, humanize: +$("#sga-human", m).value,
-    variants: +$("#sga-var", m).value, vocal: $("#sga-voc", m).checked, exclude: ARG.roles.map(([k]) => k).filter((k) => !$(`[data-arole="${k}"]`, m).classList.contains("on")) });
+    variants: +$("#sga-var", m).value, sound: $("#sga-sound", m).value, vocal: $("#sga-voc", m).checked, exclude: ARG.roles.map(([k]) => k).filter((k) => !$(`[data-arole="${k}"]`, m).classList.contains("on")) });
   const preset = st.preset != null && typeof SG_PRESETS !== "undefined" ? SG_PRESETS[st.preset].n : null;
   const seedV = $("#sgg-seed", m).value;
   return { prompt: $("#sgg-prompt", m).value.trim(), preset, title: $("#sgg-title", m).value.trim(), bpm: +$("#sgg-bpm", m).value || null, key: $("#sgg-key", m).value || null,
-    seconds: +$("#sgg-dur", m).value, meter: arrMeterVal(a.meter).split("/").map(Number), energy: a.energy, complexity: a.complexity, humanize: a.humanize, variants: a.variants, exclude: a.exclude,
+    seconds: +$("#sgg-dur", m).value, meter: arrMeterVal(a.meter).split("/").map(Number), energy: a.energy, complexity: a.complexity, humanize: a.humanize, variants: a.variants, sound: a.sound, exclude: a.exclude,
     seed: seedV === "" ? null : +seedV };
 }
 
@@ -75,9 +76,53 @@ async function arrPreview(st, m) {
     <div class="sga-tl">${r.sections.map((s) => `<div class="sga-sec" style="flex:${s.bars};background:${s.color}" title="${escapeHtml(`${tr(s.name)}: ${s.bars} ${tr("тактів")} · ${s.roles.map((x) => tr((ARG.roles.find((y) => y[0] === x) || [x, x])[1])).join(", ")}`)}"><span>${escapeHtml(tr(s.name))}</span><i>${s.bars}</i><u style="height:${Math.round(s.energy * 100)}%"></u></div>`).join("")}</div>
     <div class="muted small">${tr("Акорди")}: ${r.chords.map(escapeHtml).join(" · ")}${r.chords.length >= 16 ? " …" : ""}</div>
     <div class="sga-insts">${r.roles.map((x) => `<span><b>${escapeHtml(tr(x.name))}</b> ${escapeHtml(tr(x.inst || ""))}</span>`).join("")}</div>
+    ${arrSoundsHtml(r)}
     <div class="muted small">${tr("Щоб отримати ту саму форму й акорди, впишіть цей номер у поле «Варіант».")}</div>`;
   box.hidden = false;
   st.arrSeed = r.seed;
+  const ib = $("#sga-snd-go", box);
+  if (ib) ib.onclick = () => arrInstallSounds(r.sounds.filter((x) => !x.installed), st, m);
+}
+
+function arrSoundsHtml(r) {
+  if (r.sound === "light" || !r.sounds || !r.sounds.length) return "";
+  const need = r.sounds.filter((x) => !x.installed), have = r.sounds.filter((x) => x.installed);
+  const nm = (x) => x.items.length > 1 ? tr("Оркестрові струнні — секція") : tr(x.items[0].name);
+  const mb = Math.round(need.reduce((a, x) => a + x.size, 0) / 1048576);
+  return `<div class="sga-snd">
+    ${have.length ? `<div class="small">✓ ${tr("Записані інструменти")}: ${have.map((x) => `${escapeHtml(tr(ARG.roles.find((y) => y[0] === x.role)?.[1] || x.role))} — ${escapeHtml(nm(x))}`).join("; ")}</div>` : ""}
+    ${need.length ? `<div class="small">${tr("Для цього стилю є записані інструменти вищої якості")}: ${need.map((x) => `${escapeHtml(tr(ARG.roles.find((y) => y[0] === x.role)?.[1] || x.role))} — ${escapeHtml(nm(x))}`).join("; ")}.</div>
+      <div class="sga-snd-row"><button class="btn sm" id="sga-snd-go" data-hint="${escapeHtml(tr("Звуки завантажуються один раз із відкритих бібліотек (вільні ліцензії) і далі працюють без інтернету в усіх проєктах. Їх можна видалити в «Браузері звуків» → «Мої пакети»"))}">${tr("Встановити")} (${mb} ${tr("МБ")})</button><span class="muted small" id="sga-snd-st"></span></div>` : ""}
+  </div>`;
+}
+
+async function arrInstallSounds(list, st, m) {
+  const btn = $("#sga-snd-go", m), stx = $("#sga-snd-st", m);
+  if (!list.length) return;
+  btn.disabled = true;
+  const groups = new Map();
+  for (const x of list) for (const it of x.items) { if (!groups.has(it.pack)) groups.set(it.pack, new Set()); groups.get(it.pack).add(it.inst); }
+  const packs = [...groups.entries()];
+  try {
+    for (let k = 0; k < packs.length; k++) {
+      const [pack, only] = packs[k];
+      const r = await api.post("/api/content/install", { pack, only: [...only] });
+      if (r.error) throw new Error(r.error);
+      for (;;) {
+        await new Promise((x) => setTimeout(x, 700));
+        const j = await api.get(`/api/process/${r.job}`);
+        stx.textContent = `${tr("Встановлюю звуки")} ${k + 1}/${packs.length}… ${Math.round((j.progress || 0) * 100)}%`;
+        if (j.status === "done") break;
+        if (j.status === "error") throw new Error(j.error || tr("Не вдалося."));
+      }
+    }
+    toast(tr("Записані інструменти встановлено. Вони вже працюватимуть у новому проєкті."));
+    await arrPreview(st, m);
+  } catch (e) {
+    toast(tr("Не вдалося встановити") + ": " + e.message, true);
+    btn.disabled = false;
+    stx.textContent = "";
+  }
 }
 
 function arrMeterVal(v) {
@@ -131,6 +176,202 @@ async function arrOpen(pid, m, st) {
     await arrAutoGain().catch((e) => console.warn(e));
     if (voc) openArrVocal({ prompt: st.prompt, lang: st.lang });
   }, 300);
+}
+
+const ARG_REF = {
+  pop: { lufs: -10.5, style: "neutral", c: [[25, -7], [40, 0], [60, 2.5], [100, 2.5], [200, 1], [400, 0], [1000, -1.5], [2500, -3.5], [5000, -5.5], [10000, -8], [16000, -12]] },
+  rnb: { lufs: -11, style: "warm", c: [[25, -5], [40, 1.5], [60, 3.5], [100, 3], [200, 1], [400, -0.5], [1000, -2], [2500, -4], [5000, -6], [10000, -8.5], [16000, -12.5]] },
+  rock: { lufs: -10.5, style: "neutral", c: [[25, -9], [40, -2], [60, 1.5], [100, 2], [200, 1.5], [400, 0.5], [1000, -1], [2500, -2.5], [5000, -4.5], [10000, -8], [16000, -13]] },
+  folk: { lufs: -13, style: "warm", c: [[25, -11], [40, -4], [60, -0.5], [100, 1], [200, 1.5], [400, 0.5], [1000, -1.5], [2500, -3.5], [5000, -5.5], [10000, -8.5], [16000, -13]] },
+  ballad: { lufs: -13.5, style: "warm", c: [[25, -10], [40, -3], [60, 0], [100, 1], [200, 1], [400, 0], [1000, -1.5], [2500, -3.5], [5000, -5.5], [10000, -8.5], [16000, -13]] },
+  cine: { lufs: -14, style: "wide", c: [[25, -6], [40, 0], [60, 1.5], [100, 1.5], [200, 1], [400, 0], [1000, -1.5], [2500, -3.5], [5000, -5.5], [10000, -8.5], [16000, -12.5]] },
+  lofi: { lufs: -12.5, style: "warm", c: [[25, -7], [40, 0], [60, 2.5], [100, 2.5], [200, 1.5], [400, 0.5], [1000, -1.5], [2500, -4.5], [5000, -7.5], [10000, -12], [16000, -18]] },
+  house: { lufs: -9, style: "dense", c: [[25, -4], [40, 2], [60, 4], [100, 3], [200, 0.5], [400, -0.5], [1000, -2], [2500, -4], [5000, -5.5], [10000, -7.5], [16000, -11]] },
+  techno: { lufs: -9, style: "dense", c: [[25, -3], [40, 2.5], [60, 4], [100, 3], [200, 0.5], [400, -0.5], [1000, -2], [2500, -4], [5000, -5.5], [10000, -7.5], [16000, -11]] },
+  trance: { lufs: -9, style: "wide", c: [[25, -4], [40, 2], [60, 3.5], [100, 2.5], [200, 0.5], [400, -0.5], [1000, -1.5], [2500, -3.5], [5000, -5], [10000, -7], [16000, -10.5]] },
+  trap: { lufs: -9.5, style: "dense", c: [[25, -1], [40, 4], [60, 5], [100, 3], [200, 0], [400, -1], [1000, -2.5], [2500, -4], [5000, -5.5], [10000, -7.5], [16000, -11]] },
+  dnb: { lufs: -9, style: "dense", c: [[25, -3], [40, 3], [60, 4], [100, 2.5], [200, 0], [400, -1], [1000, -2], [2500, -3.5], [5000, -5], [10000, -7], [16000, -10.5]] },
+  dubstep: { lufs: -8.5, style: "dense", c: [[25, -2], [40, 3.5], [60, 4.5], [100, 3], [200, 0.5], [400, -0.5], [1000, -1.5], [2500, -3], [5000, -4.5], [10000, -7], [16000, -10.5]] },
+  latin: { lufs: -10, style: "neutral", c: [[25, -4], [40, 2], [60, 4], [100, 3], [200, 0.5], [400, -0.5], [1000, -2], [2500, -3.5], [5000, -5.5], [10000, -8], [16000, -11.5]] },
+  afro: { lufs: -10.5, style: "warm", c: [[25, -5], [40, 1], [60, 3], [100, 3], [200, 1], [400, 0], [1000, -1.5], [2500, -3.5], [5000, -5.5], [10000, -8], [16000, -12]] },
+};
+
+function arrRefCurve(arch) {
+  const R = ARG_REF[arch] || ARG_REF.pop, c = R.c;
+  const at = (f) => {
+    if (f <= c[0][0]) return c[0][1];
+    for (let i = 1; i < c.length; i++) if (f <= c[i][0]) { const t = Math.log(f / c[i - 1][0]) / Math.log(c[i][0] / c[i - 1][0]); return c[i - 1][1] + (c[i][1] - c[i - 1][1]) * t; }
+    return c[c.length - 1][1];
+  };
+  const v = THIRD.map(at), mean = v.slice(6, 26).reduce((a, b) => a + b, 0) / 20;
+  return v.map((x) => x - mean);
+}
+
+async function arrMixRef(opts = {}) {
+  if (!S.mix || !S.B) return;
+  const arch = opts.arch || (S.mix.arr && S.mix.arr.meta && S.mix.arr.meta.arch) || "pop";
+  const R = ARG_REF[arch] || ARG_REF.pop;
+  const secs = (S.mix.arr && S.mix.arr.meta && S.mix.arr.meta.sections) || [];
+  const bpb = S.B.timing.bpb, hot = secs.length ? secs.reduce((a, b) => (b.energy > a.energy ? b : a)) : null;
+  const from = hot ? hot.start_bar * bpb : 0, to = hot ? Math.min(hot.start_bar * bpb + 16 * bpb, (hot.start_bar + hot.bars) * bpb) : Math.min(arrEnd(), 32 * bpb);
+  const keep = (S.mix.master.fx || []).filter((f) => !String(f.preset || "").startsWith("Мастеринг") && f.preset !== "Під жанр" && !["Тепліше", "Master: делікатно"].includes(f.preset));
+  const vol0 = S.mix.master.vol || 0;
+  S.mix.master.vol = 0;
+  const raw = await renderMixQuick(keep, from, to);
+  const mine = thirdOctave(raw, 30), target = arrRefCurve(arch);
+  const rawd = target.map((t, i) => t - mine[i]);
+  const diff = rawd.map((_, i) => {
+    let s = 0, n = 0;
+    for (let k = Math.max(0, i - 2); k <= Math.min(rawd.length - 1, i + 2); k++) { const w = k === i ? 2 : 1; s += rawd[k] * w; n += w; }
+    return Math.max(-9, Math.min(9, s / n));
+  });
+  const amt = opts.amount ?? 0.6;
+  const g = (f) => {
+    const x = Math.log2(f / THIRD[0]) * 3, i = Math.max(0, Math.min(THIRD.length - 1, Math.floor(x))), t = Math.max(0, Math.min(1, x - i));
+    const a = diff[i], b = diff[Math.min(THIRD.length - 1, i + 1)];
+    return Math.max(-4.5, Math.min(4.5, (a + (b - a) * t) * amt));
+  };
+  const eq = Plugins.newFx("eq", null);
+  eq.preset = "Під жанр";
+  eq.params.bands = [
+    { type: "highpass", f: 25, g: 0, q: 0.71, on: true },
+    { type: "lowshelf", f: 70, g: +g(55).toFixed(1), q: 0.7, on: true },
+    { type: "peaking", f: 180, g: +g(180).toFixed(1), q: 0.9, on: true },
+    { type: "peaking", f: 500, g: +g(500).toFixed(1), q: 0.9, on: true },
+    { type: "peaking", f: 1400, g: +g(1400).toFixed(1), q: 0.9, on: true },
+    { type: "peaking", f: 3500, g: +g(3500).toFixed(1), q: 0.9, on: true },
+    { type: "highshelf", f: 9000, g: +g(11000).toFixed(1), q: 0.7, on: true },
+  ];
+  const pre = [eq].concat(keep);
+  const base = await masterOver(raw, pre);
+  const L0 = lufsOf(base);
+  let off = Math.max(-12, Math.min(14, R.lufs - L0 + 1)), L1 = L0, chain = null;
+  for (let k = 0; k < 3; k++) {
+    chain = pre.concat(masterChain(R.style, off).filter((f) => f.type !== "eq"));
+    const out = await masterOver(raw, chain);
+    L1 = lufsOf(out);
+    if (Math.abs(R.lufs - L1) < 0.4) break;
+    off = Math.max(-12, Math.min(14, off + (R.lufs - L1) * 0.95));
+  }
+  if (!Number.isFinite(L1)) { S.mix.master.vol = vol0; return null; }
+  S.mix.master.fx = chain;
+  S.mix.arr = S.mix.arr || {};
+  S.mix.arr.mixref = { arch, lufs: +L1.toFixed(1), eq: eq.params.bands.map((b) => b.g) };
+  saveMix();
+  if (typeof renderDock === "function") renderDock();
+  return { lufs: L1, bands: eq.params.bands, low: g(60), mid: g(800), high: g(9000) };
+}
+
+function arrBandPow(buf) {
+  const N = 8192, sr = buf.sampleRate, L = buf.getChannelData(0), R = buf.numberOfChannels > 1 ? buf.getChannelData(1) : L;
+  const acc = new Float64Array(N / 2);
+  const step = Math.max(N / 2, Math.floor((L.length - N) / 24));
+  let fr = 0;
+  for (let s = 0; s + N < L.length; s += step) {
+    const re = new Float64Array(N), im = new Float64Array(N);
+    for (let i = 0; i < N; i++) re[i] = (L[s + i] + R[s + i]) * 0.5 * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / N));
+    fft(re, im);
+    for (let k = 0; k < N / 2; k++) acc[k] += re[k] * re[k] + im[k] * im[k];
+    fr++;
+  }
+  return THIRD.map((fc) => {
+    const a = fc / Math.pow(2, 1 / 6), b = fc * Math.pow(2, 1 / 6);
+    let s = 0, n = 0;
+    for (let k = Math.max(1, Math.floor(a * N / sr)); k <= Math.min(N / 2 - 1, Math.ceil(b * N / sr)); k++) { s += acc[k]; n++; }
+    return (n ? s / n : 0) / Math.max(1, fr) + 1e-20;
+  });
+}
+
+function arrTonalFit(vols, vol0, spec, target, gens) {
+  const ids = Object.keys(vols).filter((id) => spec[id]);
+  if (ids.length < 2) return {};
+  const lo = 2, hi = THIRD.length - 1;
+  const role = Object.fromEntries(gens.map((g) => [g.id, g.arr.role]));
+  const vr = (id) => role[id] === "drums" ? [-5, 3] : role[id] === "bass" ? [-10, 3] : role[id] === "fx" ? [-2, 2] : [-6, 6];
+  const SL = THIRD.map((f) => 1 / (1 + Math.pow(f / 120, 2))), SH = THIRD.map((f) => 1 / (1 + Math.pow(5500 / f, 2)));
+  const SM = THIRD.map((f) => Math.exp(-0.5 * Math.pow(Math.log2(f / 280) / 0.7, 2)));
+  const P = Object.fromEntries(ids.map((id) => [id, spec[id].map((p) => p * Math.pow(10, (vols[id] - vol0[id]) / 10))]));
+  const st = Object.fromEntries(ids.map((id) => [id, { v: 0, l: 0, m: 0, h: 0 }]));
+  const cost = () => {
+    const dev = [];
+    for (let b = lo; b <= hi; b++) {
+      let m = 0;
+      for (const id of ids) { const x = st[id]; m += P[id][b] * Math.pow(10, (x.v + x.l * SL[b] + x.m * SM[b] + x.h * SH[b]) / 10); }
+      dev.push(10 * Math.log10(m) - target[b]);
+    }
+    const c = dev.reduce((a, x) => a + x, 0) / dev.length;
+    let e = 0;
+    for (let i = 0; i < dev.length; i++) { const w = i + lo < 4 ? 0.4 : 1; e += w * (dev[i] - c) * (dev[i] - c); }
+    let reg = 0;
+    for (const id of ids) { const x = st[id]; reg += 0.06 * x.v * x.v + 0.03 * x.l * x.l + 0.03 * x.m * x.m + 0.03 * x.h * x.h; }
+    return e / dev.length + reg;
+  };
+  const span = { v: vr, l: (id) => role[id] === "bass" || role[id] === "drums" ? [-6, 3] : [-9, 2], m: () => [-6, 2], h: (id) => role[id] === "bass" ? [-3, 2] : role[id] === "drums" ? [-3, 9] : [-3, 8] };
+  for (let it = 0; it < 8; it++) {
+    let moved = false;
+    for (const id of ids) for (const k of ["v", "l", "m", "h"]) {
+      const [a, b] = span[k](id);
+      let best = st[id][k], bc = cost();
+      const keep = st[id][k];
+      for (let x = a; x <= b + 1e-9; x += 0.5) {
+        st[id][k] = x;
+        const c = cost();
+        if (c < bc - 1e-6) { bc = c; best = x; }
+      }
+      st[id][k] = best;
+      if (best !== keep) moved = true;
+    }
+    if (!moved) break;
+  }
+  return st;
+}
+
+function arrApplyTone(id, x) {
+  const m = mt(id);
+  if (!m) return;
+  m.fx = (m.fx || []).filter((f) => f.preset !== "Тембр під жанр");
+  if (Math.abs(x.l) < 0.25 && Math.abs(x.h) < 0.25 && Math.abs(x.m || 0) < 0.25) return;
+  const eq = Plugins.newFx("eq", null);
+  eq.preset = "Тембр під жанр";
+  eq.params.bands = [
+    { type: "highpass", f: 30, g: 0, q: 0.71, on: false },
+    { type: "lowshelf", f: 120, g: +x.l.toFixed(1), q: 0.7, on: Math.abs(x.l) >= 0.25 },
+    { type: "peaking", f: 280, g: +(x.m || 0).toFixed(1), q: 0.9, on: Math.abs(x.m || 0) >= 0.25 },
+    { type: "peaking", f: 2500, g: 0, q: 1, on: false },
+    { type: "highshelf", f: 5500, g: +x.h.toFixed(1), q: 0.7, on: Math.abs(x.h) >= 0.25 },
+    { type: "lowpass", f: 18000, g: 0, q: 0.71, on: false },
+  ];
+  m.fx.push(eq);
+}
+
+const ARG_REF_NAMES = [["pop", "Поп"], ["rnb", "R&B"], ["rock", "Рок"], ["folk", "Фолк, акустика"], ["ballad", "Балада"], ["cine", "Кіно, оркестр"], ["lofi", "Лоу-фай, чилаут"], ["house", "Хаус"], ["techno", "Техно"], ["trance", "Транс, EDM"], ["trap", "Трап, реп"], ["dnb", "Драм-н-бейс"], ["dubstep", "Бас-музика"], ["latin", "Латина, реґетон"], ["afro", "Афробітс"]];
+
+function openArrMixRef() {
+  if (!S.pid || !S.B) return toast("Спершу відкрийте проєкт.", true);
+  const cur = (S.mix.arr && S.mix.arr.meta && S.mix.arr.meta.arch) || (S.mix.arr && S.mix.arr.mixref && S.mix.arr.mixref.arch) || "pop";
+  const m = sgModal("arr-mixref", tr("Зведення під жанр"), `
+    <p class="muted small">${tr("InkBeat зведе фрагмент проєкту, виміряє баланс частот і гучність і порівняє їх із типовим балансом вибраного жанру. На Master стане еквалайзер «Під жанр», компресор і лімітер із потрібною гучністю. Поточні ефекти мастерингу буде замінено; Ctrl+Z повертає.")}</p>
+    <div class="sg-row">
+      <label>${tr("Жанр")} <select id="amr-arch">${ARG_REF_NAMES.map(([k, n]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${escapeHtml(tr(n))}</option>`).join("")}</select></label>
+      <label data-hint="${escapeHtml(tr("Наскільки сильно наближати тембр до жанрового балансу. 50–70% — природно, 100% — максимально"))}">${tr("Сила підгонки")} <input type="range" id="amr-amt" min="0.2" max="1" step="0.05" value="0.6"></label>
+    </div>
+    <div class="muted small" id="amr-st"></div>
+    <div class="row-end"><button class="btn primary" id="amr-go">${tr("Підігнати")}</button></div>`, "arr-card");
+  $("#amr-go", m).onclick = async () => {
+    const st = $("#amr-st", m), b = $("#amr-go", m);
+    b.disabled = true;
+    st.textContent = tr("Зводжу й вимірюю…");
+    try {
+      if (S.playing) stopPlay();
+      pushUndo("зведення під жанр");
+      const r = await arrMixRef({ arch: $("#amr-arch", m).value, amount: +$("#amr-amt", m).value });
+      if (!r) throw new Error(tr("Не вдалося виміряти звук проєкту."));
+      afterEdit(true);
+      const sg = (x) => (x >= 0 ? "+" : "") + x.toFixed(1);
+      st.textContent = `${tr("Готово")}: ${tr("низ")} ${sg(r.low)} ${tr("дБ")}, ${tr("середина")} ${sg(r.mid)} ${tr("дБ")}, ${tr("верх")} ${sg(r.high)} ${tr("дБ")}, ${r.lufs.toFixed(1)} LUFS.`;
+    } catch (e) { st.textContent = e.message; }
+    b.disabled = false;
+  };
 }
 
 async function arrLighten() {
@@ -231,11 +472,11 @@ async function arrAutoGain(force) {
   const hot = secs.slice().sort((a, b) => (b.energy || 0) - (a.energy || 0))[0];
   const from = hot ? hot.start : 0, to = Math.min(hot ? hot.end : 16, from + 8 * S.B.timing.bpb);
   const t0 = toast(tr("Вирівнюю гучність партій за вимірюванням…"));
-  const meas = {};
+  const meas = {}, spec = {}, vol0 = {};
   for (const g of gens) {
     const buf = await renderMixQuick([], from, to, (t) => t.id === g.id);
     const l = lufsOf(buf);
-    if (l > -69) meas[g.id] = l;
+    if (l > -69) { meas[g.id] = l; spec[g.id] = arrBandPow(buf); vol0[g.id] = mt(g.id).vol; }
   }
   const ref = gens.find((g) => g.arr.role === "drums" && meas[g.id] != null) || gens.find((g) => meas[g.id] != null);
   if (!ref) return;
@@ -245,6 +486,10 @@ async function arrAutoGain(force) {
     if (meas[g.id] == null) continue;
     vols[g.id] = mt(g.id).vol + (base + (ARG.target[g.arr.role] ?? -8) - meas[g.id]);
   }
+  const arch = (S.mix.arr.meta && S.mix.arr.meta.arch) || "pop";
+  const dv = arrTonalFit(vols, vol0, spec, arrRefCurve(arch), gens);
+  for (const id in dv) { vols[id] += dv[id].v; arrApplyTone(id, dv[id]); }
+  S.mix.arr.tonal = dv;
   const top = Math.max(...Object.values(vols));
   const shift = top > 6 ? top - 6 : 0;
   for (const id in vols) mt(id).vol = Math.max(-30, Math.min(6, +(vols[id] - shift).toFixed(1)));
@@ -257,7 +502,9 @@ async function arrAutoGain(force) {
   saveMix();
   applyGains();
   if (typeof renderHeads === "function") renderHeads();
-  toast(tr("Гучність партій вирівняно: кожну партію виміряно окремо й зведено за жанровим балансом."));
+  let mref = null;
+  try { mref = await arrMixRef(); } catch (e) { console.warn(e); }
+  toast(tr("Гучність партій вирівняно: кожну партію виміряно окремо й зведено за жанровим балансом.") + (mref ? ` ${tr("Тембр і гучність підігнано під жанр")}: ${mref.lufs.toFixed(1)} LUFS.` : ""));
   const synths = tracksAll().filter((t) => mt(t.id) && mt(t.id).inst && mt(t.id).inst.type === "synth").length;
   if (synths && (load > 0.45 || (navigator.hardwareConcurrency || 8) <= 4)) {
     toast(tr("Процесор може не встигати відтворювати всі синтезатори одночасно. Заморозити їх у готовий звук? Ноти залишаться, розморозити можна будь-коли."), false, [tr("Заморозити"), () => arrLighten()]);
@@ -368,5 +615,5 @@ function openArrAdd() {
 (function arrMenus() {
   if (typeof MENUS === "undefined") return;
   const tools = MENUS["Інструменти"];
-  MENUS["Інструменти"] = () => tools().concat([["Полегшити відтворення: заморозити синтезатори", needProject(() => arrLighten())], ["Додати партії за акордами…", needProject(() => openArrAdd())], ["Перегенерувати партії…", needProject(() => openArrRegen())], ["Додати вокал аудіодоріжкою (гібрид)…", needProject(() => openArrVocal())]]);
+  MENUS["Інструменти"] = () => tools().concat([["Зведення під жанр…", needProject(() => openArrMixRef())], ["Полегшити відтворення: заморозити синтезатори", needProject(() => arrLighten())], ["Додати партії за акордами…", needProject(() => openArrAdd())], ["Перегенерувати партії…", needProject(() => openArrRegen())], ["Додати вокал аудіодоріжкою (гібрид)…", needProject(() => openArrVocal())]]);
 })();

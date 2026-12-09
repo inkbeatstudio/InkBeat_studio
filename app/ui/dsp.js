@@ -230,6 +230,19 @@ const DSP = (() => {
     }
     return c;
   }
+  function sawPhase(ctx, ph) {
+    const key = Math.round(ph * 16) % 16;
+    const cache = ctx.__sawPh || (ctx.__sawPh = []);
+    if (cache[key]) return cache[key];
+    const N = 96, re = new Float32Array(N), im = new Float32Array(N), phi = key / 16 * 2 * Math.PI;
+    for (let n = 1; n < N; n++) {
+      const bn = (n % 2 ? 1 : -1) * 2 / (n * Math.PI);
+      re[n] = bn * Math.sin(n * phi);
+      im[n] = bn * Math.cos(n * phi);
+    }
+    cache[key] = ctx.createPeriodicWave(re, im, { disableNormalization: false });
+    return cache[key];
+  }
   function makeIR(ctx, decay, damping, stereoWidth = 1) {
     const sr = ctx.sampleRate, len = Math.max(0.1, decay) * sr | 0;
     const b = ctx.createBuffer(2, len, sr);
@@ -249,6 +262,50 @@ const DSP = (() => {
         if (p < len) d[p] += (Math.random() - 0.5) * 0.8;
       }
     }
+    return b;
+  }
+  function makeIR2(ctx, decay, damping, stereoWidth = 1) {
+    const sr = ctx.sampleRate, len = Math.min(12, Math.max(0.15, decay * 1.4)) * sr | 0;
+    let seed = (Math.round(decay * 1000) * 7919 + Math.round(damping * 1000) * 104729) >>> 0 || 1;
+    const rnd = () => { seed = (seed + 0x6D2B79F5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const b = ctx.createBuffer(2, len, sr);
+    const ch = [b.getChannelData(0), b.getChannelData(1)];
+    const tail = [new Float32Array(len), new Float32Array(len)];
+    const build = Math.min(0.08, 0.02 + decay * 0.012);
+    for (let c = 0; c < 2; c++) {
+      const d = tail[c];
+      let lp = 0, lp2 = 0;
+      const dens = 2400;
+      for (let i = 0; i < len; i++) {
+        const t = i / sr;
+        const env = Math.pow(10, -3 * t / decay) * Math.min(1, t / build);
+        const pulse = rnd() < dens / sr ? (rnd() < 0.5 ? -1 : 1) * 3.2 : 0;
+        const w = (rnd() * 2 - 1) * 0.55 + pulse;
+        const coef = Math.min(0.985, 0.08 + damping * 0.9 * Math.pow(t / decay, 0.7));
+        lp = lp * coef + w * (1 - coef);
+        lp2 = lp2 * 0.25 + lp * 0.75;
+        d[i] = lp2 * env;
+      }
+    }
+    const er = [[0.0043, 0.9], [0.0071, -0.75], [0.0109, 0.68], [0.0137, -0.6], [0.0173, 0.52], [0.0211, -0.47], [0.0262, 0.4], [0.0311, -0.35], [0.0377, 0.3], [0.0449, -0.25], [0.0523, 0.21], [0.0617, -0.17]];
+    const erScale = Math.max(0.35, Math.min(1.2, 1.4 - decay * 0.15));
+    for (let c = 0; c < 2; c++) {
+      for (const [dt, a] of er) {
+        const p = Math.floor(dt * sr * (decay < 1.2 ? 0.7 : 1) * (1 + (c ? 0.13 : -0.07) * stereoWidth));
+        if (p < len) tail[c][p] += a * erScale * 0.6 * (c && stereoWidth > 0.5 ? -1 : 1) * (0.85 + 0.3 * rnd());
+      }
+    }
+    const w = Math.max(0, Math.min(1, stereoWidth));
+    let e = 0;
+    for (let i = 0; i < len; i++) {
+      const m = (tail[0][i] + tail[1][i]) * 0.5, sd = (tail[0][i] - tail[1][i]) * 0.5 * w;
+      ch[0][i] = m + sd;
+      ch[1][i] = m - sd;
+      e += ch[0][i] * ch[0][i] + ch[1][i] * ch[1][i];
+    }
+    const target = 0.055 * decay * sr;
+    const k = e > 0 ? Math.sqrt(target / e) : 1;
+    for (let c = 0; c < 2; c++) for (let i = 0; i < len; i++) ch[c][i] *= k;
     return b;
   }
   const FX = {};
@@ -451,10 +508,10 @@ const DSP = (() => {
       pre.delayTime.value = p.predelay / 1e3;
       lc.frequency.value = p.lowcut;
       wd.setMix(p.mix);
-      const k = `${p.decay}|${p.damping}|${p.width}`;
+      const k = `${p.decay}|${p.damping}|${p.width}|${p.model || 0}`;
       if (k !== key) {
         key = k;
-        conv.buffer = makeIR(ctx, p.decay, p.damping, p.width);
+        conv.buffer = p.model === 1 ? makeIR2(ctx, p.decay, p.damping, p.width) : makeIR(ctx, p.decay, p.damping, p.width);
       }
     };
     set(P);
@@ -682,12 +739,16 @@ const DSP = (() => {
     g.connect(out);
     const f0 = mtof(pitch);
     const uni = Math.max(1, P.unison | 0), spread = P.spread || 0;
+    const hd = P.hd && uni >= 3;
+    const SPR = [-1, -0.62, -0.32, 0, 0.3, 0.6, 1];
     for (const o of P.osc) {
       if (!o.gain) continue;
       for (let u = 0; u < uni; u++) {
         const osc = ctx.createOscillator();
-        osc.type = o.type;
-        const det = (o.detune || 0) + (uni > 1 ? (u / (uni - 1) - 0.5) * spread : 0);
+        const pos = hd && uni === 7 ? SPR[u] : (uni > 1 ? (u / (uni - 1) - 0.5) * 2 : 0);
+        if (hd && o.type === "sawtooth") osc.setPeriodicWave(sawPhase(ctx, (u * 0.6180339 + pitch * 0.137) % 1));
+        else osc.type = o.type;
+        const det = (o.detune || 0) + pos * spread * 0.5;
         osc.frequency.value = f0 * Math.pow(2, o.oct || 0);
         osc.detune.value = det;
         if (P.pitchEnv && P.pitchEnv.semi) {
@@ -695,7 +756,7 @@ const DSP = (() => {
           osc.detune.setTargetAtTime(det, t0, Math.max(5e-3, P.pitchEnv.decay / 3));
         }
         const og = ctx.createGain();
-        og.gain.value = o.gain / Math.sqrt(uni);
+        og.gain.value = o.gain / Math.sqrt(uni) * (hd && pos === 0 ? 1.25 : 1);
         osc.connect(og);
         og.connect(filt);
         if (P.fm && P.fm.index > 0 && o === P.osc[0]) {

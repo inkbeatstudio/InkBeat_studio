@@ -49,7 +49,7 @@ def chain(role: str, arch: str, inst: dict) -> list:
 
 
 def buses(arch: str) -> list:
-    rev = "Кімната" if arch in ("trap", "techno", "latin", "afro") else "Собор" if arch == "cine" else "Зал"
+    rev = "Кімната HD" if arch in ("trap", "techno", "latin", "afro") else "Собор HD" if arch == "cine" else "Плейт HD" if arch in ("pop", "rnb", "house", "lofi") else "Зал HD"
     return [{"id": "bus_rev", "name": "Ревер", "color": "#38bdf8", "kind": "reverb", "fx": [["reverb", rev]], "vol": 0.0, "pan": 0.0, "mute": False},
             {"id": "bus_dly", "name": "Дилей", "color": "#a78bfa", "kind": "delay", "fx": [["delay", "Ефірний"]], "vol": -2.0, "pan": 0.0, "mute": False}]
 
@@ -63,7 +63,32 @@ def _lift(e: float, role: str) -> float:
     return round(-6.5 * f * max(0.0, 1.0 - e) ** 1.4, 2)
 
 
-def automation(spec: dict, role: str, arch: str) -> dict:
+WOBBLE_RATES = [0.5, 0.25, 0.5, 1 / 3]
+
+
+def _wobble(spec: dict, bpb: int) -> list:
+    pts = []
+    for s in spec["sections"]:
+        if s["kind"] not in ("drop", "chorus"):
+            continue
+        for b in range(s["bars"]):
+            rate = WOBBLE_RATES[(b // 2 + s.get("index", 1)) % len(WOBBLE_RATES)]
+            if b % 4 == 3:
+                rate = 0.25 if rate != 0.25 else 0.125
+            t = (s["start_bar"] + b) * bpb
+            end = t + bpb
+            lo, hi = (180.0, 2600.0) if b % 8 < 6 else (260.0, 4200.0)
+            k = 0
+            while t < end - 1e-6:
+                pts.append([round(t, 4), lo if k % 2 == 0 else hi])
+                t += rate
+                k += 1
+        a = (s["start_bar"] + s["bars"]) * bpb
+        pts.append([round(a - 0.01, 4), 20000.0])
+    return pts
+
+
+def automation(spec: dict, role: str, arch: str, style: str | None = None) -> dict:
     bpb = spec["meter"]["numerator"]
     secs = spec["sections"]
     auto = {"vol": [], "cut": []}
@@ -90,6 +115,11 @@ def automation(spec: dict, role: str, arch: str) -> dict:
             vol += [[b - fade, o], [b, -40.0]]
         prev = end
     auto["vol"] = vol if any(abs(v) > 0.01 for _, v in vol) else []
+    if role == "bass" and style == "wobble":
+        w = _wobble(spec, bpb)
+        if w:
+            first = w[0][0]
+            auto["cut"] = sorted([p for p in auto["cut"] if not (first <= p[0])] + ([[first - 0.01, 20000.0]] if first > 0 else []) + w)
     for k in auto:
         auto[k].sort(key=lambda x: x[0])
         dedup = []

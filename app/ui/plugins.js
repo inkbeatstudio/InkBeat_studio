@@ -301,7 +301,11 @@ const Plugins = (() => {
         "Кімната": { decay: 0.7, predelay: 8, damping: 0.6, width: 0.8, lowcut: 200, mix: 0.15 },
         "Плейт (вокал)": { decay: 1.6, predelay: 30, damping: 0.35, width: 1, lowcut: 300, mix: 0.18 },
         "Зал": { decay: 3.2, predelay: 25, damping: 0.5, width: 1, lowcut: 250, mix: 0.25 },
-        "Собор": { decay: 6, predelay: 40, damping: 0.4, width: 1, lowcut: 300, mix: 0.35 }
+        "Собор": { decay: 6, predelay: 40, damping: 0.4, width: 1, lowcut: 300, mix: 0.35 },
+        "Кімната HD": { decay: 0.8, predelay: 6, damping: 0.55, width: 0.85, lowcut: 200, mix: 0.15, model: 1 },
+        "Плейт HD": { decay: 1.8, predelay: 22, damping: 0.3, width: 1, lowcut: 280, mix: 0.18, model: 1 },
+        "Зал HD": { decay: 2.9, predelay: 24, damping: 0.45, width: 1, lowcut: 240, mix: 0.22, model: 1 },
+        "Собор HD": { decay: 5.5, predelay: 38, damping: 0.4, width: 1, lowcut: 280, mix: 0.3, model: 1 }
       }
     },
     stereo: {
@@ -501,6 +505,18 @@ const Plugins = (() => {
     "Космос": base({ osc: [O("sine", 0, 0.5), O("sine", 1, 0.4, 7)], fm: { ratio: 1.41, index: 3, decay: 3, sustain: 0.4 }, filter: F("lowpass", 4000, 2, 0.5, 0), amp: A(1, 2, 0.8, 3), gain: 0.22 }),
     "Удар (імпакт)": base({ osc: [O("sine", -1, 1)], noise: 0.25, pitchEnv: { semi: 18, decay: 0.15 }, filter: F("lowpass", 2500, 0.7, 0, 0), amp: A(1e-3, 1.5, 0, 0.8), drive: 0.5, gain: 0.45 })
   };
+  Object.assign(SYNTH_PRESETS["Ліди"], {
+    "Суперсо-лід HD": base({ osc: [O("sawtooth", 0, 0.55), O("sawtooth", 1, 0.1)], unison: 7, spread: 36, hd: true, filter: F("lowpass", 7500, 0.7, 0.25, 0.3), amp: A(4e-3, 0.3, 0.85, 0.3), gain: 0.2 })
+  });
+  Object.assign(SYNTH_PRESETS["Пади і струнні"], {
+    "Суперсо-пад HD": base({ osc: [O("sawtooth", 0, 0.5), O("sawtooth", 1, 0.12)], unison: 7, spread: 28, hd: true, filter: F("lowpass", 3800, 0.6, 0.35, 0.2), fenv: A(0.5, 1.2, 0.7, 1.2), amp: A(0.4, 1, 0.9, 1.5), gain: 0.14 })
+  });
+  Object.assign(SYNTH_PRESETS["Клавішні"], {
+    "Суперсо-акорд HD": base({ osc: [O("sawtooth", 0, 0.55)], unison: 7, spread: 32, hd: true, filter: F("lowpass", 2400, 0.9, 2.2, 0.3), fenv: A(2e-3, 0.45, 0.25, 0.3), amp: A(2e-3, 0.6, 0.45, 0.35), gain: 0.2 })
+  });
+  Object.assign(SYNTH_PRESETS["Бас"], {
+    "Reese HD": base({ osc: [O("sawtooth", 0, 0.5, -14), O("sawtooth", 0, 0.5, 14)], unison: 3, spread: 18, hd: true, sub: 0.35, filter: F("lowpass", 900, 1.8, 0.4, 0.2), amp: A(0.01, 0.3, 0.9, 0.12), drive: 0.35, gain: 0.3, mono: true })
+  });
   const presetByName = (name) => {
     for (const g in SYNTH_PRESETS) if (SYNTH_PRESETS[g][name]) return clone(SYNTH_PRESETS[g][name]);
     return null;

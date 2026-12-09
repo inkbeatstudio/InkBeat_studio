@@ -434,3 +434,87 @@ def test_hybrid_vocal_track(monkeypatch):
     tr = next(x for x in p["tracks"] if x["id"] == res["result"]["track"])
     assert tr["kind"] == "vocals" and tr["role"] == "skip" and "аудіо" in tr["name"]
     assert not (up / "hyb.wav").exists()
+
+
+def _fake_packs(monkeypatch, have):
+    from app.engine import content as CT
+
+    def zones(pack, inst):
+        if pack == "bigrusty":
+            zs = [{"file": f"pack:bigrusty/basic/z{n}.wav", "lo": n, "hi": n, "vlo": 0, "vhi": 127, "root": n} for n in (36, 38, 42, 46, 43, 49)]
+            return {"name": "Big Rusty Drums — Великі рок-ударні", "drums": True, "zones": zs, "src": {"kind": "pack"}}
+        rng = {"vc_sus": (12, 77), "vla_sus": (24, 86), "vln_sus": (31, 108)}.get(inst, (0, 127))
+        return {"name": f"{pack} — {inst}", "drums": False, "src": {"kind": "pack", "pack": pack, "inst": inst},
+                "zones": [{"file": f"pack:{pack}/{inst}/z0.wav", "lo": rng[0], "hi": rng[1], "vlo": 0, "vhi": 127, "root": 60}]}
+    monkeypatch.setattr(CT, "_installed", lambda pack: {i for p, i in have if p == pack})
+    monkeypatch.setattr(CT, "pack_zones", zones)
+
+
+def test_recorded_instruments_replace_builtin_when_installed(monkeypatch, tmp_path):
+    from app.engine.arranger import adapter as AD
+    from app.engine.arranger.profiles import gm, gmkit, kit
+
+    _fake_packs(monkeypatch, {("splendid", "grand"), ("vsco_strings", "vc_sus"), ("vsco_strings", "vla_sus"), ("vsco_strings", "vln_sus"), ("bigrusty", "basic")})
+    inst, _ = AD.resolve_instrument(tmp_path, gm(0), "chords", [])
+    assert inst["type"] == "multi" and inst["zones"][0]["file"].startswith("pack:splendid/")
+    sec, _ = AD.resolve_instrument(tmp_path, gm(49), "pad", [])
+    parts = {z["file"].split("/")[1]: (z["lo"], z["hi"]) for z in sec["zones"]}
+    assert parts == {"vc_sus": (12, 52), "vla_sus": (53, 61), "vln_sus": (62, 108)}
+    dr, _ = AD.resolve_instrument(tmp_path, gmkit(16), "drums", [])
+    notes = {z["lo"] for z in dr["zones"]}
+    assert {41, 45, 47, 48, 50, 44, 35} <= notes
+    assert all(z.get("fixed") for z in dr["zones"] if z["lo"] == 41)
+    rock, _ = AD.resolve_instrument(tmp_path, kit("rock", None, 16), "drums", [])
+    assert rock["type"] == "multi"
+    light, _ = AD.resolve_instrument(tmp_path, gm(0), "chords", [], "light")
+    assert not any(z["file"].startswith("pack:") for z in light.get("zones", []))
+    plan = AD.sound_plan({"inst": {"chords": gm(0), "bass": gm(33), "pad": gm(49)}}, ["chords", "bass", "pad"])
+    by = {x["role"]: x for x in plan}
+    assert by["chords"]["installed"] and by["pad"]["installed"] and not by["bass"]["installed"] and by["bass"]["size"] > 0
+
+
+def test_hd_synths_and_reverb_presets_exist():
+    from app.engine.arranger import adapter as AD, mixplan as MP
+
+    js = (ROOT / "app" / "ui" / "plugins.js").read_text(encoding="utf-8")
+    for name in list(AD.HD.values()) + ["Суперсо-акорд HD", "Кімната HD", "Плейт HD", "Зал HD", "Собор HD"]:
+        assert f'"{name}"' in js
+    for arch in ("trap", "cine", "pop", "rock"):
+        assert MP.buses(arch)[0]["fx"][0][1].endswith("HD")
+    inst, _ = AD.resolve_instrument(Path("."), {"engine": "synth", "preset": "Суперсо-лід"}, "lead", [])
+    assert inst["preset"] == "Суперсо-лід HD"
+    assert AD.resolve_instrument(Path("."), {"engine": "synth", "preset": "Суперсо-лід"}, "lead", [], "light")[0]["preset"] == "Суперсо-лід"
+
+
+def test_arrangement_events_and_development():
+    s = _gen(preset="Транс", seconds=150, seed=3)
+    bar = 4 * s["ppq"]
+    secs = s["sections"]
+    for i, x in enumerate(secs[:-1]):
+        if x["kind"] == "build" and secs[i + 1]["kind"] == "drop":
+            end = x["end_tick"]
+            for t in s["tracks"]:
+                if t["role"] != "fx":
+                    assert not [n for n in t["notes"] if end - s["ppq"] + 40 <= n["start_tick"] < end - 40], t["role"]
+    r = _gen(preset="Поп-рок гімн", seconds=200, seed=2)
+    dr = next(t for t in r["tracks"] if t["role"] == "drums")["notes"]
+    long = [x for x in r["sections"] if x["bars"] >= 12 and x["kind"] not in ("intro", "outro") and x["energy"] >= 0.5]
+    assert long
+    x = long[0]
+    t1 = x["start_tick"] + 8 * bar
+    assert any(n["pitch"] == 49 and abs(n["start_tick"] - t1) <= 60 for n in dr)
+    roles_in = lambda sec: {t["role"] for t in r["tracks"] if any(sec["start_tick"] <= n["start_tick"] < sec["end_tick"] for n in t["notes"])}
+    ch = [x for x in r["sections"] if x["kind"] == "chorus"]
+    if len(ch) >= 2:
+        assert roles_in(ch[0]) <= roles_in(ch[1])
+
+
+def test_wobble_bass_automation():
+    s = _gen(preset="Дабстеп", seconds=60, seed=4)
+    bass = next(t for t in s["tracks"] if t["role"] == "bass")
+    cut = bass["automation"]["cut"]
+    drop = next(x for x in s["sections"] if x["kind"] == "drop")
+    a, z = drop["start_bar"] * 4, (drop["start_bar"] + drop["bars"]) * 4
+    inside = [v for b, v in cut if a <= b < z]
+    assert len(inside) >= drop["bars"] * 4 and min(inside) < 400 and max(inside) > 2000
+    assert cut == sorted(cut)

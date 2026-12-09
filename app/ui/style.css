@@ -2272,3 +2272,5 @@ button.ld-wait::after,.btn.ld-wait::after{content:"";position:absolute;right:9px
 .sga-res-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid var(--line)}
 .sga-voc,#arr-vocal label:has(> input[type=checkbox]){display:flex!important;flex-direction:row!important;align-items:center;gap:8px;font-size:13px;margin:10px 0 4px}
 .sga-voc input,#arr-vocal label > input[type=checkbox]{margin:0}
+.sga-snd{margin-top:8px;padding:8px 10px;border:1px solid var(--line,#2a2f36);border-radius:8px;display:flex;flex-direction:column;gap:6px}
+.sga-snd-row{display:flex;align-items:center;gap:10px}

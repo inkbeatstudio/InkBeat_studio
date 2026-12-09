@@ -38,10 +38,129 @@ def _pk_ready(gid: str | None) -> bool:
         return False
 
 
-def resolve_instrument(pdir: Path, ref: dict, role: str, reasons: list) -> tuple[dict, int]:
+PACKS = {
+    0: [("salamander", "grand"), ("splendid", "grand")],
+    4: [("jrhodes", "st")],
+    24: [("emilyguitar", "basic"), ("gmreal", "steel")],
+    25: [("emilyguitar", "basic"), ("gmreal", "steel")],
+    27: [("blackgreen", "green"), ("shinyguitar", "electric")],
+    32: [("meatbass", "pizz")],
+    33: [("growlybass", "clean"), ("blackbluebass", "dark_pluck"), ("gmreal", "fingerbass")],
+    34: [("blackbluebass", "blue"), ("fashionbass", "clean")],
+    42: [("vsco_strings", "vc_sus")],
+    56: [("vsco_brass", "tpt")],
+    60: [("vsco_brass", "horn")],
+}
+SECTION = {48: [("vsco_strings", "vc_sus", 0, 52), ("vsco_strings", "vla_sus", 53, 61), ("vsco_strings", "vln_sus", 62, 127)],
+           49: [("vsco_strings", "vc_sus", 0, 52), ("vsco_strings", "vla_sus", 53, 61), ("vsco_strings", "vln_sus", 62, 127)]}
+ROLE_PACKS = {(48, "arp"): [("vsco_strings", "vln_spic")], (49, "arp"): [("vsco_strings", "vln_spic")]}
+KIT_PACKS = {0: [("virtuosity", "basic"), ("bigrusty", "basic")], 16: [("bigrusty", "basic"), ("virtuosity", "basic")],
+             40: [("swirly", "basic")], 8: [("virtuosity", "basic")], 32: [("virtuosity", "basic")]}
+PK_PACKS = {"boombap": [("gogodze", "kit")], "lofi": [("gogodze", "kit")]}
+DRUM_GROUPS = [[35, 36], [38, 40, 37], [42, 44], [46, 42], [41, 43, 45, 47, 48, 50], [49, 57, 52, 55], [51, 59, 53], [39, 37, 38], [54, 70, 69], [56, 75]]
+HD = {"Суперсо-лід": "Суперсо-лід HD", "Суперсо-пад": "Суперсо-пад HD", "Reese": "Reese HD"}
+
+
+def _installed(pack: str, inst: str) -> bool:
+    from .. import content as CT
+
+    try:
+        return inst in CT._installed(pack)
+    except Exception:
+        return False
+
+
+def pack_choices(ref: dict, role: str) -> list[list]:
     eng = ref.get("engine")
+    if eng == "gm":
+        prog = int(ref.get("program", 0))
+        if (prog, role) in ROLE_PACKS:
+            return [ROLE_PACKS[(prog, role)]]
+        if prog in SECTION:
+            return [[(p, i) for p, i, _, _ in SECTION[prog]]]
+        return [[c] for c in PACKS.get(prog, [])]
+    if eng == "gmkit":
+        return [[c] for c in KIT_PACKS.get(int(ref.get("program", 0)), [])]
+    if eng == "kit":
+        if ref.get("pk") in PK_PACKS:
+            return [[c] for c in PK_PACKS[ref["pk"]]]
+        if ref.get("kit") in ("acoustic", "rock") and ref.get("gm_kit") is not None:
+            return [[c] for c in KIT_PACKS.get(int(ref["gm_kit"]), [])]
+    return []
+
+
+def _drum_fill(zones: list) -> list:
+    have = {z["lo"] for z in zones if z["lo"] == z["hi"]}
+    orig = set(have)
+    out = list(zones)
+    for grp in DRUM_GROUPS:
+        for n in grp:
+            if n in have:
+                continue
+            src = next((m for m in grp if m in orig), None)
+            if src is None:
+                continue
+            for z in zones:
+                if z["lo"] == z["hi"] == src:
+                    out.append({**z, "lo": n, "hi": n, "fixed": True})
+            have.add(n)
+    return out
+
+
+def _pack_inst(ref: dict, role: str) -> dict | None:
+    from .. import content as CT
+
+    for group in pack_choices(ref, role):
+        if not all(_installed(p, i) for p, i in group):
+            continue
+        prog = int(ref.get("program", -1)) if ref.get("engine") == "gm" else -1
+        if len(group) > 1 and prog in SECTION:
+            zones = []
+            for p, i, lo, hi in SECTION[prog]:
+                for z in CT.pack_zones(p, i)["zones"]:
+                    a, b = max(lo, z["lo"]), min(hi, z["hi"])
+                    if a <= b:
+                        zones.append({**z, "lo": a, "hi": b})
+            return {"type": "multi", "name": "Оркестрові струнні — секція", "zones": zones, "drums": False,
+                    "src": {"kind": "pack", "pack": "vsco_strings", "inst": "section"}, "params": dict(MULTI_PARAMS)}
+        p, i = group[0]
+        z = CT.pack_zones(p, i)
+        zones = _drum_fill(z["zones"]) if z.get("drums") else z["zones"]
+        return {"type": "multi", "name": z["name"], "zones": zones, "drums": bool(z.get("drums")), "src": z.get("src"), "params": dict(MULTI_PARAMS)}
+    return None
+
+
+def sound_plan(prof: dict, roles: list[str]) -> list[dict]:
+    from .. import content as CT
+
+    sizes = {(p["id"], i["id"]): i.get("size", 0) for p in CT.manifest()["packs"] for i in p["instruments"]}
+    names = {(p["id"], i["id"]): f"{p['name']} — {i['name']}" for p in CT.manifest()["packs"] for i in p["instruments"]}
+    out = []
+    for r in roles:
+        ch = pack_choices(prof["inst"][r], r)
+        if not ch:
+            continue
+        ready = next((g for g in ch if all(_installed(p, i) for p, i in g)), None)
+        g = ready or ch[0]
+        out.append({"role": r, "installed": ready is not None, "items": [{"pack": p, "inst": i, "name": names.get((p, i), i)} for p, i in g],
+                    "size": sum(sizes.get(x, 0) for x in g) if not ready else 0})
+    return out
+
+
+def resolve_instrument(pdir: Path, ref: dict, role: str, reasons: list, quality: str = "best") -> tuple[dict, int]:
+    eng = ref.get("engine")
+    if quality != "light" and eng in ("gm", "gmkit", "kit"):
+        try:
+            hit = _pack_inst(ref, role)
+        except Exception:
+            hit = None
+        if hit is not None:
+            return hit, int(ref.get("program", 0)) if eng == "gm" else 0
     if eng == "synth":
-        return {"type": "synth", "preset": ref["preset"], "params": None}, ROLE_PROGRAM.get(role, 0)
+        name = HD.get(ref["preset"], ref["preset"]) if quality != "light" else ref["preset"]
+        if role == "chords" and quality != "light" and ref["preset"] == "Суперсо-пад":
+            name = "Суперсо-акорд HD"
+        return {"type": "synth", "preset": name, "params": None}, ROLE_PROGRAM.get(role, 0)
     if eng in ("gm", "gmkit"):
         from .. import content as CT
 
@@ -64,7 +183,7 @@ def resolve_instrument(pdir: Path, ref: dict, role: str, reasons: list) -> tuple
         if pk and _pk_ready(pk):
             return {"type": "drums", "kit": "pk:" + pk, "pads": {}}, 0
         if ref.get("gm_kit") is not None and ref.get("kit") in ("acoustic", "rock"):
-            return resolve_instrument(pdir, {"engine": "gmkit", "program": ref["gm_kit"], "name": "GM"}, role, reasons)
+            return resolve_instrument(pdir, {"engine": "gmkit", "program": ref["gm_kit"], "name": "GM"}, role, reasons, quality)
         kit = ref.get("kit") if ref.get("kit") in KIT_SYN else "808"
         if pk:
             reasons.append(f"{K.ROLE_NAMES.get(role, role)}: семпловий набір «{pk}» ще не зібрано, звучить синтезований набір «{kit}»")
@@ -109,7 +228,7 @@ def gens_and_tracks(spec: dict, pdir: Path, reasons: list, period: float, end_be
     gens, tracks = [], {}
     ids = {t["role"]: t["id"] for t in spec["tracks"]}
     for t in spec["tracks"]:
-        inst, program = resolve_instrument(pdir, t["instrument_ref"], t["role"], reasons)
+        inst, program = resolve_instrument(pdir, t["instrument_ref"], t["role"], reasons, spec.get("sound") or "best")
         notes = [[_beats(n["start_tick"], ppq), _beats(n["duration_tick"], ppq), n["pitch"], n["velocity"]] for n in t["notes"]]
         gens.append({"id": t["id"], "name": t["name"], "color": t["color"], "role": t["role"], "is_drums": t["role"] in ("drums", "perc"),
                      "program": program, "notes": notes, "arr": {"role": t["role"], "locked": False, "ref": t["instrument_ref"]},
@@ -126,6 +245,12 @@ def gens_and_tracks(spec: dict, pdir: Path, reasons: list, period: float, end_be
 def spec_meta(spec: dict) -> dict:
     meta = {k: v for k, v in spec.items() if k not in ("tracks",)}
     meta["track_refs"] = {t["id"]: {"role": t["role"], "ref": t["instrument_ref"]} for t in spec["tracks"]}
+    try:
+        from . import profiles as PR
+
+        meta["arch"] = PR.get(spec["genre"])["arch"]
+    except Exception:
+        meta["arch"] = "pop"
     return meta
 
 

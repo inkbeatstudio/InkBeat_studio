@@ -4,13 +4,18 @@ function multiNote(ctx, out, inst, pitch, vel, t0, dur, buffers) {
   const P = inst.params || {}, v127 = Math.round(vel * 127);
   const zs = (inst.zones || []).filter((z) => pitch >= z.lo && pitch <= z.hi && v127 >= z.vlo && v127 <= z.vhi);
   if (!zs.length) return;
-  const sens = P.vel ?? 0.7, velG = (1 - sens) + sens * vel * vel;
+  const sens = P.vel ?? 0.7;
+  const hv = Math.sin(t0 * 12.9898 + pitch * 78.233) * 43758.5453, hr = hv - Math.floor(hv);
+  const hv2 = Math.sin(t0 * 39.3468 + pitch * 11.135) * 24634.6345, hr2 = hv2 - Math.floor(hv2);
+  const varAmt = inst.drums ? 1 : 0.5;
+  const velG = ((1 - sens) + sens * vel * vel) * Math.pow(10, (hr - 0.5) * 1.6 * varAmt / 20);
+  const cents = (hr2 - 0.5) * 14 * varAmt;
   for (const z of zs) {
     const buf = buffers.get("multi:" + z.file);
     if (!buf) continue;
     const s = ctx.createBufferSource();
     s.buffer = buf;
-    s.playbackRate.value = Math.pow(2, (z.fixed ? 0 : (pitch - z.root) / 12) + ((z.tune || 0) + (P.tune || 0) * 100) / 1200);
+    s.playbackRate.value = Math.pow(2, (z.fixed ? 0 : (pitch - z.root) / 12) + ((z.tune || 0) + (P.tune || 0) * 100 + cents) / 1200);
     if (z.loop && z.loop[1] > z.loop[0] + 0.002) {
       s.loop = true;
       s.loopStart = z.loop[0];

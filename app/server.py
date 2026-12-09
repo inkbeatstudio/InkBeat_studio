@@ -1783,7 +1783,7 @@ ARR_LOCK = threading.Semaphore(1)
 
 
 def _arr_req(data: dict) -> dict:
-    keys = ("prompt", "preset", "title", "bpm", "key", "meter", "seconds", "energy", "complexity", "humanize", "seed", "exclude", "pump")
+    keys = ("prompt", "preset", "title", "bpm", "key", "meter", "seconds", "energy", "complexity", "humanize", "seed", "exclude", "pump", "sound")
     req = {k: data.get(k) for k in keys if data.get(k) not in (None, "")}
     if isinstance(req.get("exclude"), list):
         req["exclude"] = [str(x) for x in req["exclude"]][:9]
@@ -1811,12 +1811,19 @@ def arrange_plan():
     kits = {"808": "808 (синтез)", "909": "909 (синтез)", "trap": "Трап (синтез)", "electro": "Електро (синтез)", "perc": "Перкусія (синтез)",
             "lofi": "Лоу-фай (синтез)", "rock": "Рок (синтез)", "acoustic": "Акустичний (синтез)"}
     inst = {r: (prof["inst"][r].get("name") or prof["inst"][r].get("preset") or kits.get(prof["inst"][r].get("kit"), prof["inst"][r].get("kit"))) for r in roles}
+    from .engine.arranger import adapter as AD
+
+    sounds = AD.sound_plan(prof, roles)
+    if spec.get("sound") != "light":
+        for x in sounds:
+            if x["installed"]:
+                inst[x["role"]] = x["items"][0]["name"] if len(x["items"]) == 1 else "Оркестрові струнні — секція"
     bar = AK.bar_ticks(spec)
     return jsonify({"genre": spec["genre"], "genre_name": spec["genre_name"], "bpm": spec["bpm"], "pulse": spec.get("pulse_bpm"), "key": spec["key"]["name"], "meter": spec["meter"],
                     "seconds": spec["actual_seconds"], "target": spec["target_seconds"], "seed": spec["seed"],
                     "sections": [{"name": s["name_ua"], "kind": s["kind"], "bars": (s["end_tick"] - s["start_tick"]) // bar, "energy": s["energy"], "color": s["color"],
                                   "roles": act[s["id"]]} for s in spec["sections"]],
-                    "chords": [c["label"] for c in spec["chords"][:16]], "roles": [{"role": r, "name": AK.ROLE_NAMES[r], "inst": inst[r]} for r in roles]})
+                    "chords": [c["label"] for c in spec["chords"][:16]], "roles": [{"role": r, "name": AK.ROLE_NAMES[r], "inst": inst[r]} for r in roles], "sounds": sounds, "sound": spec.get("sound")})
 
 
 @app.post("/api/arrange/generate")

@@ -60,7 +60,7 @@ def resolve(req: dict) -> dict:
     exclude = sorted(set((req.get("exclude") or []) + parsed.get("exclude", [])) & set(K.ROLES))
     title = (str(req.get("title") or "").strip() or prof["name"])[: K.LIMITS["title"]]
     return {"profile_id": pid, "profile": prof, "seed": seed, "bpm": bpm, "tonic": tonic, "mode": mode, "meter": [num, den], "seconds": seconds,
-            "energy": energy, "complexity": complexity, "humanize": human, "exclude": exclude, "title": title, "prompt": text,
+            "energy": energy, "complexity": complexity, "humanize": human, "exclude": exclude, "title": title, "prompt": text, "sound": "light" if req.get("sound") == "light" else "best",
             "pump": bool(req.get("pump", True)), "parsed": parsed}
 
 
@@ -92,7 +92,7 @@ def plan(req: dict) -> dict:
             "genre": r["profile_id"], "genre_name": prof["name"], "arch": prof["arch"], "bpm": r["bpm"], "meter": {"numerator": bpb, "denominator": 4},
             "key": {"tonic": r["tonic"], "mode": r["mode"], "name": T.key_name(r["tonic"], r["mode"])}, "target_seconds": r["seconds"],
             "actual_seconds": round(total / ppq * 60.0 / r["bpm"], 2), "total_ticks": total, "ppq": ppq, "energy": r["energy"], "complexity": r["complexity"],
-            "humanize": r["humanize"], "exclude": r["exclude"], "pump": r["pump"], "sections": sections, "chords": chords, "tracks": [], "assets": [],
+            "humanize": r["humanize"], "exclude": r["exclude"], "pump": r["pump"], "sound": r["sound"], "sections": sections, "chords": chords, "tracks": [], "assets": [],
             "provenance": {"engine": "inkbeat-arranger", "version": K.ENGINE_VERSION, "seed": r["seed"], "profile": r["profile_id"], "created": time.strftime("%Y-%m-%d %H:%M:%S"),
                            "models": [], "fallbacks": []}}
     return _to_real(spec, num) if den == 8 else spec
@@ -156,6 +156,16 @@ def active_roles(spec: dict, prof: dict) -> dict:
             roles = [r for r in roles if r not in ("counter", "arp", "perc")]
         if prof.get("arp") == "none":
             roles = [r for r in roles if r != "arp"]
+        idx = s.get("index", 1)
+        have = prof.get("inst", {})
+        if s["kind"] == "verse" and idx == 1 and spec["complexity"] < 0.75 and len(roles) > 4:
+            roles = [r for r in roles if r != "counter"]
+        if s["kind"] == "verse" and idx >= 2 and "perc" in have and "perc" not in roles and spec["complexity"] >= 0.35:
+            roles.append("perc")
+        if s["kind"] in ("chorus", "drop") and idx >= 2:
+            for r in ("counter", "perc"):
+                if r in have and r not in roles and prof.get(r if r != "perc" else "drums") != "none" and spec["complexity"] >= 0.35:
+                    roles.append(r)
         if prof.get("counter") == "none":
             roles = [r for r in roles if r != "counter"]
         out[s["id"]] = [r for r in roles if r not in spec["exclude"]]
@@ -225,12 +235,64 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
             notes["counter"] += PT.counter(C, s, prof["counter"], lead_here)
         if "fx" in here and "fx" in want:
             notes["fx"] += PT.fx(C, s, nxt)
+    _events(C, prof, secs, notes, want, section_ids)
     out = []
     for r in want:
         ns = PT.humanize(C, notes[r], r)
         ns = _clean(ns, r, spec["total_ticks"], spec["ppq"])
         out.append({"role": r, "notes": ns})
     return out
+
+
+CALM_FORMS = ("ballad", "cine", "chill")
+ACOUSTIC = ("rock", "folk", "ballad", "pop", "cine", "latin", "afro", "rnb")
+
+
+def _cut(ns: list, a: int, b: int) -> list:
+    out = []
+    for n in ns:
+        if a <= n[0] < b:
+            continue
+        if n[0] < a < n[0] + n[1]:
+            n = [n[0], max(30, a - n[0]), n[2], n[3]]
+        out.append(n)
+    return out
+
+
+def _events(C, prof: dict, secs: list, notes: dict, want: list, section_ids) -> None:
+    form = prof.get("form", "song")
+    ppq, bar, s16 = C.ppq, C.bar, C.s16
+    rng = random.Random(C.spec["seed"] ^ 0x2545F491)
+    for i, s in enumerate(secs):
+        if section_ids is not None and s["id"] not in section_ids:
+            continue
+        nxt = secs[i + 1] if i + 1 < len(secs) else None
+        a = s["start_bar"] * bar
+        end = a + s["bars"] * bar
+        if nxt and s["kind"] in ("build", "prechorus") and nxt["kind"] in ("drop", "chorus") and form not in CALM_FORMS and s["bars"] >= 4:
+            club = form in ("club", "bass")
+            gap = ppq if club else ppq // 2
+            for r in want:
+                if r == "fx" or (r == "drums" and not club):
+                    continue
+                notes[r] = _cut(notes[r], end - gap, end)
+        if "drums" in want and s["kind"] not in ("intro", "outro") and s["bars"] >= 12 and s["energy"] >= 0.5:
+            acoustic = prof["arch"] in ACOUSTIC
+            for b in range(8, s["bars"], 8):
+                t1 = a + b * bar
+                if t1 >= end - bar:
+                    continue
+                t0 = t1 - ppq
+                kept = [n for n in notes["drums"] if not (t0 <= n[0] < t1) or n[2] in (35, 36)]
+                if len(kept) == len(notes["drums"]) and not any(t0 - 3 * bar <= n[0] < t1 for n in notes["drums"]):
+                    continue
+                notes["drums"] = kept
+                seq = rng.choice([[38, 38, 47, 45], [50, 47, 45, 43], [38, 47, 38, 43]]) if acoustic else rng.choice([[38, 38, 38, 38], [39, 39, 38, 38], [38, 0, 38, 38]])
+                for k, nt in enumerate(seq):
+                    if nt:
+                        notes["drums"].append([t0 + k * s16, s16, nt, 72 + 9 * k])
+                if acoustic:
+                    notes["drums"].append([t1, ppq * 2, 49, 92])
 
 
 def _clean(ns: list, role: str, total: int, ppq: int) -> list:
@@ -268,7 +330,7 @@ def generate(req: dict) -> dict:
         tracks.append({"id": tid, "role": r, "name": K.ROLE_NAMES[r], "color": K.ROLE_COLORS[r], "instrument_ref": inst,
                        "notes": [{"id": f"{tid}_{i}", "start_tick": n[0], "duration_tick": n[1], "pitch": n[2], "velocity": n[3]} for i, n in enumerate(p["notes"])],
                        "fx": MP.chain(r, prof["arch"], inst), "mix": {"vol": mix["vol"], "pan": mix["pan"]},
-                       "sends": {"bus_rev": mix["rev"], "bus_dly": mix["dly"]}, "automation": MP.automation(spec, r, prof["arch"]), "glide": r == "bass" and str(prof["bass"]).startswith("808")})
+                       "sends": {"bus_rev": mix["rev"], "bus_dly": mix["dly"]}, "automation": MP.automation(spec, r, prof["arch"], prof.get(r) if r in ("bass", "chords", "lead") else None), "glide": r == "bass" and str(prof["bass"]).startswith("808")})
     spec["tracks"] = tracks
     spec["buses"] = MP.buses(prof["arch"])
     spec["master_fx"] = MP.master()
