@@ -1972,6 +1972,26 @@ def native_check(pid):
     return jsonify(res)
 
 
+@app.post("/api/project/<pid>/native/export")
+def native_export(pid):
+    from .engine import native_render as NR
+
+    d = _pdir(pid)
+    if not NR.binary():
+        return jsonify({"ok": False, "fallback": True, "warnings": [], "error": "Нативне ядро не встановлено."})
+    data = request.get_json(force=True, silent=True) or {}
+    plan = data.get("plan")
+    if not isinstance(plan, dict) or not isinstance(plan.get("tracks"), list):
+        return jsonify({"error": "Неправильний план рендеру."}), 400
+    names = {str(k): str(v) for k, v in (data.get("names") or {}).items()}
+    bus_names = {str(k): str(v) for k, v in (data.get("bus_names") or {}).items()}
+    try:
+        res = NR.export_stems(plan, d, names, bus_names, sr=int(data.get("sr") or 44100))
+    except Exception as e:
+        return jsonify({"ok": False, "fallback": True, "warnings": [], "error": str(e)})
+    return jsonify(res)
+
+
 @app.post("/api/project/<pid>/arrange/regen")
 def arrange_regen(pid):
     from .engine.arranger import contracts as AK, engine as AE

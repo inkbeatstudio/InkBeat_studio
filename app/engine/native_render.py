@@ -86,10 +86,14 @@ def _wav_path(path: str) -> str:
     return str(out)
 
 
-def _resolve_audio(key: str, project_dir: Path) -> str:
+def _resolve_audio(key: str, project_dir: Path, full: bool = False) -> str:
     name = Path(key).name
     if not name:
         return ""
+    if full:
+        for f in (project_dir / "versions" / f"{name}.wav", project_dir / "stems" / f"{name}.wav"):
+            if f.exists():
+                return str(f)
     if name.startswith("v"):
         f = project_dir / "versions" / f"{name}_preview.wav"
         if f.exists():
@@ -131,14 +135,14 @@ def prepare(plan: dict, project_dir: Path) -> dict:
         a = t.get("audio")
         if isinstance(a, dict):
             a = dict(a)
-            a["path"] = _resolve_audio(str(a.get("key") or ""), project_dir)
+            a["path"] = _resolve_audio(str(a.get("key") or ""), project_dir, bool(plan.get("full_audio")))
             t["audio"] = a
         tracks.append(t)
     out["tracks"] = tracks
     return out
 
 
-def render(plan: dict, project_dir: Path, out_wav: Path, sr: int = 44100, cancel=None, timeout: float = 600.0) -> dict:
+def render(plan: dict, project_dir: Path, out_wav: Path, sr: int = 44100, cancel=None, timeout: float = 600.0, stems_dir: Path | None = None) -> dict:
     b = binary()
     if not b:
         raise RuntimeError("native renderer is not installed")
@@ -150,6 +154,8 @@ def render(plan: dict, project_dir: Path, out_wav: Path, sr: int = 44100, cancel
         from . import content as CT
 
         args += ["--library", str(CT.library_root())]
+        if stems_dir is not None:
+            args += ["--stems", str(stems_dir)]
         flags = 0x08000000 if sys.platform == "win32" else 0
         t0 = time.perf_counter()
         proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=flags)
@@ -258,3 +264,50 @@ def compare(web: np.ndarray, nat: np.ndarray, sr: int, balance_tol: float = 0.5)
     res["balance_tol_db"] = balance_tol
     res["pass"] = not res["silent"] and abs(res["level_diff_db"]) <= 1.0 and res["band_max_abs_db"] <= 3.0 and abs(res["balance_diff_db"]) <= balance_tol
     return res
+
+
+def export_stems(plan: dict, project_dir: Path, names: dict, bus_names: dict, sr: int = 44100) -> dict:
+    import numpy as np
+    import soundfile as sf
+
+    from . import project as P
+
+    plan = dict(plan, full_audio=True)
+    with tempfile.TemporaryDirectory(prefix="inkbeat_nexport_") as tmp:
+        tmp = Path(tmp)
+        mix = tmp / "mix.wav"
+        rep = render(plan, project_dir, mix, sr=sr, stems_dir=tmp / "stems")
+        warns = humanize(rep.get("warnings") or [], {str(t.get("id")): str(t.get("name") or t.get("id")) for t in plan.get("tracks") or [] if isinstance(t, dict)})
+        if warns or rep.get("non_finite"):
+            return {"ok": False, "fallback": True, "warnings": warns}
+        has = {str(t.get("id")) for t in plan.get("tracks") or [] if isinstance(t, dict) and (t.get("notes") or ((t.get("audio") or {}).get("clips")))}
+        out_dir = project_dir / "render"
+        import shutil
+
+        shutil.rmtree(out_dir, ignore_errors=True)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        files = []
+        for st in rep.get("stems") or []:
+            sid = str(st.get("id"))
+            if st.get("kind") == "track":
+                if sid not in has or sid not in names:
+                    continue
+                name = names[sid]
+            else:
+                if sid not in bus_names:
+                    continue
+                name = "Bus - " + bus_names[sid]
+            x, _ = sf.read(st["file"], dtype="float32", always_2d=True)
+            target = out_dir / (P.slugify(name) + ".wav")
+            sf.write(str(target), x, sr, subtype="PCM_24")
+            files.append(target.name)
+        y, _ = sf.read(str(mix), dtype="float32", always_2d=True)
+        pk = float(np.max(np.abs(y))) if y.size else 0.0
+        fix = 0.0
+        if pk > 0.98:
+            y = y * (0.89 / pk)
+            fix = round(20 * np.log10(pk), 1)
+        target = out_dir / (P.slugify("00 Full mix (InkBeat master)") + ".wav")
+        sf.write(str(target), y, sr, subtype="PCM_24")
+        files.append(target.name)
+    return {"ok": True, "files": files, "peak_fix_db": fix, "seconds": rep.get("seconds"), "notes": rep.get("notes")}

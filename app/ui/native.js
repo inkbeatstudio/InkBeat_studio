@@ -335,6 +335,39 @@ async function nativeCheck(box) {
     btn.disabled = false;
   }
 }
+async function nativeRenderAll(progress) {
+  await loadInstrumentBuffers();
+  const SR = 44100, end = arrEnd(), plan = nativePlan(0, end);
+  plan.tail = 4;
+  progress("Новим ядром: готую схеми звуку…", 0.05);
+  nativeVoices(plan, S.audio.ibuf, SR);
+  const scSources = new Set();
+  for (const t of tracksAll()) for (const f of mt(t.id).fx || []) if (f.type === "duck" && f.on && f.params.source) scSources.add(f.params.source);
+  const list = tracksAll().slice().sort((a, b) => (scSources.has(b.id) ? 1 : 0) - (scSources.has(a.id) ? 1 : 0));
+  const names = {};
+  list.forEach((t, i) => { names[t.id] = `${String(i + 1).padStart(2, "0")} ${t.name}${modeOf(t) === "midi" ? " (instrument)" : ""}`; });
+  const busNames = Object.fromEntries((S.mix.buses || []).map((b) => [b.id, b.name]));
+  progress("Новим ядром: рендерю всі доріжки, шини й Master…", 0.15);
+  const r = await api.post(`/api/project/${S.pid}/native/export`, { plan, names, bus_names: busNames, sr: SR });
+  if (r && r.ok && r.peak_fix_db > 0) toast(`Мікс був перевантажений (+${r.peak_fix_db.toFixed(1)} дБ) — гучність зменшено, щоб не було спотворень. Порада: додайте Лімітер на Master.`);
+  if (r && r.ok) progress("Новим ядром: готово", 0.95);
+  return r;
+}
+const _natRenderAllWeb = renderAll;
+renderAll = async function (progress) {
+  if (UIP.nativeExport && await nativeAvailable()) {
+    let why = "";
+    try {
+      const r = await nativeRenderAll(progress);
+      if (r && r.ok) return null;
+      why = r && r.warnings && r.warnings.length ? r.warnings.slice(0, 2).join("; ") : r && r.error || "";
+    } catch (e) {
+      why = e.message;
+    }
+    toast(why ? `Нове ядро цей проєкт поки не відтворить точно (${why}) — рендерю звичним способом.` : "Нове ядро не впоралося — рендерю звичним способом.");
+  }
+  return _natRenderAllWeb(progress);
+};
 const _natExportBtn = document.getElementById("export-btn");
 if (_natExportBtn) _natExportBtn.addEventListener("click", async () => {
   if (!await nativeAvailable()) return;
@@ -342,8 +375,13 @@ if (_natExportBtn) _natExportBtn.addEventListener("click", async () => {
   if (!body || body.querySelector(".nat-check")) return;
   const box = document.createElement("details");
   box.className = "ex-sec nat-check";
-  box.innerHTML = `<summary><b>Нативне ядро</b> <span class="muted small">— експериментально</span></summary><p class="muted small">Порівнює звук MIDI-партій та аудіокліпів цього проєкту з новим швидким ядром рендеру. На експорт не впливає.</p><button class="btn ghost sm">Перевірити на цьому проєкті</button><div class="nat-out small"></div>`;
+  box.innerHTML = `<summary><b>Нативне ядро</b> <span class="muted small">— експериментально</span></summary><p class="muted small">Порівнює звук MIDI-партій та аудіокліпів цього проєкту з новим швидким ядром рендеру.</p><button class="btn ghost sm">Перевірити на цьому проєкті</button><div class="nat-out small"></div>`;
   box.querySelector("button").onclick = () => nativeCheck(box);
   const act = body.querySelector(".ex-actions");
   body.insertBefore(box, act);
+  const opt = document.createElement("label");
+  opt.className = "ex-opt nat-exp";
+  opt.innerHTML = `<input type="checkbox" ${UIP.nativeExport ? "checked" : ""}> <span><b>Рендерити новим швидким ядром</b> <span class="muted small">— експериментально</span> — доріжки, шини й мікс рахує нове ядро, у кілька разів швидше. Якщо в проєкті є те, чого ядро ще не вміє, програма сама зробить рендер звичним способом і скаже чому.</span>`;
+  opt.querySelector("input").onchange = (e) => { UIP.nativeExport = e.target.checked; saveUI(); };
+  box.insertBefore(opt, box.querySelector("button"));
 });

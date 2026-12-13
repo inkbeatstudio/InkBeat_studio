@@ -172,6 +172,7 @@ struct Project {
     size_t masterEffects = 0;
     std::vector<FxSpec> masterFx;
     double bpm = 0;
+    double tail = 1;
     std::vector<Track> tracks;
     std::vector<Bus> buses;
     std::vector<std::string> warnings;

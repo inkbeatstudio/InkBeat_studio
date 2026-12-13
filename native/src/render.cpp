@@ -1043,7 +1043,7 @@ AudioData renderProject(const Project& pr, const RenderOptions& opt, RenderRepor
     const double end = opt.toBeat ? *opt.toBeat : pr.endBeat;
     const double P = pr.period;
     const double bpm = pr.bpm > 0 ? pr.bpm : 60.0 / P;
-    const size_t frames = static_cast<size_t>(std::ceil(((end - from) * P + 1) * sr));
+    const size_t frames = static_cast<size_t>(std::ceil(((end - from) * P + pr.tail) * sr));
     NoiseTable noise(sr, mixHash(opt.seed, 0x6E6F697365ull));
     Context c{sr, from, P, frames, opt.seed, &noise, &report};
 
@@ -1084,7 +1084,8 @@ AudioData renderProject(const Project& pr, const RenderOptions& opt, RenderRepor
             report.cancelled = true;
             return {};
         }
-        if (t.mute || (anySolo && !t.solo)) continue;
+        const bool silent = t.mute || (anySolo && !t.solo);
+        if (silent && !opt.onStem) continue;
         if (!only.empty() && !only.count(t.id)) continue;
         if (t.inst.kind == InstrumentKind::Unsupported && t.clips.empty() && t.voices.empty()) continue;
         trk.clear();
@@ -1141,14 +1142,45 @@ AudioData renderProject(const Project& pr, const RenderOptions& opt, RenderRepor
         const auto av = automation(t.autoVol, 0, from, P, [](double v) { return dbToGain(v); });
         const auto ap = automation(t.autoPan, 0, from, P, [](double v) { return v; });
         const auto ac = automation(t.autoCut, 20000, from, P, [sr](double v) { return std::min(v, sr / 2 - 200); });
-        applyStrip(c, trk, t.pan, dbToGain(t.vol), &av, &ap, &ac, *dest, &sends);
+        if (opt.onStem) {
+            Bus2 stem;
+            stem.init(frames);
+            applyStrip(c, trk, t.pan, dbToGain(t.vol), &av, &ap, &ac, stem, nullptr);
+            opt.onStem("track", t.id, stem.l, stem.r);
+            if (silent) continue;
+            for (size_t i = 0; i < frames; ++i) {
+                dest->l[i] += stem.l[i];
+                dest->r[i] += stem.r[i];
+                for (auto& [bus, lvl] : sends) {
+                    bus->l[i] += stem.l[i] * lvl;
+                    bus->r[i] += stem.r[i] * lvl;
+                }
+            }
+            for (size_t q = 0; q < dest->stereo.size(); ++q) dest->stereo[q] = 1;
+            for (auto& [bus, lvl] : sends)
+                for (size_t q = 0; q < bus->stereo.size(); ++q) bus->stereo[q] = 1;
+        } else {
+            applyStrip(c, trk, t.pan, dbToGain(t.vol), &av, &ap, &ac, *dest, &sends);
+        }
         ++report.tracks;
     }
     for (auto& [id, bus] : busIn) {
         const Bus* b = busSpec[id];
         std::vector<std::string> by;
         applyChain(b->fx, ChannelBuffer{bus->l, bus->r, bus->stereo}, FxEnv{sr, bpm, mixHash(opt.seed, strHash(id))}, by);
-        applyStrip(c, *bus, b->pan, dbToGain(b->vol), nullptr, nullptr, nullptr, master, nullptr);
+        if (opt.onStem) {
+            Bus2 stem;
+            stem.init(frames);
+            applyStrip(c, *bus, b->pan, dbToGain(b->vol), nullptr, nullptr, nullptr, stem, nullptr);
+            opt.onStem("bus", id, stem.l, stem.r);
+            for (size_t i = 0; i < frames; ++i) {
+                master.l[i] += stem.l[i];
+                master.r[i] += stem.r[i];
+            }
+            for (size_t q = 0; q < master.stereo.size(); ++q) master.stereo[q] = 1;
+        } else {
+            applyStrip(c, *bus, b->pan, dbToGain(b->vol), nullptr, nullptr, nullptr, master, nullptr);
+        }
     }
     AudioData out;
     out.sampleRate = sr;

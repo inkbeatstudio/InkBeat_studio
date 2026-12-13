@@ -20,6 +20,7 @@ struct RenderOptions {
     std::filesystem::path libraryDir;
     uint64_t seed = 1;
     std::function<bool(double)> progress;
+    std::function<void(const std::string& kind, const std::string& id, const std::vector<float>& l, const std::vector<float>& r)> onStem;
 };
 
 struct RenderReport {

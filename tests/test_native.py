@@ -186,3 +186,18 @@ def test_core_and_render_with_binary(tmp_path):
     assert np.abs(z[: a - 5]).max() < 1e-6 and np.abs(z[e + 50 :]).max() < 1e-3
     ref = tone[int(0.1 * 44100) : int(0.1 * 44100) + (e - a)] * np.sqrt(0.5) * 1.0
     assert np.corrcoef(z[a:e, 0], ref)[0, 1] > 0.999 and abs(np.abs(z[a:e, 1]).max() / np.abs(z[a:e, 0]).max() - 0.5) < 0.02
+
+    (tmp_path / "versions").mkdir(exist_ok=True)
+    sf.write(str(tmp_path / "versions" / "voc.wav"), np.stack([tone, tone * 0.5], 1), 44100, subtype="FLOAT")
+    exp_plan = _plan()
+    exp_plan["tracks"] = [dict(exp_plan["tracks"][0], sends={"b1": -6}), dict(clip_plan["tracks"][0], mute=True)]
+    exp_plan["buses"] = [{"id": "b1", "vol": 0, "pan": 0, "mute": False, "fx": []}]
+    exp_plan["tail"] = 4
+    res = NR.export_stems(exp_plan, tmp_path, {"lead": "01 Лід (instrument)", "voc": "02 voc"}, {"b1": "Ревер"})
+    assert res["ok"], res
+    files = sorted(res["files"])
+    assert len(files) == 4 and any("Full_mix" in f or "Full mix" in f for f in files), files
+    mix, msr = sf.read(str(tmp_path / "render" / [f for f in files if "ull" in f][0]), always_2d=True)
+    assert msr == 44100 and abs(mix.shape[0] / msr - (4 * 0.5 + 4)) < 0.01
+    bad = NR.export_stems(dict(exp_plan, tracks=[dict(exp_plan["tracks"][0], fx=[{"type": "tune", "on": True, "params": {}}])]), tmp_path, {"lead": "01"}, {})
+    assert bad["ok"] is False and bad["fallback"] and bad["warnings"]
