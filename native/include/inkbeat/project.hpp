@@ -85,6 +85,10 @@ struct AutoPoint {
     double value;
 };
 
+struct Clip {
+    double start = 0, dur = 0, src = 0, gain = 0, fi = 0, fo = 0;
+};
+
 struct Track {
     std::string id;
     std::string name;
@@ -98,6 +102,8 @@ struct Track {
     double modeGain = 1;
     size_t effects = 0;
     std::vector<FxSpec> fx;
+    std::string audioPath;
+    std::vector<Clip> clips;
 };
 
 struct Bus {

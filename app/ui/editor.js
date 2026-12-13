@@ -974,9 +974,9 @@ function applyGains() {
   }
   if (A.master) A.master.setVol(S.mix.master.vol || 0, false);
 }
-function scheduleClips(ctx, t, buf, dest, P0, when0, sources) {
+function scheduleClips(ctx, t, buf, dest, P0, when0, sources, clips) {
   const P = period();
-  for (const c of mt(t.id).clips) {
+  for (const c of clips || mt(t.id).clips) {
     if (c.mute) continue;
     const cEnd = c.start + c.dur / P;
     if (cEnd <= P0) continue;

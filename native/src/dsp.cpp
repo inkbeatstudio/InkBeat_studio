@@ -227,4 +227,53 @@ StereoGains stereoPanner(double pan, bool monoInput) {
     return {static_cast<float>(std::cos(pan * kPi / 2)), 0.0f, static_cast<float>(std::sin(pan * kPi / 2)), 1.0f};
 }
 
+std::vector<float> resampleSinc(const std::vector<float>& x, double fromRate, double toRate) {
+    if (fromRate == toRate || x.empty()) return x;
+    const double ratio = fromRate / toRate;
+    const size_t outN = static_cast<size_t>(static_cast<double>(x.size()) / ratio);
+    const double scale = (ratio > 1 ? 1 / ratio : 1.0) * 0.9;
+    constexpr int kHalf = 16, kTaps = 2 * kHalf, kOffsets = 512;
+    constexpr double kPi = 3.14159265358979323846;
+    std::vector<double> table(static_cast<size_t>(kOffsets + 1) * kTaps);
+    for (int o = 0; o <= kOffsets; ++o) {
+        const double f = static_cast<double>(o) / kOffsets;
+        for (int i = 0; i < kTaps; ++i) {
+            const double d = static_cast<double>(i - kHalf + 1) - f;
+            const double w = (d + kHalf) / kTaps;
+            const double win = 0.42 - 0.5 * std::cos(2 * kPi * w) + 0.08 * std::cos(4 * kPi * w);
+            const double ps = kPi * d;
+            table[static_cast<size_t>(o) * kTaps + i] = win * (ps == 0 ? scale : std::sin(scale * ps) / ps);
+        }
+    }
+    std::vector<float> y(outN);
+    const long n = static_cast<long>(x.size());
+    for (size_t j = 0; j < outN; ++j) {
+        const double pos = static_cast<double>(j) * ratio;
+        const long base = static_cast<long>(std::floor(pos));
+        const double fo = (pos - static_cast<double>(base)) * kOffsets;
+        const int o = std::min(kOffsets - 1, static_cast<int>(fo));
+        const double t = fo - o;
+        const double* k0 = &table[static_cast<size_t>(o) * kTaps];
+        const double* k1 = k0 + kTaps;
+        double a0 = 0, a1 = 0;
+        const long first = base - kHalf + 1;
+        if (first >= 0 && first + kTaps <= n) {
+            const float* xp = &x[static_cast<size_t>(first)];
+            for (int i = 0; i < kTaps; ++i) {
+                a0 += xp[i] * k0[i];
+                a1 += xp[i] * k1[i];
+            }
+        } else {
+            for (int i = 0; i < kTaps; ++i) {
+                const long k = first + i;
+                if (k < 0 || k >= n) continue;
+                a0 += x[static_cast<size_t>(k)] * k0[i];
+                a1 += x[static_cast<size_t>(k)] * k1[i];
+            }
+        }
+        y[j] = static_cast<float>(a0 + (a1 - a0) * t);
+    }
+    return y;
+}
+
 }

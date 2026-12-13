@@ -1,6 +1,6 @@
 {
- "cases": 167,
- "passed": 167,
+ "cases": 171,
+ "passed": 171,
  "sample_rate": 44100,
  "criteria": "level within 1 dB, octave bands within 3 dB (bands within 30 dB of the loudest), L/R balance within 0.5 dB; 1.5 dB for the reverb with a randomly generated impulse, whose browser-vs-browser spread reaches 1.05 dB",
  "results": [
@@ -22,8 +22,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Клавішні / Піаніно (FM)",
-   "web_seconds": 0.156,
-   "native_seconds": 0.046,
+   "web_seconds": 0.14,
+   "native_seconds": 0.045,
    "warnings": []
   },
   {
@@ -43,8 +43,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Клавішні / E-Piano (Rhodes)",
-   "web_seconds": 0.124,
-   "native_seconds": 0.05,
+   "web_seconds": 0.111,
+   "native_seconds": 0.055,
    "warnings": []
   },
   {
@@ -66,8 +66,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Клавішні / Орган",
-   "web_seconds": 0.119,
-   "native_seconds": 0.044,
+   "web_seconds": 0.115,
+   "native_seconds": 0.046,
    "warnings": []
   },
   {
@@ -91,8 +91,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Клавішні / Клавінет",
-   "web_seconds": 0.102,
-   "native_seconds": 0.043,
+   "web_seconds": 0.105,
+   "native_seconds": 0.037,
    "warnings": []
   },
   {
@@ -114,8 +114,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Клавішні / Wurli",
-   "web_seconds": 0.145,
-   "native_seconds": 0.059,
+   "web_seconds": 0.151,
+   "native_seconds": 0.065,
    "warnings": []
   },
   {
@@ -123,21 +123,21 @@
    "level_native_db": -20.96,
    "level_diff_db": 0.02,
    "band_diff_db": {
-    "63": -0.02,
+    "63": 0.02,
     "125": 0.02,
     "250": 0.02,
     "500": 0.02,
-    "1000": 0.03,
-    "2000": 0.01
+    "1000": 0.02,
+    "2000": 0.02
    },
-   "band_max_abs_db": 0.03,
+   "band_max_abs_db": 0.02,
    "balance_diff_db": 0.0,
    "silent": false,
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Клавішні / Лоу-фай піаніно",
-   "web_seconds": 0.162,
-   "native_seconds": 0.063,
+   "web_seconds": 0.17,
+   "native_seconds": 0.062,
    "warnings": []
   },
   {
@@ -160,8 +160,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Клавішні / Іграшкове піаніно",
-   "web_seconds": 0.129,
-   "native_seconds": 0.053,
+   "web_seconds": 0.126,
+   "native_seconds": 0.063,
    "warnings": []
   },
   {
@@ -184,8 +184,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Клавішні / Хаус-орган",
-   "web_seconds": 0.132,
-   "native_seconds": 0.054,
+   "web_seconds": 0.15,
+   "native_seconds": 0.051,
    "warnings": []
   },
   {
@@ -209,8 +209,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Клавішні / Акорд-стаб",
-   "web_seconds": 0.144,
-   "native_seconds": 0.053,
+   "web_seconds": 0.14,
+   "native_seconds": 0.051,
    "warnings": []
   },
   {
@@ -232,8 +232,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Клавішні / FM-рояль",
-   "web_seconds": 0.137,
-   "native_seconds": 0.058,
+   "web_seconds": 0.143,
+   "native_seconds": 0.061,
    "warnings": []
   },
   {
@@ -257,8 +257,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Клавішні / Суперсо-акорд HD",
-   "web_seconds": 0.184,
-   "native_seconds": 0.074,
+   "web_seconds": 0.214,
+   "native_seconds": 0.073,
    "warnings": []
   },
   {
@@ -279,7 +279,7 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Бас / 808",
-   "web_seconds": 0.107,
+   "web_seconds": 0.109,
    "native_seconds": 0.045,
    "warnings": []
   },
@@ -302,7 +302,7 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Бас / Синт-бас",
-   "web_seconds": 0.114,
+   "web_seconds": 0.132,
    "native_seconds": 0.043,
    "warnings": []
   },
@@ -322,8 +322,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Бас / Саб-бас",
-   "web_seconds": 0.103,
-   "native_seconds": 0.032,
+   "web_seconds": 0.118,
+   "native_seconds": 0.049,
    "warnings": []
   },
   {
@@ -345,8 +345,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Бас / Reese",
-   "web_seconds": 0.151,
-   "native_seconds": 0.043,
+   "web_seconds": 0.193,
+   "native_seconds": 0.049,
    "warnings": []
   },
   {
@@ -367,8 +367,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Бас / Бас-гітара",
-   "web_seconds": 0.112,
-   "native_seconds": 0.036,
+   "web_seconds": 0.123,
+   "native_seconds": 0.045,
    "warnings": []
   },
   {
@@ -392,8 +392,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Бас / Ейсід (303)",
-   "web_seconds": 0.094,
-   "native_seconds": 0.043,
+   "web_seconds": 0.123,
+   "native_seconds": 0.044,
    "warnings": []
   },
   {
@@ -415,8 +415,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Бас / Дисторшн 808",
-   "web_seconds": 0.116,
-   "native_seconds": 0.047,
+   "web_seconds": 0.157,
+   "native_seconds": 0.053,
    "warnings": []
   },
   {
@@ -438,8 +438,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Бас / 808 з глайдом",
-   "web_seconds": 0.142,
-   "native_seconds": 0.058,
+   "web_seconds": 0.149,
+   "native_seconds": 0.056,
    "warnings": []
   },
   {
@@ -461,8 +461,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Бас / Плак-бас",
-   "web_seconds": 0.112,
-   "native_seconds": 0.041,
+   "web_seconds": 0.13,
+   "native_seconds": 0.045,
    "warnings": []
   },
   {
@@ -483,8 +483,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Бас / FM-бас",
-   "web_seconds": 0.109,
-   "native_seconds": 0.038,
+   "web_seconds": 0.121,
+   "native_seconds": 0.051,
    "warnings": []
   },
   {
@@ -506,8 +506,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Бас / Аналоговий бас",
-   "web_seconds": 0.123,
-   "native_seconds": 0.047,
+   "web_seconds": 0.147,
+   "native_seconds": 0.05,
    "warnings": []
   },
   {
@@ -527,8 +527,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Бас / Хаус-бас (орган)",
-   "web_seconds": 0.124,
-   "native_seconds": 0.049,
+   "web_seconds": 0.121,
+   "native_seconds": 0.047,
    "warnings": []
   },
   {
@@ -552,7 +552,7 @@
    "pass": true,
    "case": "synth: Бас / Вобл-бас",
    "web_seconds": 0.13,
-   "native_seconds": 0.053,
+   "native_seconds": 0.055,
    "warnings": []
   },
   {
@@ -563,17 +563,17 @@
     "63": 0.02,
     "125": 0.02,
     "250": 0.02,
-    "500": 0.03,
-    "1000": 0.04
+    "500": 0.01,
+    "1000": 0.05
    },
-   "band_max_abs_db": 0.04,
+   "band_max_abs_db": 0.05,
    "balance_diff_db": 0.0,
    "silent": false,
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Бас / Контрабас (синт)",
-   "web_seconds": 0.143,
-   "native_seconds": 0.051,
+   "web_seconds": 0.14,
+   "native_seconds": 0.052,
    "warnings": []
   },
   {
@@ -595,8 +595,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Бас / Reese HD",
-   "web_seconds": 0.15,
-   "native_seconds": 0.059,
+   "web_seconds": 0.192,
+   "native_seconds": 0.072,
    "warnings": []
   },
   {
@@ -618,8 +618,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Пади і струнні / Теплий пад",
-   "web_seconds": 0.31,
-   "native_seconds": 0.145,
+   "web_seconds": 0.34,
+   "native_seconds": 0.196,
    "warnings": []
   },
   {
@@ -642,29 +642,29 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Пади і струнні / Струнні",
-   "web_seconds": 0.285,
-   "native_seconds": 0.105,
+   "web_seconds": 0.329,
+   "native_seconds": 0.136,
    "warnings": []
   },
   {
-   "level_web_db": -26.07,
+   "level_web_db": -26.06,
    "level_native_db": -26.07,
    "level_diff_db": -0.0,
    "band_diff_db": {
     "125": -0.01,
-    "250": -0.0,
+    "250": -0.01,
     "500": -0.0,
-    "1000": -0.01,
-    "2000": 0.01
+    "1000": -0.02,
+    "2000": 0.03
    },
-   "band_max_abs_db": 0.01,
+   "band_max_abs_db": 0.03,
    "balance_diff_db": 0.0,
    "silent": false,
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Пади і струнні / Темний пад",
-   "web_seconds": 0.368,
-   "native_seconds": 0.158,
+   "web_seconds": 0.415,
+   "native_seconds": 0.166,
    "warnings": []
   },
   {
@@ -687,8 +687,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Пади і струнні / Хор (ааа)",
-   "web_seconds": 0.297,
-   "native_seconds": 0.125,
+   "web_seconds": 0.328,
+   "native_seconds": 0.114,
    "warnings": []
   },
   {
@@ -711,8 +711,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Пади і струнні / Суперсо-пад",
-   "web_seconds": 0.505,
-   "native_seconds": 0.222,
+   "web_seconds": 0.497,
+   "native_seconds": 0.223,
    "warnings": []
   },
   {
@@ -734,8 +734,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Пади і струнні / Скляний пад",
-   "web_seconds": 0.313,
-   "native_seconds": 0.15,
+   "web_seconds": 0.309,
+   "native_seconds": 0.135,
    "warnings": []
   },
   {
@@ -746,17 +746,17 @@
     "125": 0.0,
     "250": -0.0,
     "500": -0.0,
-    "1000": 0.03,
-    "2000": -0.01
+    "1000": 0.01,
+    "2000": 0.02
    },
-   "band_max_abs_db": 0.03,
+   "band_max_abs_db": 0.02,
    "balance_diff_db": -0.0,
    "silent": false,
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Пади і струнні / Лоу-фай пад",
-   "web_seconds": 0.273,
-   "native_seconds": 0.133,
+   "web_seconds": 0.287,
+   "native_seconds": 0.132,
    "warnings": []
   },
   {
@@ -778,8 +778,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Пади і струнні / Свіп-пад",
-   "web_seconds": 0.409,
-   "native_seconds": 0.225,
+   "web_seconds": 0.436,
+   "native_seconds": 0.221,
    "warnings": []
   },
   {
@@ -802,8 +802,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Пади і струнні / Аналогові струнні",
-   "web_seconds": 0.391,
-   "native_seconds": 0.144,
+   "web_seconds": 0.375,
+   "native_seconds": 0.153,
    "warnings": []
   },
   {
@@ -813,7 +813,7 @@
    "band_diff_db": {
     "63": -0.0,
     "125": -0.0,
-    "250": 0.0,
+    "250": -0.0,
     "500": -0.0,
     "1000": -0.0
    },
@@ -823,8 +823,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Пади і струнні / Ембієнт",
-   "web_seconds": 0.468,
-   "native_seconds": 0.244,
+   "web_seconds": 0.441,
+   "native_seconds": 0.228,
    "warnings": []
   },
   {
@@ -846,8 +846,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Пади і струнні / Смичкові (синт)",
-   "web_seconds": 0.201,
-   "native_seconds": 0.059,
+   "web_seconds": 0.145,
+   "native_seconds": 0.062,
    "warnings": []
   },
   {
@@ -870,8 +870,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Пади і струнні / Суперсо-пад HD",
-   "web_seconds": 0.655,
-   "native_seconds": 0.286,
+   "web_seconds": 0.715,
+   "native_seconds": 0.265,
    "warnings": []
   },
   {
@@ -894,8 +894,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Ліди / Пила-лід",
-   "web_seconds": 0.164,
-   "native_seconds": 0.045,
+   "web_seconds": 0.123,
+   "native_seconds": 0.048,
    "warnings": []
   },
   {
@@ -918,28 +918,28 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Ліди / Квадрат-лід",
-   "web_seconds": 0.128,
-   "native_seconds": 0.042,
+   "web_seconds": 0.107,
+   "native_seconds": 0.047,
    "warnings": []
   },
   {
    "level_web_db": -18.26,
    "level_native_db": -18.26,
-   "level_diff_db": -0.0,
+   "level_diff_db": 0.0,
    "band_diff_db": {
     "125": -0.0,
     "250": 0.0,
-    "500": -0.0,
-    "1000": 0.01
+    "500": 0.0,
+    "1000": -0.02
    },
-   "band_max_abs_db": 0.01,
+   "band_max_abs_db": 0.02,
    "balance_diff_db": 0.0,
    "silent": false,
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Ліди / Флейта / м'який",
-   "web_seconds": 0.127,
-   "native_seconds": 0.046,
+   "web_seconds": 0.136,
+   "native_seconds": 0.038,
    "warnings": []
   },
   {
@@ -961,8 +961,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Ліди / Вокальний синт",
-   "web_seconds": 0.108,
-   "native_seconds": 0.038,
+   "web_seconds": 0.103,
+   "native_seconds": 0.042,
    "warnings": []
   },
   {
@@ -986,8 +986,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Ліди / Суперсо-лід",
-   "web_seconds": 0.165,
-   "native_seconds": 0.061,
+   "web_seconds": 0.171,
+   "native_seconds": 0.064,
    "warnings": []
   },
   {
@@ -1012,8 +1012,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Ліди / Чіптюн (8-біт)",
-   "web_seconds": 0.088,
-   "native_seconds": 0.031,
+   "web_seconds": 0.112,
+   "native_seconds": 0.028,
    "warnings": []
   },
   {
@@ -1036,8 +1036,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Ліди / Гувер",
-   "web_seconds": 0.247,
-   "native_seconds": 0.095,
+   "web_seconds": 0.205,
+   "native_seconds": 0.1,
    "warnings": []
   },
   {
@@ -1061,8 +1061,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Ліди / Транс-лід",
-   "web_seconds": 0.155,
-   "native_seconds": 0.063,
+   "web_seconds": 0.189,
+   "native_seconds": 0.066,
    "warnings": []
   },
   {
@@ -1072,20 +1072,20 @@
    "band_diff_db": {
     "125": -0.0,
     "250": 0.0,
-    "500": -0.0,
-    "1000": 0.1,
-    "2000": 0.1,
-    "4000": 0.02,
-    "8000": -0.03
+    "500": 0.0,
+    "1000": 0.23,
+    "2000": 0.13,
+    "4000": -0.09,
+    "8000": 0.02
    },
-   "band_max_abs_db": 0.1,
+   "band_max_abs_db": 0.23,
    "balance_diff_db": 0.0,
    "silent": false,
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Ліди / Свисток",
-   "web_seconds": 0.128,
-   "native_seconds": 0.044,
+   "web_seconds": 0.116,
+   "native_seconds": 0.038,
    "warnings": []
   },
   {
@@ -1109,8 +1109,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Ліди / Синк-лід",
-   "web_seconds": 0.138,
-   "native_seconds": 0.055,
+   "web_seconds": 0.177,
+   "native_seconds": 0.051,
    "warnings": []
   },
   {
@@ -1132,8 +1132,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Ліди / Мелодика",
-   "web_seconds": 0.133,
-   "native_seconds": 0.047,
+   "web_seconds": 0.135,
+   "native_seconds": 0.039,
    "warnings": []
   },
   {
@@ -1156,8 +1156,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Ліди / Ріджент (синт-гітара)",
-   "web_seconds": 0.141,
-   "native_seconds": 0.07,
+   "web_seconds": 0.14,
+   "native_seconds": 0.051,
    "warnings": []
   },
   {
@@ -1180,8 +1180,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Ліди / Суперсо-лід HD",
-   "web_seconds": 0.289,
-   "native_seconds": 0.082,
+   "web_seconds": 0.226,
+   "native_seconds": 0.084,
    "warnings": []
   },
   {
@@ -1205,8 +1205,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Плаки і дзвони / Плак",
-   "web_seconds": 0.127,
-   "native_seconds": 0.045,
+   "web_seconds": 0.121,
+   "native_seconds": 0.046,
    "warnings": []
   },
   {
@@ -1228,8 +1228,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Плаки і дзвони / Дзвіночок (FM)",
-   "web_seconds": 0.151,
-   "native_seconds": 0.071,
+   "web_seconds": 0.144,
+   "native_seconds": 0.065,
    "warnings": []
   },
   {
@@ -1251,8 +1251,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Плаки і дзвони / Маримба",
-   "web_seconds": 0.126,
-   "native_seconds": 0.048,
+   "web_seconds": 0.118,
+   "native_seconds": 0.045,
    "warnings": []
   },
   {
@@ -1275,8 +1275,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Плаки і дзвони / Гітарний щип",
-   "web_seconds": 0.127,
-   "native_seconds": 0.049,
+   "web_seconds": 0.122,
+   "native_seconds": 0.053,
    "warnings": []
   },
   {
@@ -1301,8 +1301,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Плаки і дзвони / Фьюче-плак",
-   "web_seconds": 0.156,
-   "native_seconds": 0.074,
+   "web_seconds": 0.192,
+   "native_seconds": 0.063,
    "warnings": []
   },
   {
@@ -1323,8 +1323,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Плаки і дзвони / Калімба",
-   "web_seconds": 0.106,
-   "native_seconds": 0.046,
+   "web_seconds": 0.11,
+   "native_seconds": 0.042,
    "warnings": []
   },
   {
@@ -1346,8 +1346,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Плаки і дзвони / Арфа (синт)",
-   "web_seconds": 0.159,
-   "native_seconds": 0.06,
+   "web_seconds": 0.133,
+   "native_seconds": 0.061,
    "warnings": []
   },
   {
@@ -1370,8 +1370,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Плаки і дзвони / Музична скринька",
-   "web_seconds": 0.142,
-   "native_seconds": 0.062,
+   "web_seconds": 0.132,
+   "native_seconds": 0.063,
    "warnings": []
   },
   {
@@ -1393,7 +1393,7 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Плаки і дзвони / Стілдрам",
-   "web_seconds": 0.133,
+   "web_seconds": 0.145,
    "native_seconds": 0.058,
    "warnings": []
   },
@@ -1416,8 +1416,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Плаки і дзвони / Вібрафон",
-   "web_seconds": 0.163,
-   "native_seconds": 0.085,
+   "web_seconds": 0.16,
+   "native_seconds": 0.082,
    "warnings": []
   },
   {
@@ -1438,8 +1438,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Плаки і дзвони / Дзвін-пад",
-   "web_seconds": 0.212,
-   "native_seconds": 0.108,
+   "web_seconds": 0.189,
+   "native_seconds": 0.104,
    "warnings": []
   },
   {
@@ -1461,8 +1461,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Плаки і дзвони / Ксилофон (синт)",
-   "web_seconds": 0.121,
-   "native_seconds": 0.046,
+   "web_seconds": 0.122,
+   "native_seconds": 0.045,
    "warnings": []
   },
   {
@@ -1484,8 +1484,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Духові / Брас",
-   "web_seconds": 0.152,
-   "native_seconds": 0.046,
+   "web_seconds": 0.111,
+   "native_seconds": 0.051,
    "warnings": []
   },
   {
@@ -1508,8 +1508,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Духові / Брас-стаб",
-   "web_seconds": 0.137,
-   "native_seconds": 0.05,
+   "web_seconds": 0.152,
+   "native_seconds": 0.057,
    "warnings": []
   },
   {
@@ -1530,8 +1530,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Духові / М'яка валторна",
-   "web_seconds": 0.124,
-   "native_seconds": 0.055,
+   "web_seconds": 0.12,
+   "native_seconds": 0.062,
    "warnings": []
   },
   {
@@ -1539,32 +1539,32 @@
    "level_native_db": -31.71,
    "level_diff_db": -0.04,
    "band_diff_db": {
-    "125": -0.0,
+    "125": 0.0,
     "250": -0.0,
     "500": -0.01,
-    "1000": -0.01,
-    "2000": -0.04,
-    "4000": -0.18,
-    "8000": -0.71
+    "1000": 0.01,
+    "2000": -0.06,
+    "4000": -0.21,
+    "8000": -0.72
    },
-   "band_max_abs_db": 0.71,
+   "band_max_abs_db": 0.72,
    "balance_diff_db": -0.01,
    "silent": false,
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Духові / Сакс (синт)",
-   "web_seconds": 0.133,
-   "native_seconds": 0.045,
+   "web_seconds": 0.13,
+   "native_seconds": 0.046,
    "warnings": []
   },
   {
    "level_web_db": -17.81,
    "level_native_db": -17.81,
-   "level_diff_db": -0.0,
+   "level_diff_db": 0.0,
    "band_diff_db": {
     "125": -0.0,
     "250": 0.01,
-    "500": -0.0
+    "500": 0.0
    },
    "band_max_abs_db": 0.01,
    "balance_diff_db": 0.01,
@@ -1572,32 +1572,32 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Духові / Флейта пан",
-   "web_seconds": 0.121,
+   "web_seconds": 0.125,
    "native_seconds": 0.038,
    "warnings": []
   },
   {
-   "level_web_db": -34.15,
+   "level_web_db": -34.12,
    "level_native_db": -34.16,
-   "level_diff_db": -0.01,
+   "level_diff_db": -0.04,
    "band_diff_db": {
-    "125": -0.58,
-    "250": 0.39,
-    "500": 0.13,
-    "1000": -0.24,
-    "2000": 0.09,
-    "4000": 0.1,
-    "8000": -0.03,
-    "16000": 0.0
+    "125": -0.35,
+    "250": 0.56,
+    "500": -0.07,
+    "1000": 0.2,
+    "2000": 0.04,
+    "4000": 0.03,
+    "8000": -0.09,
+    "16000": -0.04
    },
-   "band_max_abs_db": 0.58,
-   "balance_diff_db": -0.0,
+   "band_max_abs_db": 0.56,
+   "balance_diff_db": -0.04,
    "silent": false,
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Ефекти й переходи / Райзер (шум)",
-   "web_seconds": 0.275,
-   "native_seconds": 0.1,
+   "web_seconds": 0.248,
+   "native_seconds": 0.103,
    "warnings": []
   },
   {
@@ -1620,55 +1620,55 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Ефекти й переходи / Лазер",
-   "web_seconds": 0.101,
-   "native_seconds": 0.04,
+   "web_seconds": 0.098,
+   "native_seconds": 0.038,
    "warnings": []
   },
   {
-   "level_web_db": -31.63,
+   "level_web_db": -31.65,
    "level_native_db": -31.63,
-   "level_diff_db": 0.0,
+   "level_diff_db": 0.02,
    "band_diff_db": {
-    "63": -0.07,
-    "125": -0.0,
-    "250": -0.02,
-    "500": -0.1,
-    "1000": 0.09,
-    "2000": 0.01,
-    "4000": 0.04,
-    "8000": -0.05
+    "63": 0.03,
+    "125": 0.03,
+    "250": -0.03,
+    "500": 0.0,
+    "1000": 0.11,
+    "2000": 0.11,
+    "4000": -0.05,
+    "8000": -0.09
    },
-   "band_max_abs_db": 0.1,
-   "balance_diff_db": 0.09,
+   "band_max_abs_db": 0.11,
+   "balance_diff_db": -0.01,
    "silent": false,
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Ефекти й переходи / Падіння (даунліфтер)",
-   "web_seconds": 0.178,
-   "native_seconds": 0.092,
+   "web_seconds": 0.189,
+   "native_seconds": 0.091,
    "warnings": []
   },
   {
-   "level_web_db": -37.13,
+   "level_web_db": -37.09,
    "level_native_db": -37.05,
-   "level_diff_db": 0.08,
+   "level_diff_db": 0.04,
    "band_diff_db": {
-    "250": -0.27,
-    "500": 0.69,
-    "1000": 0.07,
-    "2000": 0.04,
-    "4000": 0.1,
-    "8000": -0.03,
-    "16000": 0.02
+    "250": 0.55,
+    "500": 0.17,
+    "1000": 0.38,
+    "2000": 0.05,
+    "4000": 0.05,
+    "8000": -0.11,
+    "16000": -0.03
    },
-   "band_max_abs_db": 0.69,
-   "balance_diff_db": -0.1,
+   "band_max_abs_db": 0.55,
+   "balance_diff_db": -0.09,
    "silent": false,
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Ефекти й переходи / Вітер",
-   "web_seconds": 0.281,
-   "native_seconds": 0.148,
+   "web_seconds": 0.255,
+   "native_seconds": 0.129,
    "warnings": []
   },
   {
@@ -1689,31 +1689,31 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Ефекти й переходи / Космос",
-   "web_seconds": 0.352,
-   "native_seconds": 0.237,
+   "web_seconds": 0.397,
+   "native_seconds": 0.239,
    "warnings": []
   },
   {
-   "level_web_db": -13.36,
+   "level_web_db": -13.37,
    "level_native_db": -13.35,
-   "level_diff_db": 0.01,
+   "level_diff_db": 0.02,
    "band_diff_db": {
-    "63": 0.01,
-    "125": -0.0,
-    "250": 0.0,
-    "500": 0.03,
-    "1000": 0.03,
-    "2000": 0.06,
+    "63": 0.02,
+    "125": 0.02,
+    "250": 0.01,
+    "500": 0.02,
+    "1000": 0.04,
+    "2000": 0.08,
     "4000": 0.13
    },
    "band_max_abs_db": 0.13,
-   "balance_diff_db": -0.02,
+   "balance_diff_db": -0.01,
    "silent": false,
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: Ефекти й переходи / Удар (імпакт)",
-   "web_seconds": 0.145,
-   "native_seconds": 0.079,
+   "web_seconds": 0.15,
+   "native_seconds": 0.078,
    "warnings": []
   },
   {
@@ -1724,45 +1724,45 @@
     "63": -1.16,
     "125": -0.12,
     "250": 0.01,
-    "500": 0.04,
-    "1000": -0.04,
-    "2000": 0.93,
-    "4000": 0.16,
-    "8000": 0.31,
+    "500": 0.05,
+    "1000": 0.09,
+    "2000": -0.14,
+    "4000": -0.06,
+    "8000": 0.16,
     "16000": 0.02
    },
    "band_max_abs_db": 1.16,
-   "balance_diff_db": -0.01,
+   "balance_diff_db": -0.0,
    "silent": false,
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "drums: 808",
-   "web_seconds": 0.115,
-   "native_seconds": 0.039,
+   "web_seconds": 0.117,
+   "native_seconds": 0.041,
    "warnings": []
   },
   {
-   "level_web_db": -22.55,
+   "level_web_db": -22.54,
    "level_native_db": -22.55,
-   "level_diff_db": -0.0,
+   "level_diff_db": -0.01,
    "band_diff_db": {
-    "63": -0.57,
+    "63": -0.59,
     "125": -0.0,
-    "250": 0.01,
-    "500": 0.2,
-    "1000": 0.21,
-    "2000": 0.65,
-    "4000": 0.2,
-    "8000": -0.05,
-    "16000": 0.12
+    "250": -0.01,
+    "500": 0.08,
+    "1000": 0.05,
+    "2000": 0.06,
+    "4000": 0.14,
+    "8000": -0.11,
+    "16000": -0.06
    },
-   "band_max_abs_db": 0.65,
-   "balance_diff_db": -0.01,
+   "band_max_abs_db": 0.59,
+   "balance_diff_db": 0.0,
    "silent": false,
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "drums: acoustic",
-   "web_seconds": 0.145,
+   "web_seconds": 0.139,
    "native_seconds": 0.035,
    "warnings": []
   },
@@ -1785,8 +1785,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "multi: pluck",
-   "web_seconds": 1.02,
-   "native_seconds": 0.026,
+   "web_seconds": 1.04,
+   "native_seconds": 0.028,
    "warnings": []
   },
   {
@@ -1808,8 +1808,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "mix: send, automation, routing",
-   "web_seconds": 0.133,
-   "native_seconds": 0.062,
+   "web_seconds": 0.144,
+   "native_seconds": 0.064,
    "warnings": []
   },
   {
@@ -1830,8 +1830,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: eq / стандарт",
-   "web_seconds": 0.134,
-   "native_seconds": 0.051,
+   "web_seconds": 0.142,
+   "native_seconds": 0.052,
    "warnings": []
   },
   {
@@ -1852,8 +1852,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: eq / Чистий вокал",
-   "web_seconds": 0.145,
-   "native_seconds": 0.063,
+   "web_seconds": 0.142,
+   "native_seconds": 0.066,
    "warnings": []
   },
   {
@@ -1874,8 +1874,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: eq / Телефон",
-   "web_seconds": 0.139,
-   "native_seconds": 0.056,
+   "web_seconds": 0.177,
+   "native_seconds": 0.058,
    "warnings": []
   },
   {
@@ -1891,14 +1891,14 @@
     "2000": 0.02
    },
    "band_max_abs_db": 0.02,
-   "balance_diff_db": 0.0,
+   "balance_diff_db": -0.0,
    "correlation": 1.0,
    "silent": false,
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: eq / Тепліше",
-   "web_seconds": 0.133,
-   "native_seconds": 0.052,
+   "web_seconds": 0.149,
+   "native_seconds": 0.058,
    "warnings": []
   },
   {
@@ -1919,8 +1919,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: eq / Яскравіше",
-   "web_seconds": 0.139,
-   "native_seconds": 0.056,
+   "web_seconds": 0.178,
+   "native_seconds": 0.062,
    "warnings": []
   },
   {
@@ -1942,8 +1942,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: eq / Прибрати каламуть",
-   "web_seconds": 0.144,
-   "native_seconds": 0.077,
+   "web_seconds": 0.134,
+   "native_seconds": 0.054,
    "warnings": []
   },
   {
@@ -1965,7 +1965,7 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: eq / Бас: щільний низ",
-   "web_seconds": 0.186,
+   "web_seconds": 0.145,
    "native_seconds": 0.058,
    "warnings": []
   },
@@ -1987,8 +1987,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: filter / стандарт",
-   "web_seconds": 0.142,
-   "native_seconds": 0.055,
+   "web_seconds": 0.136,
+   "native_seconds": 0.05,
    "warnings": []
   },
   {
@@ -2008,8 +2008,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: filter / З-за стіни",
-   "web_seconds": 0.143,
-   "native_seconds": 0.059,
+   "web_seconds": 0.139,
+   "native_seconds": 0.055,
    "warnings": []
   },
   {
@@ -2030,8 +2030,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: filter / Рух 1/4",
-   "web_seconds": 0.152,
-   "native_seconds": 0.068,
+   "web_seconds": 0.148,
+   "native_seconds": 0.072,
    "warnings": []
   },
   {
@@ -2053,8 +2053,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: filter / Тонкий (HP)",
-   "web_seconds": 0.134,
-   "native_seconds": 0.051,
+   "web_seconds": 0.135,
+   "native_seconds": 0.05,
    "warnings": []
   },
   {
@@ -2075,8 +2075,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: drive / стандарт",
-   "web_seconds": 0.168,
-   "native_seconds": 0.149,
+   "web_seconds": 0.148,
+   "native_seconds": 0.135,
    "warnings": []
   },
   {
@@ -2097,8 +2097,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: drive / Теплий бас",
-   "web_seconds": 0.199,
-   "native_seconds": 0.143,
+   "web_seconds": 0.171,
+   "native_seconds": 0.13,
    "warnings": []
   },
   {
@@ -2113,13 +2113,13 @@
     "2000": 0.02
    },
    "band_max_abs_db": 0.02,
-   "balance_diff_db": -0.0,
+   "balance_diff_db": 0.0,
    "silent": false,
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: drive / Вокал: тепло",
-   "web_seconds": 0.168,
-   "native_seconds": 0.138,
+   "web_seconds": 0.136,
+   "native_seconds": 0.141,
    "warnings": []
   },
   {
@@ -2136,13 +2136,13 @@
     "4000": 0.03
    },
    "band_max_abs_db": 0.03,
-   "balance_diff_db": 0.0,
+   "balance_diff_db": -0.0,
    "silent": false,
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: drive / Гітара: кранч",
-   "web_seconds": 0.179,
-   "native_seconds": 0.145,
+   "web_seconds": 0.15,
+   "native_seconds": 0.133,
    "warnings": []
   },
   {
@@ -2163,8 +2163,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: drive / Барабани: агресія",
-   "web_seconds": 0.157,
-   "native_seconds": 0.153,
+   "web_seconds": 0.152,
+   "native_seconds": 0.137,
    "warnings": []
   },
   {
@@ -2185,8 +2185,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: delay / стандарт",
-   "web_seconds": 0.148,
-   "native_seconds": 0.051,
+   "web_seconds": 0.147,
+   "native_seconds": 0.052,
    "warnings": []
   },
   {
@@ -2207,8 +2207,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: delay / Вокал 1/8.",
-   "web_seconds": 0.177,
-   "native_seconds": 0.054,
+   "web_seconds": 0.133,
+   "native_seconds": 0.053,
    "warnings": []
   },
   {
@@ -2229,8 +2229,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: delay / Слеп-бек",
-   "web_seconds": 0.147,
-   "native_seconds": 0.056,
+   "web_seconds": 0.146,
+   "native_seconds": 0.063,
    "warnings": []
   },
   {
@@ -2251,113 +2251,113 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: delay / Ефірний",
-   "web_seconds": 0.17,
-   "native_seconds": 0.07,
+   "web_seconds": 0.147,
+   "native_seconds": 0.056,
    "warnings": []
   },
   {
-   "level_web_db": -23.09,
+   "level_web_db": -23.16,
    "level_native_db": -23.14,
-   "level_diff_db": -0.05,
+   "level_diff_db": 0.02,
    "band_diff_db": {
-    "125": 0.07,
-    "250": 0.36,
-    "500": -0.38,
-    "1000": -0.1,
-    "2000": -0.13
+    "125": -0.2,
+    "250": 0.52,
+    "500": 0.15,
+    "1000": -0.34,
+    "2000": 0.24
    },
-   "band_max_abs_db": 0.38,
-   "balance_diff_db": 0.27,
+   "band_max_abs_db": 0.52,
+   "balance_diff_db": -0.13,
    "silent": false,
    "balance_tol_db": 1.5,
    "pass": true,
    "case": "fx: reverb / стандарт",
-   "web_seconds": 0.29,
-   "native_seconds": 0.209,
+   "web_seconds": 0.265,
+   "native_seconds": 0.219,
    "warnings": []
   },
   {
-   "level_web_db": -22.95,
+   "level_web_db": -22.87,
    "level_native_db": -22.84,
-   "level_diff_db": 0.11,
+   "level_diff_db": 0.03,
    "band_diff_db": {
-    "125": 0.06,
-    "250": 0.05,
-    "500": 0.25,
-    "1000": 0.42,
-    "2000": 0.17
+    "125": -0.15,
+    "250": -0.13,
+    "500": 0.03,
+    "1000": 0.39,
+    "2000": 0.31
    },
-   "band_max_abs_db": 0.42,
-   "balance_diff_db": 0.03,
+   "band_max_abs_db": 0.39,
+   "balance_diff_db": -0.07,
    "silent": false,
    "balance_tol_db": 1.5,
    "pass": true,
    "case": "fx: reverb / Кімната",
-   "web_seconds": 0.222,
-   "native_seconds": 0.113,
+   "web_seconds": 0.187,
+   "native_seconds": 0.118,
    "warnings": []
   },
   {
-   "level_web_db": -23.08,
+   "level_web_db": -23.04,
    "level_native_db": -22.87,
-   "level_diff_db": 0.21,
+   "level_diff_db": 0.17,
    "band_diff_db": {
-    "125": 0.02,
-    "250": 0.49,
-    "500": 0.16,
-    "1000": 0.02,
-    "2000": -0.11
+    "125": -0.09,
+    "250": 0.4,
+    "500": 0.28,
+    "1000": 0.06,
+    "2000": -0.03
    },
-   "band_max_abs_db": 0.49,
-   "balance_diff_db": -0.02,
+   "band_max_abs_db": 0.4,
+   "balance_diff_db": -0.01,
    "silent": false,
    "balance_tol_db": 1.5,
    "pass": true,
    "case": "fx: reverb / Плейт (вокал)",
-   "web_seconds": 0.259,
-   "native_seconds": 0.165,
+   "web_seconds": 0.251,
+   "native_seconds": 0.163,
    "warnings": []
   },
   {
-   "level_web_db": -23.2,
+   "level_web_db": -23.15,
    "level_native_db": -23.16,
-   "level_diff_db": 0.04,
+   "level_diff_db": -0.01,
    "band_diff_db": {
-    "125": 0.69,
-    "250": 0.2,
-    "500": -0.35,
-    "1000": -0.01,
-    "2000": 0.03
+    "125": 0.31,
+    "250": -0.02,
+    "500": 0.07,
+    "1000": 0.33,
+    "2000": 0.16
    },
-   "band_max_abs_db": 0.69,
-   "balance_diff_db": 0.1,
+   "band_max_abs_db": 0.33,
+   "balance_diff_db": 0.06,
    "silent": false,
    "balance_tol_db": 1.5,
    "pass": true,
    "case": "fx: reverb / Зал",
-   "web_seconds": 0.37,
-   "native_seconds": 0.308,
+   "web_seconds": 0.332,
+   "native_seconds": 0.285,
    "warnings": []
   },
   {
-   "level_web_db": -23.67,
+   "level_web_db": -22.98,
    "level_native_db": -23.53,
-   "level_diff_db": 0.14,
+   "level_diff_db": -0.54,
    "band_diff_db": {
-    "125": 0.01,
-    "250": 0.18,
-    "500": 0.19,
-    "1000": -0.37,
-    "2000": -0.23
+    "125": 0.05,
+    "250": 0.08,
+    "500": -1.45,
+    "1000": -0.69,
+    "2000": -0.39
    },
-   "band_max_abs_db": 0.37,
-   "balance_diff_db": -0.14,
+   "band_max_abs_db": 1.45,
+   "balance_diff_db": 0.17,
    "silent": false,
    "balance_tol_db": 1.5,
    "pass": true,
    "case": "fx: reverb / Собор",
-   "web_seconds": 0.554,
-   "native_seconds": 0.594,
+   "web_seconds": 0.561,
+   "native_seconds": 0.558,
    "warnings": []
   },
   {
@@ -2378,8 +2378,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: reverb / Кімната HD",
-   "web_seconds": 0.238,
-   "native_seconds": 0.133,
+   "web_seconds": 0.242,
+   "native_seconds": 0.128,
    "warnings": []
   },
   {
@@ -2400,8 +2400,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: reverb / Плейт HD",
-   "web_seconds": 0.323,
-   "native_seconds": 0.21,
+   "web_seconds": 0.417,
+   "native_seconds": 0.207,
    "warnings": []
   },
   {
@@ -2422,8 +2422,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: reverb / Зал HD",
-   "web_seconds": 0.461,
-   "native_seconds": 0.289,
+   "web_seconds": 0.515,
+   "native_seconds": 0.312,
    "warnings": []
   },
   {
@@ -2444,8 +2444,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: reverb / Собор HD",
-   "web_seconds": 0.738,
-   "native_seconds": 0.578,
+   "web_seconds": 0.818,
+   "native_seconds": 0.533,
    "warnings": []
   },
   {
@@ -2467,8 +2467,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: comp / стандарт",
-   "web_seconds": 0.157,
-   "native_seconds": 0.053,
+   "web_seconds": 0.173,
+   "native_seconds": 0.078,
    "warnings": []
   },
   {
@@ -2489,8 +2489,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: comp / Вокал: м'яко",
-   "web_seconds": 0.166,
-   "native_seconds": 0.052,
+   "web_seconds": 0.165,
+   "native_seconds": 0.069,
    "warnings": []
   },
   {
@@ -2512,8 +2512,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: comp / Вокал: щільно (реп)",
-   "web_seconds": 0.197,
-   "native_seconds": 0.082,
+   "web_seconds": 0.179,
+   "native_seconds": 0.07,
    "warnings": []
   },
   {
@@ -2535,8 +2535,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: comp / Барабани: удар",
-   "web_seconds": 0.214,
-   "native_seconds": 0.052,
+   "web_seconds": 0.166,
+   "native_seconds": 0.053,
    "warnings": []
   },
   {
@@ -2558,8 +2558,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: comp / Бас: рівний",
-   "web_seconds": 0.167,
-   "native_seconds": 0.055,
+   "web_seconds": 0.189,
+   "native_seconds": 0.061,
    "warnings": []
   },
   {
@@ -2580,7 +2580,7 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: comp / Мікс-клей",
-   "web_seconds": 0.183,
+   "web_seconds": 0.147,
    "native_seconds": 0.051,
    "warnings": []
   },
@@ -2602,8 +2602,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: limiter / стандарт",
-   "web_seconds": 0.165,
-   "native_seconds": 0.052,
+   "web_seconds": 0.149,
+   "native_seconds": 0.049,
    "warnings": []
   },
   {
@@ -2625,8 +2625,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: limiter / Master: гучно",
-   "web_seconds": 0.168,
-   "native_seconds": 0.055,
+   "web_seconds": 0.143,
+   "native_seconds": 0.053,
    "warnings": []
   },
   {
@@ -2647,8 +2647,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: limiter / Master: делікатно",
-   "web_seconds": 0.195,
-   "native_seconds": 0.071,
+   "web_seconds": 0.154,
+   "native_seconds": 0.061,
    "warnings": []
   },
   {
@@ -2663,14 +2663,14 @@
     "2000": 0.02
    },
    "band_max_abs_db": 0.02,
-   "balance_diff_db": 0.0,
+   "balance_diff_db": -0.0,
    "correlation": 1.0,
    "silent": false,
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: gate / стандарт",
-   "web_seconds": 0.174,
-   "native_seconds": 0.068,
+   "web_seconds": 0.156,
+   "native_seconds": 0.046,
    "warnings": []
   },
   {
@@ -2691,8 +2691,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: gate / Вокал: паузи",
-   "web_seconds": 0.242,
-   "native_seconds": 0.073,
+   "web_seconds": 0.167,
+   "native_seconds": 0.053,
    "warnings": []
   },
   {
@@ -2714,8 +2714,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: gate / Барабани: сухо",
-   "web_seconds": 0.212,
-   "native_seconds": 0.071,
+   "web_seconds": 0.185,
+   "native_seconds": 0.048,
    "warnings": []
   },
   {
@@ -2736,8 +2736,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: deess / стандарт",
-   "web_seconds": 0.207,
-   "native_seconds": 0.068,
+   "web_seconds": 0.148,
+   "native_seconds": 0.053,
    "warnings": []
   },
   {
@@ -2758,8 +2758,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: deess / Чоловічий вокал",
-   "web_seconds": 0.229,
-   "native_seconds": 0.066,
+   "web_seconds": 0.168,
+   "native_seconds": 0.054,
    "warnings": []
   },
   {
@@ -2780,8 +2780,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: deess / Жіночий вокал",
-   "web_seconds": 0.213,
-   "native_seconds": 0.072,
+   "web_seconds": 0.204,
+   "native_seconds": 0.055,
    "warnings": []
   },
   {
@@ -2802,8 +2802,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: deess / Сильно",
-   "web_seconds": 0.18,
-   "native_seconds": 0.057,
+   "web_seconds": 0.162,
+   "native_seconds": 0.051,
    "warnings": []
   },
   {
@@ -2824,8 +2824,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: dyneq / стандарт",
-   "web_seconds": 0.177,
-   "native_seconds": 0.069,
+   "web_seconds": 0.176,
+   "native_seconds": 0.062,
    "warnings": []
   },
   {
@@ -2840,14 +2840,14 @@
     "2000": 0.02
    },
    "band_max_abs_db": 0.02,
-   "balance_diff_db": 0.0,
+   "balance_diff_db": -0.0,
    "correlation": 1.0,
    "silent": false,
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: dyneq / Вокал: різкість",
-   "web_seconds": 0.172,
-   "native_seconds": 0.061,
+   "web_seconds": 0.176,
+   "native_seconds": 0.065,
    "warnings": []
   },
   {
@@ -2863,14 +2863,14 @@
     "2000": 0.02
    },
    "band_max_abs_db": 0.02,
-   "balance_diff_db": 0.0,
+   "balance_diff_db": -0.0,
    "correlation": 1.0,
    "silent": false,
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: dyneq / Бубніння 300 Гц",
-   "web_seconds": 0.194,
-   "native_seconds": 0.057,
+   "web_seconds": 0.163,
+   "native_seconds": 0.054,
    "warnings": []
   },
   {
@@ -2892,8 +2892,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: dyneq / Гул баса",
-   "web_seconds": 0.166,
-   "native_seconds": 0.05,
+   "web_seconds": 0.16,
+   "native_seconds": 0.048,
    "warnings": []
   },
   {
@@ -2914,7 +2914,7 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: dyneq / Повітря, коли тихо",
-   "web_seconds": 0.146,
+   "web_seconds": 0.169,
    "native_seconds": 0.048,
    "warnings": []
   },
@@ -2937,8 +2937,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: transient / стандарт",
-   "web_seconds": 0.147,
-   "native_seconds": 0.055,
+   "web_seconds": 0.15,
+   "native_seconds": 0.052,
    "warnings": []
   },
   {
@@ -2960,8 +2960,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: transient / Панчеві барабани",
-   "web_seconds": 0.146,
-   "native_seconds": 0.049,
+   "web_seconds": 0.148,
+   "native_seconds": 0.048,
    "warnings": []
   },
   {
@@ -2983,8 +2983,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: transient / Сухо й щільно",
-   "web_seconds": 0.165,
-   "native_seconds": 0.05,
+   "web_seconds": 0.181,
+   "native_seconds": 0.048,
    "warnings": []
   },
   {
@@ -3005,8 +3005,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: transient / Більше кімнати",
-   "web_seconds": 0.166,
-   "native_seconds": 0.048,
+   "web_seconds": 0.153,
+   "native_seconds": 0.047,
    "warnings": []
   },
   {
@@ -3027,8 +3027,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: transient / М'яка атака",
-   "web_seconds": 0.16,
-   "native_seconds": 0.05,
+   "web_seconds": 0.144,
+   "native_seconds": 0.049,
    "warnings": []
   },
   {
@@ -3049,8 +3049,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: mbcomp / стандарт",
-   "web_seconds": 0.195,
-   "native_seconds": 0.098,
+   "web_seconds": 0.226,
+   "native_seconds": 0.086,
    "warnings": []
   },
   {
@@ -3071,8 +3071,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: mbcomp / Master: склеїти",
-   "web_seconds": 0.239,
-   "native_seconds": 0.076,
+   "web_seconds": 0.18,
+   "native_seconds": 0.075,
    "warnings": []
   },
   {
@@ -3093,8 +3093,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: mbcomp / Master: щільно",
-   "web_seconds": 0.217,
-   "native_seconds": 0.078,
+   "web_seconds": 0.179,
+   "native_seconds": 0.082,
    "warnings": []
   },
   {
@@ -3116,8 +3116,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: mbcomp / Бас: рівний низ",
-   "web_seconds": 0.187,
-   "native_seconds": 0.08,
+   "web_seconds": 0.244,
+   "native_seconds": 0.081,
    "warnings": []
   },
   {
@@ -3132,14 +3132,14 @@
     "2000": 0.01
    },
    "band_max_abs_db": 0.01,
-   "balance_diff_db": 0.0,
+   "balance_diff_db": -0.0,
    "correlation": 1.0,
    "silent": false,
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: mbcomp / Вокал: без бубніння",
-   "web_seconds": 0.185,
-   "native_seconds": 0.08,
+   "web_seconds": 0.193,
+   "native_seconds": 0.083,
    "warnings": []
   },
   {
@@ -3160,8 +3160,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: stereo / стандарт",
-   "web_seconds": 0.143,
-   "native_seconds": 0.048,
+   "web_seconds": 0.142,
+   "native_seconds": 0.046,
    "warnings": []
   },
   {
@@ -3182,8 +3182,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: stereo / Моно",
-   "web_seconds": 0.141,
-   "native_seconds": 0.052,
+   "web_seconds": 0.153,
+   "native_seconds": 0.048,
    "warnings": []
   },
   {
@@ -3204,8 +3204,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: stereo / Широко",
-   "web_seconds": 0.166,
-   "native_seconds": 0.048,
+   "web_seconds": 0.146,
+   "native_seconds": 0.047,
    "warnings": []
   },
   {
@@ -3227,8 +3227,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: chorus / стандарт",
-   "web_seconds": 0.153,
-   "native_seconds": 0.054,
+   "web_seconds": 0.148,
+   "native_seconds": 0.053,
    "warnings": []
   },
   {
@@ -3250,8 +3250,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: chorus / Широкий пад",
-   "web_seconds": 0.181,
-   "native_seconds": 0.065,
+   "web_seconds": 0.167,
+   "native_seconds": 0.052,
    "warnings": []
   },
   {
@@ -3272,8 +3272,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: chorus / Легкий",
-   "web_seconds": 0.154,
-   "native_seconds": 0.062,
+   "web_seconds": 0.142,
+   "native_seconds": 0.054,
    "warnings": []
   },
   {
@@ -3294,8 +3294,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: pitchfx / стандарт",
-   "web_seconds": 0.146,
-   "native_seconds": 0.061,
+   "web_seconds": 0.153,
+   "native_seconds": 0.086,
    "warnings": []
   },
   {
@@ -3316,8 +3316,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: pitchfx / Природний дабл",
-   "web_seconds": 0.155,
-   "native_seconds": 0.055,
+   "web_seconds": 0.173,
+   "native_seconds": 0.053,
    "warnings": []
   },
   {
@@ -3338,7 +3338,7 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: pitchfx / Широкий приспів",
-   "web_seconds": 0.168,
+   "web_seconds": 0.15,
    "native_seconds": 0.055,
    "warnings": []
   },
@@ -3360,8 +3360,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: tremolo / стандарт",
-   "web_seconds": 0.149,
-   "native_seconds": 0.059,
+   "web_seconds": 0.144,
+   "native_seconds": 0.053,
    "warnings": []
   },
   {
@@ -3382,8 +3382,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: tremolo / Rhodes",
-   "web_seconds": 0.17,
-   "native_seconds": 0.077,
+   "web_seconds": 0.15,
+   "native_seconds": 0.055,
    "warnings": []
   },
   {
@@ -3405,7 +3405,7 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: tremolo / Чоп 1/16",
-   "web_seconds": 0.193,
+   "web_seconds": 0.142,
    "native_seconds": 0.053,
    "warnings": []
   },
@@ -3418,16 +3418,16 @@
     "250": 0.02,
     "500": 0.02,
     "1000": 0.02,
-    "2000": 0.03
+    "2000": 0.02
    },
-   "band_max_abs_db": 0.03,
-   "balance_diff_db": -0.0,
+   "band_max_abs_db": 0.02,
+   "balance_diff_db": 0.0,
    "silent": false,
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: lofi / стандарт",
-   "web_seconds": 0.185,
-   "native_seconds": 0.064,
+   "web_seconds": 0.2,
+   "native_seconds": 0.061,
    "warnings": []
   },
   {
@@ -3447,8 +3447,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: lofi / Касета",
-   "web_seconds": 0.202,
-   "native_seconds": 0.066,
+   "web_seconds": 0.205,
+   "native_seconds": 0.07,
    "warnings": []
   },
   {
@@ -3460,16 +3460,16 @@
     "250": 0.02,
     "500": 0.02,
     "1000": 0.02,
-    "2000": 0.03
+    "2000": 0.02
    },
-   "band_max_abs_db": 0.03,
-   "balance_diff_db": -0.0,
+   "band_max_abs_db": 0.02,
+   "balance_diff_db": 0.0,
    "silent": false,
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: lofi / Старий вініл",
-   "web_seconds": 0.169,
-   "native_seconds": 0.062,
+   "web_seconds": 0.164,
+   "native_seconds": 0.068,
    "warnings": []
   },
   {
@@ -3492,8 +3492,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: lofi / 8-біт",
-   "web_seconds": 0.208,
-   "native_seconds": 0.055,
+   "web_seconds": 0.186,
+   "native_seconds": 0.061,
    "warnings": []
   },
   {
@@ -3515,27 +3515,27 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "synth: fractional note starts",
-   "web_seconds": 0.157,
-   "native_seconds": 0.057,
+   "web_seconds": 0.17,
+   "native_seconds": 0.052,
    "warnings": []
   },
   {
-   "level_web_db": -35.92,
+   "level_web_db": -35.91,
    "level_native_db": -35.83,
    "level_diff_db": 0.08,
    "band_diff_db": {
-    "4000": -0.36,
-    "8000": 0.09,
-    "16000": 0.21
+    "4000": 0.01,
+    "8000": 0.15,
+    "16000": 0.09
    },
-   "band_max_abs_db": 0.36,
-   "balance_diff_db": 0.02,
+   "band_max_abs_db": 0.15,
+   "balance_diff_db": 0.03,
    "silent": false,
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "drums: trap hats on 1/32",
-   "web_seconds": 0.215,
-   "native_seconds": 0.032,
+   "web_seconds": 0.154,
+   "native_seconds": 0.031,
    "warnings": []
   },
   {
@@ -3556,8 +3556,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "multi: fractional starts",
-   "web_seconds": 1.038,
-   "native_seconds": 0.029,
+   "web_seconds": 1.108,
+   "native_seconds": 0.033,
    "warnings": []
   },
   {
@@ -3580,8 +3580,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: drive on bright lead / Гітара: кранч",
-   "web_seconds": 0.143,
-   "native_seconds": 0.138,
+   "web_seconds": 0.139,
+   "native_seconds": 0.132,
    "warnings": []
   },
   {
@@ -3602,32 +3602,32 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: drive on bright lead / Барабани: агресія",
-   "web_seconds": 0.172,
-   "native_seconds": 0.193,
+   "web_seconds": 0.157,
+   "native_seconds": 0.131,
    "warnings": []
   },
   {
-   "level_web_db": -12.11,
+   "level_web_db": -12.08,
    "level_native_db": -12.09,
-   "level_diff_db": 0.02,
+   "level_diff_db": -0.01,
    "band_diff_db": {
-    "63": 0.02,
-    "125": 0.0,
-    "250": 0.2,
-    "500": -0.01,
-    "2000": -0.06,
-    "4000": 0.31,
-    "8000": 0.23,
-    "16000": 0.3
+    "63": -0.0,
+    "125": -0.01,
+    "250": 0.27,
+    "500": -0.02,
+    "2000": 0.53,
+    "4000": -0.22,
+    "8000": -0.05,
+    "16000": 0.28
    },
-   "band_max_abs_db": 0.31,
+   "band_max_abs_db": 0.53,
    "balance_diff_db": -0.0,
    "silent": false,
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: drums 808 + comp + limiter",
-   "web_seconds": 0.174,
-   "native_seconds": 0.058,
+   "web_seconds": 0.204,
+   "native_seconds": 0.061,
    "warnings": []
   },
   {
@@ -3646,8 +3646,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: sidechain bass under kick",
-   "web_seconds": 0.203,
-   "native_seconds": 0.123,
+   "web_seconds": 0.225,
+   "native_seconds": 0.101,
    "warnings": []
   },
   {
@@ -3669,8 +3669,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: transient with silent gaps",
-   "web_seconds": 0.13,
-   "native_seconds": 0.028,
+   "web_seconds": 0.126,
+   "native_seconds": 0.033,
    "warnings": []
   },
   {
@@ -3691,8 +3691,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: dyneq with silent gaps",
-   "web_seconds": 0.162,
-   "native_seconds": 0.061,
+   "web_seconds": 0.138,
+   "native_seconds": 0.06,
    "warnings": []
   },
   {
@@ -3713,8 +3713,8 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: gate with silent gaps",
-   "web_seconds": 0.123,
-   "native_seconds": 0.041,
+   "web_seconds": 0.122,
+   "native_seconds": 0.033,
    "warnings": []
   },
   {
@@ -3735,29 +3735,29 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "fx: deess with silent gaps",
-   "web_seconds": 0.151,
-   "native_seconds": 0.039,
+   "web_seconds": 0.12,
+   "native_seconds": 0.04,
    "warnings": []
   },
   {
-   "level_web_db": -21.01,
+   "level_web_db": -21.07,
    "level_native_db": -20.99,
-   "level_diff_db": 0.03,
+   "level_diff_db": 0.08,
    "band_diff_db": {
-    "125": 0.02,
-    "250": 0.01,
-    "500": 0.02,
-    "1000": 0.03,
-    "2000": 0.06
+    "125": 0.08,
+    "250": 0.06,
+    "500": 0.2,
+    "1000": -0.0,
+    "2000": -0.01
    },
-   "band_max_abs_db": 0.06,
-   "balance_diff_db": 0.06,
+   "band_max_abs_db": 0.2,
+   "balance_diff_db": -0.01,
    "silent": false,
    "balance_tol_db": 1.5,
    "pass": true,
    "case": "mix: bus reverb + master eq",
-   "web_seconds": 0.329,
-   "native_seconds": 0.276,
+   "web_seconds": 0.313,
+   "native_seconds": 0.224,
    "warnings": []
   },
   {
@@ -3777,8 +3777,106 @@
    "balance_tol_db": 0.5,
    "pass": true,
    "case": "multi: slow attack",
-   "web_seconds": 1.153,
-   "native_seconds": 0.038,
+   "web_seconds": 0.953,
+   "native_seconds": 0.027,
+   "warnings": []
+  },
+  {
+   "level_web_db": -25.39,
+   "level_native_db": -25.39,
+   "level_diff_db": -0.0,
+   "band_diff_db": {
+    "125": -0.0,
+    "250": -0.0,
+    "500": -0.0,
+    "1000": -0.0,
+    "2000": -0.0,
+    "4000": -0.0,
+    "8000": -0.0,
+    "16000": -0.0
+   },
+   "band_max_abs_db": 0.0,
+   "balance_diff_db": 0.0,
+   "correlation": 1.0,
+   "silent": false,
+   "balance_tol_db": 0.5,
+   "pass": true,
+   "case": "audio: clips with fades and gain",
+   "web_seconds": 0.169,
+   "native_seconds": 0.034,
+   "warnings": []
+  },
+  {
+   "level_web_db": -26.62,
+   "level_native_db": -26.62,
+   "level_diff_db": 0.0,
+   "band_diff_db": {
+    "250": 0.0,
+    "500": 0.0,
+    "1000": -0.0,
+    "2000": -0.0,
+    "4000": 0.0,
+    "8000": 0.0,
+    "16000": 0.0
+   },
+   "band_max_abs_db": 0.0,
+   "balance_diff_db": 0.0,
+   "correlation": 1.0,
+   "silent": false,
+   "balance_tol_db": 0.5,
+   "pass": true,
+   "case": "audio: mono 48 kHz source resampled",
+   "web_seconds": 0.156,
+   "native_seconds": 0.042,
+   "warnings": []
+  },
+  {
+   "level_web_db": -24.64,
+   "level_native_db": -24.64,
+   "level_diff_db": -0.0,
+   "band_diff_db": {
+    "250": -0.0,
+    "500": -0.0,
+    "1000": -0.0,
+    "2000": -0.0,
+    "4000": -0.0,
+    "8000": -0.0,
+    "16000": -0.0
+   },
+   "band_max_abs_db": 0.0,
+   "balance_diff_db": 0.0,
+   "correlation": 1.0,
+   "silent": false,
+   "balance_tol_db": 0.5,
+   "pass": true,
+   "case": "audio: start inside a clip fade",
+   "web_seconds": 0.132,
+   "native_seconds": 0.022,
+   "warnings": []
+  },
+  {
+   "level_web_db": -22.42,
+   "level_native_db": -22.42,
+   "level_diff_db": 0.0,
+   "band_diff_db": {
+    "125": 0.02,
+    "250": -0.0,
+    "500": 0.01,
+    "1000": 0.02,
+    "2000": 0.01,
+    "4000": 0.0,
+    "8000": -0.0,
+    "16000": -0.0
+   },
+   "band_max_abs_db": 0.02,
+   "balance_diff_db": -0.0,
+   "correlation": 0.9998,
+   "silent": false,
+   "balance_tol_db": 0.5,
+   "pass": true,
+   "case": "audio: clips with MIDI and effects",
+   "web_seconds": 0.24,
+   "native_seconds": 0.067,
    "warnings": []
   }
  ]

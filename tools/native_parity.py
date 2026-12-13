@@ -17,15 +17,22 @@ UI = ROOT / "app" / "ui"
 SR = 44100
 
 GRAPH_JS = r"""
-window.__renderPlan = async (plan, samples) => {
+window.__renderPlan = async (plan, samples, audio) => {
   const ibuf = new Map();
   const tmp = new OfflineAudioContext(2, 128, plan.sr);
+  window.__P = plan.period;
+  const abuf = {};
+  for (const [key, b64] of Object.entries(audio || {})) {
+    const bin = atob(b64), u = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    abuf[key] = await tmp.decodeAudioData(u.buffer);
+  }
   for (const [name, s] of Object.entries(samples || {})) {
     const b = tmp.createBuffer(s.channels.length, s.channels[0].length, s.sr);
     s.channels.forEach((d, c) => b.copyToChannel(Float32Array.from(d), c));
     ibuf.set("multi:" + name, b);
   }
-  const buf = await renderPlanWeb(plan, ibuf, plan.sr);
+  const buf = await renderPlanWeb(plan, ibuf, plan.sr, abuf);
   const enc = (a) => { const u = new Uint8Array(a.buffer); let s = ""; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s); };
   return [enc(buf.getChannelData(0)), enc(buf.getChannelData(1))];
 };
@@ -66,6 +73,20 @@ def pluck_sample(seconds=1.5, sr=48000):
     return {"sr": sr, "channels": [x.astype(np.float32).tolist(), (x * 0.8).astype(np.float32).tolist()]}
 
 
+def clip_source(seconds=6.0, sr=44100, stereo=True):
+    t = np.arange(int(seconds * sr)) / sr
+    rng = np.random.default_rng(7)
+    x = np.zeros_like(t)
+    for i, f in enumerate([220.0, 277.18, 329.63, 440.0, 554.37]):
+        x += np.sin(2 * np.pi * f * t + i) * (0.12 / (1 + i * 0.3)) * (0.6 + 0.4 * np.sin(2 * np.pi * (0.5 + i * 0.2) * t))
+    for k in range(int(seconds * 4)):
+        a = int(k * 0.25 * sr)
+        n = min(len(t) - a, int(0.04 * sr))
+        x[a:a + n] += rng.standard_normal(n) * np.exp(-np.arange(n) / (0.008 * sr)) * 0.25
+    chans = [x * 0.9, np.roll(x, 37) * 0.7] if stereo else [x]
+    return {"sr": sr, "channels": [c.astype(np.float32).tolist() for c in chans]}
+
+
 def write_wav(path, sample):
     import wave
 
@@ -99,6 +120,7 @@ def main():
     ap.add_argument("--bin", default=str(ROOT / "native" / "build" / "inkbeat-render"))
     ap.add_argument("--out", default=str(ROOT / "docs" / "benchmark" / "native_parity.json"))
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--only", default="")
     args = ap.parse_args()
     from playwright.sync_api import sync_playwright
 
@@ -120,9 +142,12 @@ def main():
         httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
         _th.Thread(target=httpd.serve_forever, daemon=True).start()
         page.goto(f"http://127.0.0.1:{httpd.server_address[1]}/blank.html")
-        page.add_script_tag(content="var rebuildStrips = () => {}, applyGains = () => {}, dockTarget = () => null, liveStrip = () => null, renderPlugin = () => {}, renderMixQuick = null, renderAll = null, renderDock = () => {}; var MENUS = {}; var S = {};")
+        page.add_script_tag(content="var rebuildStrips = () => {}, applyGains = () => {}, dockTarget = () => null, liveStrip = () => null, renderPlugin = () => {}, renderMixQuick = null, renderAll = null, renderDock = () => {}; var MENUS = {}; var S = {}; var period = () => window.__P;")
         for f in ["dsp.js", "plugins.js", "sfui.js", "mixing.js", "native.js"]:
             page.add_script_tag(content=(UI / f).read_text(encoding="utf-8"))
+        ed = (UI / "editor.js").read_text(encoding="utf-8")
+        a = ed.index("function scheduleClips(")
+        page.add_script_tag(content=ed[a:ed.index("\nfunction ", a)])
         page.add_script_tag(content=GRAPH_JS)
         presets = page.evaluate("Object.entries(Plugins.SYNTH_PRESETS).flatMap(([g, ps]) => Object.entries(ps).map(([n, p]) => [g + ' / ' + n, p]))")
         cases = []
@@ -166,6 +191,20 @@ def main():
         cases.append(("mix: bus reverb + master eq", {"id": "y", "inst": {"type": "synth", "params": keys}, "vol": -2, "pan": -0.2, "sends": {"b1": -3}, "notes": phrase(48), "_bus_fx": [p_rev], "_master_fx": [p_eq]}, None, False))
         multi_short = dict(multi, zones=[dict(multi["zones"][0], a=0.4, pan=0)])
         cases.append(("multi: slow attack", {"id": "m2", "inst": multi_short, "vol": 0, "pan": 0, "notes": phrase(48)}, {"pluck.wav": sample}, False))
+        audio_files = {}
+        (tmp / "preview").mkdir()
+        for key, src in [("st44", clip_source()), ("mono48", clip_source(sr=48000, stereo=False))]:
+            write_wav(tmp / "preview" / f"{key}.wav", src)
+            audio_files[key] = base64.b64encode((tmp / "preview" / f"{key}.wav").read_bytes()).decode()
+        clips = [{"start": 0.0, "dur": 1.5, "src": 0.2, "gain": 0, "fi": 0.05, "fo": 0.3}, {"start": 3.37, "dur": 1.2, "src": 2.0, "gain": -4, "fi": 0, "fo": 0}, {"start": 6.0, "dur": 2.0, "src": 3.5, "gain": 2, "fi": 0.4, "fo": 0.8}, {"start": 9.5, "dur": 0.7, "src": -0.1, "gain": 0, "fi": 0.01, "fo": 0.01}]
+        def clip_track(tid, key, mode="audio", notes=None, inst=None, fx=None):
+            return {"id": tid, "inst": inst, "vol": -2, "pan": 0.15, "mode": mode, "fx": fx or [], "notes": notes or [], "audio": {"key": key, "path": str(tmp / "preview" / f"{key}.wav"), "clips": clips}}
+        cases.append(("audio: clips with fades and gain", clip_track("a1", "st44"), None, True))
+        cases.append(("audio: mono 48 kHz source resampled", clip_track("a2", "mono48"), None, True))
+        cases.append(("audio: start inside a clip fade", dict(clip_track("a3", "st44"), _from=6.1), None, True))
+        cases.append(("audio: clips with MIDI and effects", clip_track("a4", "st44", "both", phrase(48), {"type": "synth", "params": keys}, [p_eq]), None, True))
+        if args.only:
+            cases = [c for c in cases if args.only in c[0]]
         if args.limit:
             cases = cases[: args.limit]
         for name, track, samples, det in cases:
@@ -173,7 +212,10 @@ def main():
             bus_fx, master_fx = track.pop("_bus_fx", []), track.pop("_master_fx", [])
             buses = [dict(b, fx=bus_fx) for b in bus] if "mix:" in name else None
             extra = track.pop("_extra", [])
-            plan = plan_for(track, buses, end=max(8.0, max(n[0] + n[1] for n in track["notes"])))
+            start = track.pop("_from", 0)
+            last = [n[0] + n[1] for n in track["notes"]] + [c["start"] + c["dur"] / 0.5 for c in (track.get("audio") or {}).get("clips", [])]
+            plan = plan_for(track, buses, end=max(8.0, max(last)))
+            plan["from"] = start
             plan["tracks"] = [track] + extra
             plan["master"]["fx"] = master_fx
             plan["bpm"] = 120
@@ -181,7 +223,7 @@ def main():
             pf = tmp / "plan.json"
             pf.write_text(json.dumps(plan), encoding="utf-8")
             t0 = time.perf_counter()
-            enc = page.evaluate("([p, s]) => window.__renderPlan(p, s)", [plan, samples or {}])
+            enc = page.evaluate("([p, s, a]) => window.__renderPlan(p, s, a)", [plan, samples or {}, {k: v for k, v in audio_files.items() if any((t.get("audio") or {}).get("key") == k for t in plan["tracks"])}])
             t_web = time.perf_counter() - t0
             web = np.stack([np.frombuffer(base64.b64decode(c), dtype="<f4") for c in enc])
             t0 = time.perf_counter()

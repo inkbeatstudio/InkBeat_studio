@@ -58,6 +58,18 @@ def _resolve_sample(spec: str, project_dir: Path) -> str:
     return str(f) if f else ""
 
 
+def _resolve_audio(key: str, project_dir: Path) -> str:
+    name = Path(key).name
+    if not name:
+        return ""
+    if name.startswith("v"):
+        f = project_dir / "versions" / f"{name}_preview.wav"
+        if f.exists():
+            return str(f)
+    f = project_dir / "preview" / f"{name}.wav"
+    return str(f) if f.exists() else ""
+
+
 def prepare(plan: dict, project_dir: Path) -> dict:
     out = dict(plan)
     out["format"] = "inkbeat-render-plan"
@@ -71,6 +83,11 @@ def prepare(plan: dict, project_dir: Path) -> dict:
             inst = dict(inst)
             inst["zones"] = [dict(z, path=_resolve_sample(str(z.get("file") or ""), project_dir)) for z in inst.get("zones") or []]
             t["inst"] = inst
+        a = t.get("audio")
+        if isinstance(a, dict):
+            a = dict(a)
+            a["path"] = _resolve_audio(str(a.get("key") or ""), project_dir)
+            t["audio"] = a
         tracks.append(t)
     out["tracks"] = tracks
     return out
@@ -118,7 +135,8 @@ _UA = [
     (r"^(.+): song drum kit is rendered with the synthesized acoustic kit$", "«{n}»: ударні з пісні поки замінено синтезованим акустичним набором"),
     (r"^(.+): instrument type '(.*)' is not supported by the native renderer yet$", "«{n}»: тип інструмента «{1}» нативне ядро ще не підтримує"),
     (r"^(.+): pitch bend and modulation are not rendered natively yet$", "«{n}»: зсув висоти й модуляцію поки не враховано"),
-    (r"^(.+): audio clips are not rendered natively yet$", "«{n}»: аудіокліпи поки не враховано"),
+    (r"^(.+): audio clips without a source file$", "«{n}»: не знайдено аудіофайл кліпів"),
+    (r"^audio clip source unreadable: (.*)$", "Не вдалося прочитати аудіо кліпу: {0}"),
     (r"^effect '(.*)' is bypassed by the native renderer$", "Ефект «{fx}» поки пропущено"),
     (r"^master effects are bypassed by the native renderer$", "Ефекти Master поки пропущено"),
     (r"^bus effects are bypassed by the native renderer$", "Ефекти шин поки пропущено"),

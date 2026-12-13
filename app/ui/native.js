@@ -10,7 +10,8 @@ function nativePlan(from, end) {
   const tracks = [];
   for (const t of tracksAll()) {
     const m = mt(t.id), mode = modeOf(t);
-    if (mode === "audio") continue;
+    const withAudio = t.has_audio && (mode === "audio" || mode === "both");
+    if (mode === "audio" && !withAudio) continue;
     const cc = typeof ccOf === "function" ? ccOf(t) : null;
     tracks.push({
       id: t.id,
@@ -26,7 +27,8 @@ function nativePlan(from, end) {
       mode,
       fx: nativeFxList(m.fx),
       has_mods: !!(cc && ((cc.pb && cc.pb.length) || (cc["1"] && cc["1"].length))),
-      notes: playNotes(t).filter((n) => n[0] >= from && n[0] < end).map((n) => [n[0], n[1], n[2], n[3]]),
+      notes: mode === "audio" ? [] : playNotes(t).filter((n) => n[0] >= from && n[0] < end).map((n) => [n[0], n[1], n[2], n[3]]),
+      audio: withAudio ? { key: srcKey(t), clips: (m.clips || []).filter((c) => !c.mute && c.start < end).map((c) => ({ start: c.start, dur: c.dur, src: c.src, gain: c.gain || 0, fi: c.fi || 0, fo: c.fo || 0 })) } : null,
     });
   }
   return {
@@ -42,7 +44,7 @@ function nativePlan(from, end) {
     tracks,
   };
 }
-async function renderPlanWeb(plan, ibuf, SR) {
+async function renderPlanWeb(plan, ibuf, SR, abuf) {
   const P = plan.period, from = plan.from, end = plan.end;
   const len = Math.ceil(((end - from) * P + 1) * SR);
   const ctx = new OfflineAudioContext(2, len, SR);
@@ -74,7 +76,9 @@ async function renderPlanWeb(plan, ibuf, SR) {
   const anySolo = plan.tracks.some((t) => t.solo);
   for (const m of plan.tracks) {
     if (m.mute || anySolo && !m.solo) continue;
-    if (!m.inst || !["synth", "multi", "drums"].includes(m.inst.type)) continue;
+    const clipBuf = m.audio && m.audio.clips.length && abuf ? abuf[m.audio.key] : null;
+    const hasInst = m.mode !== "audio" && m.inst && ["synth", "multi", "drums"].includes(m.inst.type);
+    if (!hasInst && !clipBuf) continue;
     const dest = m.out && busSt[m.out] ? busSt[m.out].input : master.input;
     const st = new DSP.Strip(ctx, dest, env);
     st.setPan(m.pan || 0);
@@ -94,6 +98,8 @@ async function renderPlanWeb(plan, ibuf, SR) {
       g.connect(busSt[bid].input);
     }
     strips[m.id] = st;
+    if (clipBuf) scheduleClips(ctx, m, clipBuf, st.input, from, 0, null, m.audio.clips);
+    if (!hasInst) continue;
     const g = ctx.createGain();
     g.gain.value = m.mode === "both" ? 0.7 : 1;
     g.connect(st.input);
@@ -123,14 +129,14 @@ async function nativeAvailable() {
 async function nativeCheck(box) {
   const btn = box.querySelector("button"), out = box.querySelector(".nat-out");
   btn.disabled = true;
-  out.textContent = "Рендерю MIDI-партії у браузері…";
+  out.textContent = "Рендерю проєкт у браузері…";
   try {
     await loadInstrumentBuffers();
     const end = arrEnd(), plan = nativePlan(0, end);
-    if (!plan.tracks.some((t) => t.notes.length)) throw new Error("У проєкті немає MIDI-партій для перевірки.");
+    if (!plan.tracks.some((t) => t.notes.length || t.audio && t.audio.clips.length)) throw new Error("У проєкті немає MIDI-партій чи аудіокліпів для перевірки.");
     const SR = S.audio && S.audio.ctx ? S.audio.ctx.sampleRate : 44100;
     const t0 = performance.now();
-    const buf = await renderPlanWeb(plan, S.audio.ibuf, SR);
+    const buf = await renderPlanWeb(plan, S.audio.ibuf, SR, S.audio.buffers);
     const webSec = (performance.now() - t0) / 1000;
     out.textContent = "Рендерю те саме нативним ядром і порівнюю…";
     const fd = new FormData();
@@ -155,7 +161,7 @@ if (_natExportBtn) _natExportBtn.addEventListener("click", async () => {
   if (!body || body.querySelector(".nat-check")) return;
   const box = document.createElement("details");
   box.className = "ex-sec nat-check";
-  box.innerHTML = `<summary><b>Нативне ядро</b> <span class="muted small">— експериментально</span></summary><p class="muted small">Порівнює звук MIDI-партій цього проєкту з новим швидким ядром рендеру. На експорт не впливає.</p><button class="btn ghost sm">Перевірити на цьому проєкті</button><div class="nat-out small"></div>`;
+  box.innerHTML = `<summary><b>Нативне ядро</b> <span class="muted small">— експериментально</span></summary><p class="muted small">Порівнює звук MIDI-партій та аудіокліпів цього проєкту з новим швидким ядром рендеру. На експорт не впливає.</p><button class="btn ghost sm">Перевірити на цьому проєкті</button><div class="nat-out small"></div>`;
   box.querySelector("button").onclick = () => nativeCheck(box);
   const act = body.querySelector(".ex-actions");
   body.insertBefore(box, act);

@@ -549,6 +549,89 @@ void applyStrip(const Context& c, Bus2& in, double pan, double faderGain, const 
 
 }
 
+class ClipSource {
+public:
+    const AudioData* get(const std::string& path, double sr, RenderReport& report) {
+        if (auto it = cache_.find(path); it != cache_.end()) return it->second.get();
+        std::unique_ptr<AudioData> data;
+        try {
+            AudioData a = readWav(path);
+            if (a.sampleRate != sr) {
+                for (auto& ch : a.channels) ch = resampleSinc(ch, a.sampleRate, sr);
+                a.sampleRate = sr;
+            }
+            data = std::make_unique<AudioData>(std::move(a));
+        } catch (const std::exception& e) {
+            report.warnings.push_back(std::string("audio clip source unreadable: ") + e.what());
+        }
+        auto* raw = data.get();
+        cache_[path] = std::move(data);
+        return raw;
+    }
+
+private:
+    std::map<std::string, std::unique_ptr<AudioData>> cache_;
+};
+
+void renderClips(const Context& c, const Track& t, ClipSource& sources, Bus2& out) {
+    if (t.clips.empty() || t.audioPath.empty()) return;
+    const AudioData* buf = sources.get(t.audioPath, c.sr, *c.report);
+    if (!buf || !buf->frames()) return;
+    const double sr = c.sr, P = c.period, P0 = c.from;
+    const double bufDur = static_cast<double>(buf->frames()) / sr;
+    const bool st = buf->channels.size() > 1;
+    const auto& L = buf->channels[0];
+    const auto& R = st ? buf->channels[1] : buf->channels[0];
+    const size_t total = buf->frames();
+    for (const Clip& cl : t.clips) {
+        const double cEnd = cl.start + cl.dur / P;
+        if (cEnd <= P0) continue;
+        double when = std::max(0.0, (cl.start - P0) * P);
+        const double into = std::max(0.0, (P0 - cl.start) * P);
+        double off = cl.src + into, remain = cl.dur - into;
+        if (off < 0) {
+            when += -off;
+            remain -= -off;
+            off = 0;
+        }
+        if (remain <= 1e-3 || off >= bufDur) continue;
+        const double gv = std::pow(10.0, cl.gain / 20);
+        ParamTimeline g(1);
+        if (into < cl.fi) {
+            g.setValueAtTime(gv * into / cl.fi, when);
+            g.linearRampToValueAtTime(gv, when + (cl.fi - into));
+        } else {
+            g.setValueAtTime(gv, when);
+        }
+        const double foStart = when + std::max(0.0, cl.dur - cl.fo - into);
+        if (cl.fo > 0) {
+            g.setValueAtTime(gv, std::max(when + 1e-4, foStart));
+            g.linearRampToValueAtTime(0, when + (cl.dur - into));
+        }
+        const double offF = std::floor(off * sr + 0.5);
+        const double endF = std::min(static_cast<double>(total), offF + remain * sr);
+        const size_t s0 = frameAt(when, sr);
+        if (s0 >= c.frames) continue;
+        const size_t n = std::min(c.frames - s0, static_cast<size_t>(std::ceil(remain * sr)) + 2);
+        std::vector<float> gb(n), l(n, 0.0f), r(n, 0.0f);
+        g.render(static_cast<double>(s0) / sr, sr, n, gb.data());
+        double pos = offF + (static_cast<double>(s0) - when * sr);
+        size_t used = 0;
+        for (size_t i = 0; i < n; ++i, pos += 1) {
+            if (pos >= endF) break;
+            const size_t k = static_cast<size_t>(pos);
+            const double fr = pos - static_cast<double>(k);
+            const size_t k2 = std::min(k + 1, total - 1);
+            l[i] = static_cast<float>((L[k] * (1 - fr) + L[k2] * fr) * gb[i]);
+            r[i] = static_cast<float>((R[k] * (1 - fr) + R[k2] * fr) * gb[i]);
+            used = i + 1;
+        }
+        if (!used) continue;
+        if (st) out.addStereo(s0, l.data(), r.data(), used);
+        else out.addMono(s0, l.data(), used);
+    }
+}
+
 AudioData renderProject(const Project& pr, const RenderOptions& opt, RenderReport& report) {
     report.warnings.insert(report.warnings.end(), pr.warnings.begin(), pr.warnings.end());
     const double sr = opt.sampleRate;
@@ -574,6 +657,7 @@ AudioData renderProject(const Project& pr, const RenderOptions& opt, RenderRepor
     const bool anySolo = std::any_of(pr.tracks.begin(), pr.tracks.end(), [](const Track& t) { return t.solo; });
     std::set<std::string> only(opt.onlyTracks.begin(), opt.onlyTracks.end());
     SampleCache samples(pr.dir, opt.libraryDir);
+    ClipSource clips;
     Bus2 trk;
     trk.init(frames);
     size_t done = 0;
@@ -596,7 +680,7 @@ AudioData renderProject(const Project& pr, const RenderOptions& opt, RenderRepor
         }
         if (t.mute || (anySolo && !t.solo)) continue;
         if (!only.empty() && !only.count(t.id)) continue;
-        if (t.inst.kind == InstrumentKind::Unsupported) continue;
+        if (t.inst.kind == InstrumentKind::Unsupported && t.clips.empty()) continue;
         trk.clear();
         const uint64_t tseed = mixHash(opt.seed, strHash(t.id));
         size_t idx = 0;
@@ -619,6 +703,7 @@ AudioData renderProject(const Project& pr, const RenderOptions& opt, RenderRepor
                 trk.l[i] *= static_cast<float>(t.modeGain);
                 trk.r[i] *= static_cast<float>(t.modeGain);
             }
+        renderClips(c, t, clips, trk);
         Bus2* dest = &master;
         if (!t.out.empty())
             if (auto it = busIn.find(t.out); it != busIn.end()) dest = it->second.get();

@@ -87,6 +87,21 @@ def test_prepare_resolves_project_samples_only(tmp_path):
     assert p["format"] == "inkbeat-render-plan" and p["project_dir"] == str(tmp_path)
 
 
+def test_prepare_resolves_clip_audio(tmp_path):
+    from app.engine import native_render as NR
+
+    (tmp_path / "preview").mkdir()
+    (tmp_path / "versions").mkdir()
+    (tmp_path / "preview" / "t1.wav").write_bytes(b"RIFF")
+    (tmp_path / "versions" / "v2_preview.wav").write_bytes(b"RIFF")
+    plans = [_plan(mode="audio", audio={"key": k, "clips": [{"start": 0, "dur": 1, "src": 0}]}) for k in ["t1", "v2", "../t1", "missing"]]
+    paths = [NR.prepare(pl, tmp_path)["tracks"][0]["audio"]["path"] for pl in plans]
+    assert paths[0].endswith(str(Path("preview") / "t1.wav"))
+    assert paths[1].endswith("v2_preview.wav")
+    assert paths[2].endswith(str(Path("preview") / "t1.wav"))
+    assert paths[3] == ""
+
+
 def test_ui_wiring():
     ui = ROOT / "app" / "ui"
     idx = (ui / "index.html").read_text(encoding="utf-8")
@@ -159,3 +174,15 @@ def test_core_and_render_with_binary(tmp_path):
     assert "Ефект «Автотюн» поки пропущено" in j["warnings"]
     bad = c.post(f"/api/project/{pid}/native/check", data={"plan": "{"}, headers=OWN, content_type="multipart/form-data")
     assert bad.status_code == 400
+
+    (tmp_path / "preview").mkdir()
+    tone = (0.4 * np.sin(2 * np.pi * 330 * np.arange(44100) / 44100)).astype(np.float32)
+    sf.write(str(tmp_path / "preview" / "voc.wav"), np.stack([tone, tone * 0.5], 1), 44100, subtype="FLOAT")
+    clip_plan = _plan(id="voc", inst=None, mode="audio", notes=[], audio={"key": "voc", "clips": [{"start": 1, "dur": 0.5, "src": 0.1, "gain": 0, "fi": 0, "fo": 0}]})
+    rep = NR.render(clip_plan, tmp_path, tmp_path / "clip.wav")
+    assert rep["ok"] and not rep["warnings"], rep
+    z, _ = sf.read(str(tmp_path / "clip.wav"), always_2d=True)
+    a, e = int(0.5 * 44100), int(1.0 * 44100)
+    assert np.abs(z[: a - 5]).max() < 1e-6 and np.abs(z[e + 50 :]).max() < 1e-3
+    ref = tone[int(0.1 * 44100) : int(0.1 * 44100) + (e - a)] * np.sqrt(0.5) * 1.0
+    assert np.corrcoef(z[a:e, 0], ref)[0, 1] > 0.999 and abs(np.abs(z[a:e, 1]).max() / np.abs(z[a:e, 0]).max() - 0.5) < 0.02

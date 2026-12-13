@@ -102,4 +102,6 @@ struct StereoGains {
 
 StereoGains stereoPanner(double pan, bool monoInput);
 
+std::vector<float> resampleSinc(const std::vector<float>& x, double fromRate, double toRate);
+
 }

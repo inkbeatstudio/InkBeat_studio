@@ -198,7 +198,9 @@ static Track trackFromJson(const json& m, const std::string& id, std::vector<std
     for (const auto& n : m.value("notes", json::array()))
         if (n.is_array() && n.size() >= 4)
             t.notes.push_back({n[0].get<double>(), n[1].get<double>(), n[2].get<int>(), n[3].get<double>()});
-    t.inst = instrument(m.value("inst", json()), warnings, id);
+    const std::string mode = str(m, "mode", "midi");
+    if (mode != "audio" || (m.contains("inst") && m["inst"].is_object())) t.inst = instrument(m.value("inst", json()), warnings, id);
+    if (mode == "audio") t.notes.clear();
     t.vol = num(m, "vol", 0);
     t.pan = num(m, "pan", 0);
     t.mute = m.value("mute", false);
@@ -212,6 +214,14 @@ static Track trackFromJson(const json& m, const std::string& id, std::vector<std
     t.autoCut = points(m, "cut");
     t.effects = countEffects(m);
     t.fx = fxList(m);
+    if (m.contains("audio") && m["audio"].is_object()) {
+        const json& a = m["audio"];
+        t.audioPath = str(a, "path");
+        for (const auto& c : a.value("clips", json::array()))
+            if (c.is_object() && !c.value("mute", false))
+                t.clips.push_back({num(c, "start", 0), num(c, "dur", 0), num(c, "src", 0), num(c, "gain", 0), num(c, "fi", 0), num(c, "fo", 0)});
+        if (!t.clips.empty() && t.audioPath.empty()) warnings.push_back(id + ": audio clips without a source file");
+    }
     fxWarnings(t.fx, warnings);
     t.modeGain = str(m, "mode", "midi") == "both" ? 0.7 : 1.0;
     if (m.value("has_mods", false)) warnings.push_back(id + ": pitch bend and modulation are not rendered natively yet");
@@ -282,7 +292,7 @@ Project loadProject(const std::filesystem::path& dir, const std::optional<std::f
         pr.buses.push_back(bus);
     }
     const json tracksMix = mix.value("tracks", json::object());
-    auto addTrack = [&](const std::string& id, const std::string& name, const json& notes) {
+    auto addTrack = [&](const std::string& id, const std::string& name, const json& notes, const json& bt = json::object()) {
         const json m = tracksMix.contains(id) ? tracksMix[id] : json::object();
         Track t;
         t.id = id;
@@ -291,7 +301,8 @@ Project loadProject(const std::filesystem::path& dir, const std::optional<std::f
         for (const auto& n : src)
             if (n.is_array() && n.size() >= 4)
                 t.notes.push_back({n[0].get<double>(), n[1].get<double>(), n[2].get<int>(), n[3].get<double>()});
-        t.inst = instrument(m.value("inst", json()), pr.warnings, id);
+        const std::string mode = str(m, "mode", bt.empty() ? "midi" : "audio");
+        if (mode != "audio" || (m.contains("inst") && m["inst"].is_object())) t.inst = instrument(m.value("inst", json()), pr.warnings, id);
         t.vol = num(m, "vol", 0);
         t.pan = num(m, "pan", 0);
         t.mute = m.value("mute", false);
@@ -304,19 +315,28 @@ Project loadProject(const std::filesystem::path& dir, const std::optional<std::f
         t.autoPan = points(m, "pan");
         t.autoCut = points(m, "cut");
         t.effects = countEffects(m);
-        const std::string mode = str(m, "mode", "midi");
         t.modeGain = mode == "both" ? 0.7 : 1.0;
+        if (mode == "audio") t.notes.clear();
+        if (bt.value("has_audio", false) && (mode == "audio" || mode == "both")) {
+            const std::string key = std::filesystem::path(str(m, "source", str(bt, "of", id))).filename().string();
+            std::filesystem::path f = pr.dir / "versions" / (key + "_preview.wav");
+            if (key.empty() || key[0] != 'v' || !std::filesystem::exists(f)) f = pr.dir / "preview" / (key + ".wav");
+            if (std::filesystem::exists(f)) t.audioPath = f.string();
+            for (const auto& c : m.value("clips", json::array()))
+                if (c.is_object() && !c.value("mute", false)) {
+                    t.clips.push_back({num(c, "start", 0), num(c, "dur", 0), num(c, "src", 0), num(c, "gain", 0), num(c, "fi", 0), num(c, "fo", 0)});
+                    pr.endBeat = std::max(pr.endBeat, num(c, "start", 0) + num(c, "dur", 0) / pr.period);
+                }
+            if (!t.clips.empty() && t.audioPath.empty()) pr.warnings.push_back(id + ": audio clips without a source file");
+        }
         for (const auto& n : t.notes) pr.endBeat = std::max(pr.endBeat, n.beat + n.length);
         pr.tracks.push_back(std::move(t));
     };
     for (const auto& t : build.value("tracks", json::array())) {
         const std::string id = str(t, "id");
         const json m = tracksMix.contains(id) ? tracksMix[id] : json::object();
-        if (str(m, "mode", "audio") == "audio") {
-            if (t.value("has_audio", false)) pr.warnings.push_back(id + ": audio clips are not rendered natively yet");
-            continue;
-        }
-        addTrack(id, str(t, "name", id), t.value("notes", json::array()));
+        if (str(m, "mode", "audio") == "audio" && !t.value("has_audio", false)) continue;
+        addTrack(id, str(t, "name", id), t.value("notes", json::array()), t);
     }
     for (const auto& g : mix.value("gens", json::array())) addTrack(str(g, "id"), str(g, "name", str(g, "id")), g.value("notes", json::array()));
     if (pr.masterEffects) pr.warnings.push_back("master effects are bypassed by the native renderer");

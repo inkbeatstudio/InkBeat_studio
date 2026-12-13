@@ -176,7 +176,14 @@ def test_stems_pipeline_and_export():
     import mido
     from app.engine import project as P
 
-    d = tempfile.mkdtemp()
+    d = tempfile.mkdtemp(prefix="inkbeat_song_")
+    try:
+        _stems_pipeline(d, M, mido, P)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def _stems_pipeline(d, M, mido, P):
     M.main(d)
     truth = json.load(open(Path(d) / "truth.json", encoding="utf-8"))
     j = P.Job(id="core", inputs=sorted(glob.glob(str(Path(d) / "stems" / "*.wav"))), mode="stems")

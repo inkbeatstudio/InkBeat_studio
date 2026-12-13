@@ -358,6 +358,31 @@ static void testFx() {
     CHECK(fxSupported("reverb") && fxSupported("chorus") && !fxSupported("tune"));
 }
 
+static void testClips(const fs::path& dir) {
+    AudioData src;
+    src.sampleRate = 48000;
+    src.channels.assign(1, std::vector<float>(48000));
+    for (size_t i = 0; i < 48000; ++i) src.channels[0][i] = static_cast<float>(0.5 * std::sin(2 * 3.14159265358979 * 1000 * i / 48000.0));
+    const auto rs = resampleSinc(src.channels[0], 48000, 44100);
+    CHECK(rs.size() >= 44099 && rs.size() <= 44100);
+    CHECK(near(pitchHz(rs, 44100, 4410, 39690), 1000, 3));
+    CHECK(near(rms(rs, 4410, 39690), 0.5 / std::sqrt(2.0), 0.005));
+    const fs::path wav = dir / "clip.wav";
+    writeWavFloat(wav, src);
+    json tr = {{"id", "a"}, {"mode", "audio"}, {"vol", 0}, {"pan", 0}, {"notes", json::array()},
+               {"audio", {{"path", wav.string()}, {"clips", json::array({{{"start", 2}, {"dur", 0.5}, {"src", 0.25}, {"gain", -6}, {"fi", 0}, {"fo", 0}},
+                                                                         {{"start", 6}, {"dur", 0.4}, {"src", 0}, {"gain", 0}, {"fi", 0}, {"fo", 0}, {"mute", true}}})}}}};
+    RenderReport rep;
+    const AudioData a = render(writePlan(dir, json::array({tr}), json::array(), 8), rep);
+    CHECK(rep.tracks == 1 && rep.warnings.empty());
+    CHECK(rms(a.channels[0], 0, 44100 - 10) < 1e-6);
+    const double expect = 0.5 / std::sqrt(2.0) * std::pow(10.0, -6 / 20.0) * std::sqrt(0.5);
+    CHECK(near(rms(a.channels[0], 44100 + 2205, 44100 + 19845), expect, 0.01));
+    CHECK(rms(a.channels[0], 44100 + 22050 + 10, 4 * 44100) < 1e-4);
+    CHECK(rms(a.channels[0], 6 * 22050, 7 * 22050) < 1e-9);
+    CHECK(near(pitchHz(a.channels[0], 44100, 44100 + 2205, 44100 + 19845), 1000, 3));
+}
+
 int main() {
     const fs::path dir = tmpDir();
     const std::vector<std::pair<const char*, std::function<void()>>> tests = {
@@ -369,6 +394,7 @@ int main() {
         {"multi", [&] { testMulti(dir); }},
         {"unsupported", [&] { testUnsupported(dir); }},
         {"fx", testFx},
+        {"clips", [&] { testClips(dir); }},
     };
     for (const auto& [name, fn] : tests) {
         const int before = failures;
