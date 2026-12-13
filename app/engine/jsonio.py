@@ -41,7 +41,13 @@ def write_json(path: Path, obj, indent: int | None = 1):
     with _lock_for(path):
         tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex[:8]}.tmp")
         try:
-            tmp.write_text(data, encoding="utf-8")
+            with open(tmp, "w", encoding="utf-8") as fh:
+                fh.write(data)
+                fh.flush()
+                try:
+                    os.fsync(fh.fileno())
+                except OSError:
+                    pass
             os.replace(tmp, path)
         finally:
             if tmp.exists():

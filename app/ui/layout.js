@@ -220,6 +220,7 @@ const MENUS = {
     ["Проєкти", () => show("projects")],
     ["Експорт…", needProject(() => $("#export-btn").click())],
     ["Зберегти знімок / Історія…", needProject(openHistory)],
+    ["Центр відновлення…", () => openRecovery()],
     ["Бібліотека семплів і пресетів…", () => openLibrary()],
     null,
     DESK.on ? ["Вийти", () => window.close()] : null

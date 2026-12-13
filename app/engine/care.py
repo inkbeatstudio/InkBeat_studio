@@ -169,20 +169,6 @@ def duplicate(pid: str, title: str | None = None) -> str:
 
 
 def recover_mix(pdir: Path) -> bool:
-    f = pdir / "mix.json"
-    if not f.exists():
-        return False
-    try:
-        json.loads(f.read_text(encoding="utf-8-sig"))
-        return False
-    except Exception:
-        pass
-    snaps = sorted((pdir / "snapshots").glob("*.json"), reverse=True) if (pdir / "snapshots").exists() else []
-    for s in snaps:
-        j = read_json(s, None)
-        if j and j.get("mix"):
-            shutil.copy2(f, pdir / f"mix.broken-{int(time.time())}.json")
-            write_json(f, j["mix"], None)
-            return True
-    shutil.move(str(f), str(pdir / f"mix.broken-{int(time.time())}.json"))
-    return True
+    from . import recovery as RC
+
+    return RC.repair(pdir)

@@ -458,6 +458,11 @@ async function loadProjects() {
 }
 async function openProject(pid) {
   stopPlay();
+  if (S.pid && S.mix && S.pid !== pid && typeof _saveT !== "undefined" && _saveT) {
+    clearTimeout(_saveT);
+    _saveT = null;
+    await mixSync(S.pid).catch(() => {});
+  }
   S.pid = pid;
   S.sel = null;
   S.ui = {};
@@ -480,6 +485,7 @@ async function openProject(pid) {
   fillKeySelect();
   renderEditor();
   loadAudio();
+  recAfterOpen(pid).catch(() => {});
 }
 function fillKeySelect() {
   const sel = $("#s-key");

@@ -56,7 +56,7 @@ async function ensureMixes(pids, onProgress) {
     try {
       if (pid === S.pid && S.B) {
         if (typeof _saveT !== "undefined") clearTimeout(_saveT);
-        await fetch(`/api/project/${S.pid}/mix`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(S.mix) });
+        await mixSync(S.pid, true);
         await mixdownCurrent((m, f) => head(tr(m), f));
       } else await bgMixdown(pid, head);
     } catch (e) {

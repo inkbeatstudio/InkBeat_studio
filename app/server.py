@@ -2279,17 +2279,20 @@ def project_full_audio(pid, sid):
 
 @app.get("/api/project/<pid>/mix")
 def project_mix_get(pid):
-    from .engine.jsonio import read_json
+    from .engine import recovery as RC
 
-    return jsonify(read_json(_pdir(pid) / "mix.json"))
+    return jsonify(RC.load_mix(_pdir(pid)))
 
 
 @app.post("/api/project/<pid>/mix")
 def project_mix_save(pid):
     d = _pdir(pid)
-    from .engine.jsonio import write_json
+    from .engine import recovery as RC
 
-    write_json(d / "mix.json", request.get_json(force=True), None)
+    mix = request.get_json(force=True, silent=True)
+    if not isinstance(mix, dict):
+        return jsonify({"error": "Неправильні дані проєкту — зміни не записано."}), 400
+    RC.save_mix(d, mix)
     try:
         X.maybe_auto_snapshot(d)
     except Exception:
@@ -2538,6 +2541,37 @@ def library_preset_del():
     return jsonify(X.library())
 
 
+@app.get("/api/project/<pid>/recovery")
+def recovery_info(pid):
+    from .engine import recovery as RC
+
+    return jsonify(RC.info(_pdir(pid)))
+
+
+@app.post("/api/project/<pid>/recovery/ack")
+def recovery_ack(pid):
+    from .engine import recovery as RC
+
+    RC.ack(_pdir(pid))
+    return jsonify({"ok": True})
+
+
+@app.post("/api/project/<pid>/recovery/restore-prev")
+def recovery_restore_prev(pid):
+    from .engine import recovery as RC
+
+    if not RC.restore_prev(_pdir(pid)):
+        return jsonify({"error": "Попередньої версії немає."}), 404
+    return jsonify({"ok": True})
+
+
+@app.delete("/api/project/<pid>/recovery/damaged/<name>")
+def recovery_damaged_del(pid, name):
+    from .engine import recovery as RC
+
+    return jsonify({"ok": RC.remove_damaged(_pdir(pid), name)})
+
+
 @app.get("/api/project/<pid>/snapshots")
 def snapshots_list(pid):
     return jsonify(X.snapshots(_pdir(pid)))
@@ -2546,7 +2580,7 @@ def snapshots_list(pid):
 @app.post("/api/project/<pid>/snapshots")
 def snapshots_add(pid):
     j = request.get_json(force=True) or {}
-    r = X.snapshot(_pdir(pid), (j.get("label") or "").strip() or "Знімок")
+    r = X.snapshot(_pdir(pid), (j.get("label") or "").strip() or "Знімок", mix=j.get("mix") if isinstance(j.get("mix"), dict) else None)
     if not r:
         return jsonify({"error": "Ще немає змін, які можна зберегти."}), 400
     return jsonify(r)

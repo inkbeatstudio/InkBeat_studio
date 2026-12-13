@@ -65,8 +65,14 @@ function ldVeil(title, sub) {
   }
   v.innerHTML = `<div class="ld-card"><span class="ld-spin"></span><div><b>${escapeHtml(tr(title))}</b>${sub ? `<p class="muted small">${escapeHtml(tr(sub))}</p>` : ""}</div></div>`;
   v.hidden = false;
-  requestAnimationFrame(() => v.classList.add("on"));
-  return () => { v.classList.remove("on"); setTimeout(() => { if (!v.classList.contains("on")) v.hidden = true; }, 200); };
+  const token = (v._tok = (v._tok || 0) + 1);
+  requestAnimationFrame(() => { if (v._tok === token) v.classList.add("on"); });
+  return () => {
+    if (v._tok !== token) return;
+    v._tok++;
+    v.classList.remove("on");
+    setTimeout(() => { if (!v.classList.contains("on")) v.hidden = true; }, 200);
+  };
 }
 (function ldProject() {
   const base = openProject;

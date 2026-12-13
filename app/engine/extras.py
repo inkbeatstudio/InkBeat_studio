@@ -135,8 +135,8 @@ def snapshots(pdir: Path) -> list[dict]:
     return out
 
 
-def snapshot(pdir: Path, label: str, auto: bool = False) -> dict | None:
-    mix = read_json(pdir / "mix.json", None)
+def snapshot(pdir: Path, label: str, auto: bool = False, mix: dict | None = None) -> dict | None:
+    mix = mix if isinstance(mix, dict) else read_json(pdir / "mix.json", None)
     if not mix:
         return None
     p = read_json(pdir / "project.json", {})

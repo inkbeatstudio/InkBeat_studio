@@ -49,9 +49,9 @@ function tasksRender() {
 function tasksNotify(prev, d) {
   const long = (d.finished || 0) - (d.created || 0) > 15;
   if (d.status === "done" && long) {
-    toast(`Готово: ${d.title}`, false, d.pid ? ["Відкрити", () => openProject(d.pid)] : ["Задачі", tasksToggle]);
+    toast(`${tr("Готово")}: ${tr(d.title)}`, false, d.pid ? ["Відкрити", () => openProject(d.pid)] : ["Задачі", tasksToggle]);
   } else if (d.status === "error") {
-    toast(`${d.title}: ${d.error || "помилка"}`, true, ["Задачі", tasksToggle]);
+    toast(`${tr(d.title)}: ${d.error || tr("помилка")}`, true, ["Задачі", tasksToggle]);
   }
 }
 async function tasksPoll() {
@@ -73,7 +73,7 @@ async function tasksPoll() {
       try {
         localStorage.setItem("inkbeat.tasks.told", JSON.stringify([...TASKS.told].slice(-200)));
       } catch (e) {}
-      if (lost.length) toast(lost.length === 1 ? `Перервано: ${lost[0].title}` : `Перервано задач: ${lost.length}`, true, ["Задачі", tasksToggle]);
+      if (lost.length) toast(lost.length === 1 ? `${tr("Перервано")}: ${tr(lost[0].title)}` : `${tr("Перервано задач:")} ${lost.length}`, true, ["Задачі", tasksToggle]);
     }
     TASKS.items = r.tasks;
     tasksRender();

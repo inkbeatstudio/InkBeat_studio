@@ -286,7 +286,7 @@ async function openLibrary(tab) {
 async function flushMix() {
   if (!S.pid || !S.mix) return;
   clearTimeout(_saveT);
-  await fetch(`/api/project/${S.pid}/mix`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(S.mix) });
+  await mixSync(S.pid, true);
 }
 async function reloadProject() {
   const beat = S.playBeat, sel = S.sel, scroll = typeof body !== "undefined" ? body.scrollLeft : 0;

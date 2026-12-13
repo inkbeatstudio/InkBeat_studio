@@ -54,7 +54,9 @@ function syncMix() {
 let _saveT = null;
 function saveMix() {
   clearTimeout(_saveT);
-  _saveT = setTimeout(() => fetch(`/api/project/${S.pid}/mix`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(S.mix) }), 500);
+  recMarkDirty();
+  const pid = S.pid;
+  _saveT = setTimeout(() => mixSync(pid).catch(() => {}), 500);
 }
 function pushUndo(label) {
   S.undo.push({ label, state: JSON.stringify(S.mix) });
