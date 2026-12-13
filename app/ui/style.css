@@ -2375,3 +2375,8 @@ button.ld-wait::after,.btn.ld-wait::after{content:"";position:absolute;right:9px
 .nt-item.read { opacity: .72; }
 .nt-item.unread { border-left: 3px solid var(--teal); }
 .nt-item.crit { border-color: var(--red); }
+.lvl-beginner-only { display: none !important; }
+.lvl-beginner .lvl-beginner-only { display: inline-flex !important; }
+.lvl-beginner #t-forensic, .lvl-beginner #dl-midi, .lvl-beginner #t-mck, .lvl-beginner #t-ana, .lvl-beginner #mx-addbus { display: none !important; }
+.lvl-beginner #tab-project .row:has(#s-db), .lvl-beginner #tab-project .row:has(#s-off), .lvl-beginner #tab-project .row:has(#s-align), .lvl-beginner #tab-project .row:has(#s-qends), .lvl-beginner #tab-project .hint-row:has(#s-tm-info) { display: none !important; }
+.lvl-beginner .mx-hint { display: none; }

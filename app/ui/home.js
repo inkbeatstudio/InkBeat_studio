@@ -14,6 +14,39 @@ function applyLevel() {
   $$(".hm-level button").forEach((b) => b.classList.toggle("on", b.dataset.lvl === lvl));
   const d = HOME_LEVELS.find((x) => x[0] === lvl);
   $$(".hm-level-desc").forEach((e) => { e.textContent = tr(d[2]); });
+  levelMoreButton();
+  levelLabels(lvl);
+  setTimeout(() => dispatchEvent(new Event("resize")), 0);
+}
+const LVL_RENAME = [
+  ['#tab-project label:has(+ .numbox #s-bpm)', "Темп (BPM)", "Швидкість музики (BPM)"],
+  ['#tab-project .group:has(#s-grid) > h5', "Квантизація", "Вирівняти ритм"],
+  ['#tab-project label:has(#s-q-val)', "Сила", "Наскільки вирівняти"],
+];
+function levelLabels(lvl) {
+  for (const [sel, base, easy] of LVL_RENAME) {
+    let el = null;
+    try {
+      el = document.querySelector(sel);
+    } catch (e) {
+      el = null;
+    }
+    if (!el) continue;
+    const node = [...el.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
+    if (!node) continue;
+    node.textContent = tr(lvl === "beginner" ? easy : base) + (/\s$/.test(node.textContent) ? " " : "");
+  }
+}
+function levelMoreButton() {
+  const rec = document.getElementById("t-rec");
+  if (!rec || document.getElementById("lvl-more")) return;
+  const b = document.createElement("button");
+  b.id = "lvl-more";
+  b.className = "chip-toggle lvl-beginner-only";
+  b.textContent = tr("Усі інструменти");
+  b.dataset.hint = "Показати всі інструменти редактора (режим «З допомогою»)";
+  b.onclick = () => setLevel("assisted");
+  rec.after(b);
 }
 function setLevel(lvl, quiet) {
   if (!HOME_LEVELS.some((x) => x[0] === lvl)) return;
@@ -176,6 +209,18 @@ function homeBuild() {
       if (b) setLevel(b.dataset.lvl);
     });
     applyLevel();
+  };
+  const _view = MENUS["Вигляд"];
+  MENUS["Вигляд"] = () => {
+    const a = _view();
+    const cur = homeLevel();
+    return a.concat([null], HOME_LEVELS.map(([k, l]) => [(k === cur ? "✓ " : "") + tr("Режим") + ": " + tr(l), () => setLevel(k)]));
+  };
+  const _open = openProject;
+  openProject = async function() {
+    const r = await _open.apply(this, arguments);
+    applyLevel();
+    return r;
   };
   const _wiz = openWizard;
   openWizard = function() {

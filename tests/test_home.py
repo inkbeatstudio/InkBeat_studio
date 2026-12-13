@@ -59,3 +59,20 @@ def test_i18n_covers_home_strings():
         texts |= {a, b}
     missing = [t for t in texts if f'"{t}":' not in en]
     assert missing == []
+
+
+def test_beginner_editor_hides_only_existing_controls():
+    css = (UI / "style.css").read_text(encoding="utf-8")
+    idx = (UI / "index.html").read_text(encoding="utf-8")
+    js = "".join(f.read_text(encoding="utf-8") for f in UI.glob("*.js") if not f.name.startswith("i18n"))
+    rules = [l for l in css.splitlines() if l.startswith(".lvl-beginner #") or ".lvl-beginner #tab-project" in l]
+    ids = set()
+    for l in rules:
+        ids |= set(re.findall(r"#([a-z][a-z0-9-]+)", l))
+    ids.discard("tab-project")
+    assert {"t-forensic", "dl-midi", "t-mck", "t-ana", "mx-addbus", "s-db", "s-off", "s-qends"} <= ids
+    for i in ids:
+        assert f'id="{i}"' in idx or f'"{i}"' in js or f"'{i}'" in js, i
+    home = (UI / "home.js").read_text(encoding="utf-8")
+    assert '"Темп (BPM)", "Швидкість музики (BPM)"' in home and 'setLevel("assisted")' in home
+    assert 'MENUS["Вигляд"]' in home
