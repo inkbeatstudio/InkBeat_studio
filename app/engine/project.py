@@ -15,7 +15,7 @@ from . import cleanup, drums, harmony, midi_export, rhythm, samples, separation,
 from .jsonio import read_json, write_json
 from .transcribe import Note, Transcriber
 
-VERSION = "3.28.0"
+VERSION = "3.29.0"
 ANALYSIS_SR = 22050
 
 GRIDS = {"off": 0, "1/4": 1.0, "1/8": 0.5, "1/16": 0.25, "1/32": 0.125, "1/8T": 1 / 3, "1/16T": 1 / 6}
@@ -553,9 +553,11 @@ def list_projects() -> list[dict]:
         if f.exists():
             try:
                 p = read_json(f)
+                mt = max((x.stat().st_mtime for x in (f, d / "mix.json") if x.exists()), default=0)
                 out.append({"id": p["id"], "title": p["title"], "created": p["created"],
                             "bpm": p["analysis"]["grid"]["bpm"], "key": p["analysis"]["key"]["name"],
-                            "tracks": len(p["tracks"]), "duration": p["duration"]})
+                            "tracks": len(p["tracks"]), "duration": p["duration"], "modified": mt,
+                            "kind": "audio" if p["tracks"] else "midi"})
             except Exception:
                 pass
     return out

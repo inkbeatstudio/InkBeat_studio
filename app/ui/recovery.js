@@ -157,7 +157,7 @@ async function openRecovery() {
   const fmt = (t) => new Date(t).toLocaleString();
   let h = `<p class="muted small">Програма зберігає зміни проєкту через півсекунди після кожної дії, тримає резервну копію незбережених змін у вікні програми, попередню версію файлу проєкту та автоматичні знімки кожні 10 хвилин роботи.</p>`;
   h += `<h4>Незбережені зміни</h4>`;
-  h += drafts.length ? drafts.map((d) => `<div class="rec-row" data-pid="${escapeHtml(d.pid)}"><div><b>${escapeHtml(d.name || d.pid)}</b><span class="muted small">${escapeHtml(fmt(d.t))}</span></div><button class="btn ghost sm" data-k="open">Відкрити й відновити</button><button class="x" data-k="drop" title="Видалити резервну копію">&times;</button></div>`).join("") : `<div class="empty small">Немає — усі зміни записано.</div>`;
+  h += drafts.length ? drafts.map((d) => `<div class="rec-row" data-pid="${escapeHtml(d.pid)}"><div><b data-notr>${escapeHtml(d.name || d.pid)}</b><span class="muted small">${escapeHtml(fmt(d.t))}</span></div><button class="btn ghost sm" data-k="open">Відкрити й відновити</button><button class="x" data-k="drop" title="Видалити резервну копію">&times;</button></div>`).join("") : `<div class="empty small">Немає — усі зміни записано.</div>`;
   if (S.pid && info) {
     h += `<h4>Поточний проєкт</h4>`;
     h += info.prev ? `<div class="rec-row"><div><b>Попередня збережена версія</b><span class="muted small">${escapeHtml(fmt(info.prev.time * 1000))} · ${info.prev.tracks} дор.</span></div><button class="btn ghost sm" data-k="prev">Відновити</button></div>` : `<div class="empty small">Попередньої версії ще немає.</div>`;

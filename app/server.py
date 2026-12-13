@@ -546,6 +546,13 @@ def project_open(pid):
     return jsonify({"ok": True, "path": str(target)})
 
 
+@app.post("/api/project/<pid>/reveal")
+def project_reveal(pid):
+    d = _pdir(pid)
+    _open_folder(d)
+    return jsonify({"ok": True})
+
+
 def _open_folder(path: Path):
     try:
         if sys.platform.startswith("win"):

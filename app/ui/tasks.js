@@ -35,7 +35,7 @@ function tasksRender() {
     const sub = act ? (d.stage || "") : d.status === "done" ? `${taskAgo(d.finished)} · ${taskDuration(d)}` : (d.error || "");
     return `<div class="tk-item st-${d.status}" data-id="${escapeHtml(d.id)}">
       <div class="tk-row"><b>${escapeHtml(d.title || "Обробка")}</b><span class="tk-st">${TASK_STATUS[d.status] || escapeHtml(d.status || "")}</span></div>
-      ${d.detail ? `<div class="tk-detail">${escapeHtml(d.detail)}</div>` : ""}
+      ${d.detail ? `<div class="tk-detail" data-notr>${escapeHtml(d.detail)}</div>` : ""}
       ${act ? `<div class="tk-bar"><i style="width:${pct}%"></i></div>` : ""}
       <div class="tk-row tk-sub"><span>${escapeHtml(sub)}</span><span>${act ? `${pct}% · ${taskDuration(d)}` : ""}</span></div>
       <div class="tk-acts">${act && d.cancellable ? `<button class="btn ghost sm" data-k="cancel">Скасувати</button>` : ""}${d.status === "done" && d.pid ? `<button class="btn ghost sm" data-k="open">Відкрити проєкт</button>` : ""}</div>
