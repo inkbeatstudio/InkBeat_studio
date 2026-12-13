@@ -35,7 +35,9 @@ def _worker():
         job = QUEUE.get()
         if job.cancel:
             job.status = "cancelled"
+            _sync_analysis(job)
             continue
+        _sync_analysis(job, "running")
         tmp = None
         try:
             if job.transform:
@@ -56,6 +58,21 @@ def _worker():
         finally:
             if tmp:
                 shutil.rmtree(tmp, ignore_errors=True)
+            _sync_analysis(job)
+
+
+def _sync_analysis(job, status=None):
+    t = ANALYSIS_TASKS.get(job.id)
+    if t is None:
+        return
+    dict.__setitem__(t, "progress", float(job.progress or 0))
+    dict.__setitem__(t, "stage", job.stage)
+    dict.__setitem__(t, "error", job.error)
+    dict.__setitem__(t, "pid", job.project_id)
+    st = status or job.status
+    if st == "done" and job.project_id:
+        dict.__setitem__(t, "detail", job.title)
+    t["status"] = st
 
 
 def _friendly(e: Exception) -> str:
@@ -352,6 +369,7 @@ def _start(inputs, form, batch=None):
     job = P.Job(id=uuid.uuid4().hex[:10], inputs=[str(i) for i in inputs], mode=form.get("mode", "auto"),
                 model=form.get("model", "6"), title=(form.get("title") or "").strip() or None, batch=batch)
     JOBS[job.id] = job
+    ANALYSIS_TASKS[job.id] = TM.new(job.id, kind="analysis", title=job.title or None, status="queued", cancellable=True)
     job.say("У черзі…")
     QUEUE.put(job)
     return jsonify({"job_id": job.id})
@@ -558,7 +576,23 @@ def project_audio(pid, tid):
 
 from .engine import processing as PR
 
+from .engine import tasks as TM
+
 PROC_JOBS: dict[str, dict] = {}
+ANALYSIS_TASKS: dict[str, dict] = {}
+HIDDEN_TASKS: set[str] = set()
+
+
+def _new_job(jid: str, cancellable: bool = False, title: str | None = None):
+    from flask import has_request_context
+
+    kind, pid = "", None
+    if has_request_context():
+        kind = request.endpoint or ""
+        pid = (request.view_args or {}).get("pid")
+    job = TM.new(jid, kind=kind, title=title, pid=pid, cancellable=cancellable)
+    PROC_JOBS[jid] = job
+    return job
 
 
 @app.post("/api/project/<pid>/process")
@@ -566,8 +600,7 @@ def project_process(pid):
     d = _pdir(pid)
     data = request.get_json(force=True) or {}
     jid = uuid.uuid4().hex[:10]
-    job = {"id": jid, "status": "running", "progress": 0.0, "result": None, "error": None}
-    PROC_JOBS[jid] = job
+    job = _new_job(jid)
 
     def work():
         try:
@@ -594,8 +627,7 @@ def project_lyrics_sync(pid):
         return jsonify({"error": "Потрібен модуль «Синхронізація тексту». Він встановлюється автоматично; стан видно в Налаштування → Додаткові модулі."}), 400
     lines = [str(x) for x in data.get("lines") or []]
     jid = uuid.uuid4().hex[:10]
-    job = {"id": jid, "status": "running", "progress": 0.0, "result": None, "error": None}
-    PROC_JOBS[jid] = job
+    job = _new_job(jid)
 
     def work():
         try:
@@ -722,8 +754,7 @@ def project_slice(pid):
     d = _pdir(pid)
     data = request.get_json(force=True) or {}
     jid = uuid.uuid4().hex[:10]
-    job = {"id": jid, "status": "running", "progress": 0.0, "result": None, "error": None}
-    PROC_JOBS[jid] = job
+    job = _new_job(jid)
 
     def work():
         try:
@@ -862,8 +893,7 @@ def project_to_notes(pid):
     d = _pdir(pid)
     data = request.get_json(force=True) or {}
     jid = uuid.uuid4().hex[:10]
-    job = {"id": jid, "status": "running", "progress": 0.0, "result": None, "error": None}
-    PROC_JOBS[jid] = job
+    job = _new_job(jid)
 
     def work():
         try:
@@ -1024,8 +1054,7 @@ def content_install():
 
     data = request.get_json(force=True) or {}
     jid = uuid.uuid4().hex[:10]
-    job = {"id": jid, "status": "running", "progress": 0.0, "result": None, "error": None, "cancel": False}
-    PROC_JOBS[jid] = job
+    job = _new_job(jid, cancellable=True)
 
     def work():
         try:
@@ -1061,8 +1090,7 @@ def content_uninstall():
 
 def _sbk_job(fn):
     jid = uuid.uuid4().hex[:10]
-    job = {"id": jid, "status": "running", "progress": 0.0, "result": None, "error": None, "cancel": False}
-    PROC_JOBS[jid] = job
+    job = _new_job(jid, cancellable=True)
 
     def work():
         try:
@@ -1298,8 +1326,7 @@ def album_build():
 
     data = request.get_json(force=True) or {}
     jid = uuid.uuid4().hex[:10]
-    job = {"id": jid, "status": "running", "progress": 0.0, "result": None, "error": None}
-    PROC_JOBS[jid] = job
+    job = _new_job(jid)
 
     def work():
         try:
@@ -1342,8 +1369,7 @@ def process_cancel(jid):
 
 def _bg(fn):
     jid = uuid.uuid4().hex[:10]
-    job = {"id": jid, "status": "running", "progress": 0.0, "result": None, "error": None, "cancel": False}
-    PROC_JOBS[jid] = job
+    job = _new_job(jid, cancellable=True)
 
     def tick(f, m=None):
         if job["cancel"]:
@@ -2158,6 +2184,60 @@ def arrange_vocal(pid):
     return _bg(run)
 
 
+def _task_list() -> list[dict]:
+    out = []
+    for j in list(JOBS.values()):
+        if j.id in HIDDEN_TASKS:
+            continue
+        t = ANALYSIS_TASKS.get(j.id)
+        d = TM.public(t) if t is not None else {"id": j.id, "kind": "analysis", "title": TM.TITLES["analysis"], "created": j.started or time.time(), "cancellable": True}
+        d.update(status=j.status, progress=round(j.progress, 4), stage=j.stage, error=j.error, pid=j.project_id, source="analysis")
+        if j.title:
+            d["detail"] = j.title
+        out.append(d)
+    for j in list(PROC_JOBS.values()):
+        if isinstance(j, TM.Task) and not j.get("hidden"):
+            out.append(TM.public(j))
+    seen = {d["id"] for d in out}
+    out += [dict(h, source="history") for h in TM.history() if h.get("id") not in seen]
+    out.sort(key=lambda d: (d.get("status") not in TM.ACTIVE, -(d.get("created") or 0)))
+    return out
+
+
+@app.get("/api/tasks")
+def tasks_list():
+    items = _task_list()
+    return jsonify({"tasks": items, "active": sum(1 for d in items if d.get("status") in TM.ACTIVE)})
+
+
+@app.post("/api/tasks/<jid>/cancel")
+def tasks_cancel(jid):
+    j = JOBS.get(jid)
+    if j is not None:
+        j.cancel = True
+        return jsonify({"ok": True})
+    job = PROC_JOBS.get(jid)
+    if not job or job.get("status") not in TM.ACTIVE:
+        return jsonify({"ok": False, "error": "Задача вже завершилася."}), 404
+    if not job.get("cancellable"):
+        return jsonify({"ok": False, "error": "Цю задачу не можна скасувати."}), 400
+    job["cancel"] = True
+    dict.__setitem__(job, "stage", "Скасовую…")
+    return jsonify({"ok": True})
+
+
+@app.post("/api/tasks/clear")
+def tasks_clear():
+    TM.clear_history()
+    for j in PROC_JOBS.values():
+        if j.get("status") in TM.FINAL:
+            dict.__setitem__(j, "hidden", True)
+    for j in JOBS.values():
+        if j.status in TM.FINAL:
+            HIDDEN_TASKS.add(j.id)
+    return jsonify({"ok": True})
+
+
 @app.get("/api/process/<jid>")
 def process_status(jid):
     j = PROC_JOBS.get(jid)
@@ -2645,8 +2725,7 @@ def project_record(pid):
     f.save(src)
     form = request.form
     jid = uuid.uuid4().hex[:10]
-    job = {"id": jid, "status": "running", "progress": 0.0, "result": None, "error": None}
-    PROC_JOBS[jid] = job
+    job = _new_job(jid)
 
     def work():
         try:
@@ -2723,6 +2802,7 @@ def project_transform(pid):
                 transform={"pid": pid, "bpm": j.get("bpm"), "semis": int(j.get("semis", 0)),
                            "key_name": j.get("key_name"), "use_edits": bool(j.get("use_edits", True))})
     JOBS[job.id] = job
+    ANALYSIS_TASKS[job.id] = TM.new(job.id, kind="analysis", title=job.title or None, status="queued", cancellable=True)
     job.say("У черзі…")
     QUEUE.put(job)
     return jsonify({"job_id": job.id})
@@ -2739,8 +2819,7 @@ def project_pitchmap(pid):
     if not src.exists():
         abort(404)
     jid = uuid.uuid4().hex[:10]
-    job = {"id": jid, "status": "running", "progress": 0.0, "result": None, "error": None}
-    PROC_JOBS[jid] = job
+    job = _new_job(jid)
 
     def work():
         try:
@@ -2769,8 +2848,7 @@ def make_report():
 
 def _job_thread(fn):
     jid = uuid.uuid4().hex[:10]
-    job = {"id": jid, "status": "running", "progress": 0.0, "result": None, "error": None}
-    PROC_JOBS[jid] = job
+    job = _new_job(jid)
 
     def work():
         try:

@@ -284,6 +284,13 @@ def auto_modules():
         pass
 
 
+def recover_tasks(server_mod):
+    try:
+        server_mod.TM.recover()
+    except Exception:
+        pass
+
+
 def server_main(port):
     import logging
 
@@ -314,6 +321,7 @@ def server_main(port):
     t.start()
     threading.Thread(target=auto_sounds, daemon=True).start()
     logging.getLogger("werkzeug").setLevel(logging.WARNING)
+    recover_tasks(server_mod)
     app.run(host="127.0.0.1", port=port, threaded=True, debug=False, use_reloader=False)
 
 
@@ -499,6 +507,7 @@ def main():
     t = threading.Timer(4, auto_modules)
     t.daemon = True
     t.start()
+    recover_tasks(server_mod)
     app.run(host="127.0.0.1", port=port, threaded=True, debug=False, use_reloader=False)
 
 
