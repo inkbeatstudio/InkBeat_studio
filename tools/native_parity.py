@@ -166,10 +166,10 @@ def main():
         bus = [{"id": "b1", "vol": -2, "pan": 0.4, "mute": False, "fx": []}]
         p = next(p for n, p in presets if "Синт-бас" in n)
         cases.append(("mix: send, automation, routing", {"id": "x", "inst": {"type": "synth", "params": p}, "vol": -4, "pan": -0.5, "sends": {"b1": -6}, "auto": {"vol": [[0, -20], [4, 0]], "pan": [[4, -1], [8, 1]], "cut": [[0, 300], [8, 12000]]}, "notes": phrase(36)}, None, True))
-        fx_cases = page.evaluate("""(() => { const out = []; for (const t of ["eq", "filter", "drive", "delay", "reverb", "comp", "limiter", "gate", "deess", "dyneq", "transient", "mbcomp", "stereo", "chorus", "pitchfx", "tremolo", "lofi"]) { const def = Plugins.FX[t]; const names = [null, ...Object.keys(def.presets)]; for (const n of names) { const f = Plugins.newFx(t, n || undefined); out.push([t + " / " + (n || "стандарт"), f]); } } return out; })()""")
+        fx_cases = page.evaluate("""(() => { const out = []; for (const t of ["eq", "filter", "drive", "delay", "reverb", "comp", "limiter", "gate", "deess", "dyneq", "transient", "mbcomp", "stereo", "chorus", "pitchfx", "tremolo", "lofi", "tune", "harm"]) { const def = Plugins.FX[t]; const names = [null, ...Object.keys(def.presets)]; for (const n of names) { const f = Plugins.newFx(t, n || undefined); out.push([t + " / " + (n || "стандарт"), f]); } } return out; })()""")
         keys = next(p for n, p in presets if "Піаніно" in n or "Rhodes" in n or "Клавіші" in n) if any(("Піаніно" in n or "Rhodes" in n or "Клавіші" in n) for n, p in presets) else presets[0][1]
         for name, f in fx_cases:
-            cases.append((f"fx: {name}", {"id": "f", "inst": {"type": "synth", "params": keys}, "vol": -3, "pan": 0.1, "fx": [f], "notes": phrase(48)}, None, f["type"] in ("eq", "filter", "delay", "comp", "limiter", "gate", "deess", "dyneq", "transient", "mbcomp", "stereo", "chorus", "pitchfx", "tremolo") or (f["type"] == "reverb" and f["params"].get("model") == 1)))
+            cases.append((f"fx: {name}", {"id": "f", "inst": {"type": "synth", "params": keys}, "vol": -3, "pan": 0.1, "fx": [f], "notes": phrase(48)}, None, f["type"] in ("eq", "filter", "delay", "comp", "limiter", "gate", "deess", "dyneq", "transient", "mbcomp", "stereo", "chorus", "pitchfx", "tremolo", "tune", "harm") or (f["type"] == "reverb" and f["params"].get("model") == 1)))
         lead = next((p for n, p in presets if "Пила" in n or "Лід" in n or "лід" in n), presets[0][1])
         frac_notes = [[0.13 + i * 0.37, 0.3, 60 + (i * 5) % 12, 90] for i in range(16)]
         cases.append(("synth: fractional note starts", {"id": "fr", "inst": {"type": "synth", "params": lead}, "vol": -6, "pan": 0, "notes": frac_notes}, None, True))
@@ -254,6 +254,12 @@ def main():
         grain0 = dict(smp, params=dict(smp["params"], grain={"on": True, "pos": 0.3, "scan": 0.1, "spray": 0, "size": 0.08, "density": 25, "pitchRand": 0, "width": 0}))
         cases.append(("voice: granular sampler without randomness", {"id": "vg0", "inst": grain0, "vol": 0, "pan": 0, "notes": phrase(48)}, {"sample:pluck.wav": sample}, True))
         cases.append(("voice: transition fx", {"id": "vt", "inst": {"type": "trfx", "gain": 0.8}, "vol": -3, "pan": 0, "notes": [[0, 2, 37, 100], [2, 1, 38, 100], [3, 1, 39, 100], [4, 2, 40, 100], [6, 1, 41, 100], [7, 1, 42, 100]]}, None, False))
+        sing = {"id": "vox", "inst": {"type": "synth", "params": dict(keys, lfo=[{"on": True, "dest": "pitch", "depth": 0.25, "rate": 5.5, "shape": "sine"}])}, "vol": -4, "pan": 0,
+                "notes": [[i * 1.0, 0.95, [62, 65, 69, 67, 64, 60, 62, 71][i % 8], 100] for i in range(8)]}
+        for tp, params in [("tune", {"key": "auto", "scale": "auto", "speed": 40, "amount": 1, "human": 10, "shift": 0, "mix": 1}), ("tune", {"key": "2", "scale": "pmin", "speed": 0, "amount": 1, "human": 0, "shift": 0, "mix": 1}),
+                           ("tune", {"key": "auto", "scale": "major", "speed": 30, "amount": 1, "human": 5, "shift": -12, "mix": 0.45}), ("harm", {"key": "auto", "scale": "auto", "v1": 2, "v2": 4, "v3": -7, "level": 0.6, "spread": 0.6}),
+                           ("harm", {"key": "5", "scale": "minor", "v1": "-2", "v2": "0", "v3": "7", "level": 0.8, "spread": 0.3})]:
+            cases.append((f"fx: {tp} {json.dumps(params, ensure_ascii=False)[:60]}", dict(sing, fx=[{"type": tp, "on": True, "params": params}], _key=(9, "minor")), None, True))
         if args.only:
             cases = [c for c in cases if args.only in c[0]]
         if args.limit:
@@ -264,9 +270,12 @@ def main():
             buses = [dict(b, fx=bus_fx) for b in bus] if "mix:" in name else None
             extra = track.pop("_extra", [])
             start = track.pop("_from", 0)
+            key = track.pop("_key", None)
             last = [n[0] + n[1] for n in track["notes"]] + [c["start"] + c["dur"] / 0.5 for c in (track.get("audio") or {}).get("clips", [])]
             plan = plan_for(track, buses, end=max(8.0, max(last)))
             plan["from"] = start
+            if key:
+                plan["tonic"], plan["mode"] = key
             plan["tracks"] = [track] + extra
             plan["master"]["fx"] = master_fx
             plan["bpm"] = 120

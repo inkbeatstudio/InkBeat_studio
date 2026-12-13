@@ -173,6 +173,8 @@ struct Project {
     std::vector<FxSpec> masterFx;
     double bpm = 0;
     double tail = 1;
+    int tonic = 0;
+    bool minor = false;
     std::vector<Track> tracks;
     std::vector<Bus> buses;
     std::vector<std::string> warnings;

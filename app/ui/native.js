@@ -1,5 +1,5 @@
 "use strict";
-const NATIVE = { status: null, fx: ["eq", "filter", "drive", "delay", "reverb", "comp", "limiter", "gate", "deess", "dyneq", "transient", "duck", "mbcomp", "stereo", "chorus", "pitchfx", "tremolo", "lofi"] };
+const NATIVE = { status: null, fx: ["eq", "filter", "drive", "delay", "reverb", "comp", "limiter", "gate", "deess", "dyneq", "transient", "duck", "mbcomp", "stereo", "chorus", "pitchfx", "tremolo", "lofi", "tune", "harm"] };
 function nativeFxList(list) {
   return (list || []).map((f) => ({ type: f.type, on: f.on !== false, params: JSON.parse(JSON.stringify(f.params || {})) }));
 }
@@ -217,6 +217,8 @@ function nativePlan(from, end) {
     period: period(),
     bpm: S.B.timing.bpm,
     bpb: S.B.timing.bpb,
+    tonic: S.B.key && S.B.key.tonic != null ? S.B.key.tonic : 0,
+    mode: S.B.key && S.B.key.mode === "minor" ? "minor" : "major",
     from,
     end,
     master: { vol: S.mix.master.vol || 0, fx: nativeFxList(S.mix.master.fx) },
@@ -240,7 +242,7 @@ async function renderPlanWeb(plan, ibuf, SR, abuf) {
     }
     return pts[pts.length - 1][1];
   };
-  const env = { bpm: plan.bpm || 60 / P };
+  const env = { bpm: plan.bpm || 60 / P, tonic: plan.tonic || 0, mode: plan.mode || "major" };
   const master = new DSP.Strip(ctx, ctx.destination, env);
   master.fader.gain.value = DSP.dbToGain(plan.master.vol || 0);
   master.setFx(nativeFxOnly(plan.master.fx));

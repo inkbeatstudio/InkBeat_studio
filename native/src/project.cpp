@@ -366,6 +366,8 @@ Project loadPlan(const std::filesystem::path& planFile) {
     for (size_t i = 0; i < pr.buses.size(); ++i) fxWarnings(pr.buses[i].fx, pr.warnings);
     pr.bpm = num(plan, "bpm", 60.0 / std::max(1e-6, pr.period));
     pr.tail = std::max(0.0, num(plan, "tail", 1));
+    pr.tonic = static_cast<int>(num(plan, "tonic", 0));
+    pr.minor = str(plan, "mode", "major") == "minor";
     std::vector<std::string> uniq;
     for (const auto& w : pr.warnings)
         if (std::find(uniq.begin(), uniq.end(), w) == uniq.end()) uniq.push_back(w);

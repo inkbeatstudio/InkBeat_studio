@@ -20,6 +20,8 @@ struct FxEnv {
     double bpm = 120;
     uint64_t seed = 1;
     const std::map<std::string, std::vector<float>>* sidechains = nullptr;
+    int tonic = 0;
+    bool minor = false;
 };
 
 struct ChannelBuffer {

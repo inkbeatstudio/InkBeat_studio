@@ -353,9 +353,22 @@ static void testFx() {
         CHECK(applyFx(mono, cbuf(sl, sr2, ss), FxEnv{sr, 120, 1}));
         CHECK(near(sl[100], 0.2, 1e-6) && near(sr2[100], 0.2, 1e-6));
     }
-    FxSpec chorus{"tune", true, nlohmann::json::object()};
-    CHECK(!applyFx(chorus, cbuf(xl, xr, xs), FxEnv{sr, 120, 1}));
-    CHECK(fxSupported("reverb") && fxSupported("chorus") && !fxSupported("tune"));
+    FxSpec unknown{"xyz", true, nlohmann::json::object()};
+    CHECK(!applyFx(unknown, cbuf(xl, xr, xs), FxEnv{sr, 120, 1}));
+    CHECK(fxSupported("reverb") && fxSupported("chorus") && fxSupported("tune") && fxSupported("harm") && !fxSupported("xyz"));
+    {
+        const size_t n = static_cast<size_t>(sr * 2);
+        std::vector<float> tl(n), tr(n);
+        std::vector<uint8_t> ts(n / 128 + 1, 0);
+        for (size_t i = 0; i < n; ++i) tl[i] = tr[i] = static_cast<float>(0.5 * std::sin(2 * 3.14159265358979 * 452.0 * i / sr));
+        FxSpec tune{"tune", true, {{"key", "auto"}, {"scale", "chromatic"}, {"speed", 0}, {"amount", 1}, {"human", 0}, {"shift", 0}, {"mix", 1}}};
+        CHECK(applyFx(tune, cbuf(tl, tr, ts), FxEnv{sr, 120, 1, nullptr, 9, false}));
+        CHECK(near(pitchHz(tl, sr, n / 2, n - 1000), 440, 4));
+        FxSpec up{"tune", true, {{"key", "auto"}, {"scale", "chromatic"}, {"speed", 0}, {"amount", 0}, {"human", 0}, {"shift", 12}, {"mix", 1}}};
+        for (size_t i = 0; i < n; ++i) tl[i] = tr[i] = static_cast<float>(0.5 * std::sin(2 * 3.14159265358979 * 220.0 * i / sr));
+        CHECK(applyFx(up, cbuf(tl, tr, ts), FxEnv{sr, 120, 1, nullptr, 9, false}));
+        CHECK(near(pitchHz(tl, sr, n / 2, n - 1000), 440, 4));
+    }
 }
 
 static void testMods(const fs::path& dir) {

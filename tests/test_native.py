@@ -166,12 +166,12 @@ def test_core_and_render_with_binary(tmp_path):
     buf = io.BytesIO()
     sf.write(buf, x, sr, format="WAV", subtype="PCM_24")
     buf.seek(0)
-    plan = _plan(fx=[{"type": "tune", "on": True, "params": {}}])
+    plan = _plan(fx=[{"type": "vocoder", "on": True, "params": {}}])
     r = c.post(f"/api/project/{pid}/native/check", data={"plan": json.dumps(plan), "file": (buf, "web.wav")}, headers=OWN, content_type="multipart/form-data")
     j = r.get_json()
     assert r.status_code == 200, j
     assert j["pass"] and abs(j["level_diff_db"]) < 0.01 and j["correlation"] > 0.999
-    assert "Ефект «Автотюн» поки пропущено" in j["warnings"]
+    assert "Ефект «vocoder» поки пропущено" in j["warnings"]
     bad = c.post(f"/api/project/{pid}/native/check", data={"plan": "{"}, headers=OWN, content_type="multipart/form-data")
     assert bad.status_code == 400
 
@@ -199,5 +199,5 @@ def test_core_and_render_with_binary(tmp_path):
     assert len(files) == 4 and any("Full_mix" in f or "Full mix" in f for f in files), files
     mix, msr = sf.read(str(tmp_path / "render" / [f for f in files if "ull" in f][0]), always_2d=True)
     assert msr == 44100 and abs(mix.shape[0] / msr - (4 * 0.5 + 4)) < 0.01
-    bad = NR.export_stems(dict(exp_plan, tracks=[dict(exp_plan["tracks"][0], fx=[{"type": "tune", "on": True, "params": {}}])]), tmp_path, {"lead": "01"}, {})
+    bad = NR.export_stems(dict(exp_plan, tracks=[dict(exp_plan["tracks"][0], fx=[{"type": "vocoder", "on": True, "params": {}}])]), tmp_path, {"lead": "01"}, {})
     assert bad["ok"] is False and bad["fallback"] and bad["warnings"]

@@ -1,6 +1,8 @@
 #include "inkbeat/fx.hpp"
 
 #include <algorithm>
+#include <array>
+#include <memory>
 #include <cmath>
 #include <complex>
 #include <map>
@@ -934,8 +936,251 @@ void convolveStereo(const std::vector<float>& inL, const std::vector<float>& inR
     convolve2(inL, inR, h0, h1, outL, outR);
 }
 
+class InkTune {
+public:
+    InkTune(double sr, const std::string& mode, int tonic, const std::array<int, 12>& mask, double speed, double amount, double human, double shift, double mix,
+            const std::array<int, 3>& voices, double vlev, double spread, double gate)
+        : sr_(sr), mode_(mode), tonic_(tonic), mask_(mask), speed_(speed), amount_(amount), human_(human), shift_(shift), mix_(mix), voices_(voices), vlev_(vlev), spread_(spread), gate_(gate) {
+        D_ = std::max(1, static_cast<int>(std::lround(sr / 16000)));
+        dsr_ = sr / D_;
+        dbuf_.assign(1024, 0.0f);
+        x_.assign(768, 0.0f);
+        yd_.assign(300, 0.0f);
+        buf_.assign(N_, 0.0f);
+        W_ = std::round(0.024 * sr);
+        Wt_ = W_;
+    }
+
+    void run(const float* inL, const float* inR, int inCh, size_t n, float* outL, float* outR) {
+        for (size_t i = 0; i < n; ++i) {
+            double x = inCh == 2 ? (static_cast<double>(inL[i]) + inR[i]) / 2 : inL[i];
+            buf_[static_cast<size_t>(w_ & (N_ - 1))] = static_cast<float>(x);
+            ++w_;
+            dacc_ += x;
+            if (++dn_ >= D_) {
+                dbuf_[static_cast<size_t>(dpos_)] = static_cast<float>(dacc_ / D_);
+                dpos_ = (dpos_ + 1) & 1023;
+                dacc_ = 0;
+                dn_ = 0;
+                if (++since_ >= 256) {
+                    since_ = 0;
+                    detect();
+                    control(256 / dsr_);
+                }
+            }
+            W_ += (Wt_ - W_) * 0.0004;
+            venv_ += ((voiced_ ? 1 : 0) - venv_) * 0.002;
+            double L = 0, R = 0;
+            if (mode_ == "tune") {
+                const double y = shift(main_, W_);
+                L = R = y * mix_ + x * (1 - mix_);
+            } else {
+                const double dry = read(48 + W_ * 0.5);
+                L = R = dry;
+                for (int k = 0; k < 3; ++k) {
+                    Shifter& v = vs_[k];
+                    if (!v.g) continue;
+                    const double y = shift(v, W_) * vlev_ * venv_;
+                    const double pan = (k % 2 ? 1 : -1) * spread_ * (k == 2 ? 0.5 : 1);
+                    L += y * (1 - pan) * 0.5 * 1.4;
+                    R += y * (1 + pan) * 0.5 * 1.4;
+                }
+            }
+            outL[i] = static_cast<float>(L);
+            outR[i] = static_cast<float>(R);
+        }
+    }
+
+private:
+    struct Shifter {
+        double p = 0, r = 1;
+        int g = 0;
+    };
+
+    bool allowed(long n) const {
+        const long pc = ((n - tonic_) % 12 + 12) % 12;
+        return mask_[static_cast<size_t>(pc)] != 0;
+    }
+    double snap(double m) const {
+        const long r = std::lround(m);
+        long best = r;
+        double bd = 99;
+        for (long k = -7; k <= 7; ++k) {
+            const long nn = r + k;
+            if (allowed(nn) && std::fabs(static_cast<double>(nn) - m) < bd) {
+                bd = std::fabs(static_cast<double>(nn) - m);
+                best = nn;
+            }
+        }
+        return static_cast<double>(best);
+    }
+    double degree(double n, int k) const {
+        long x = static_cast<long>(n);
+        const int s = k > 0 ? 1 : -1;
+        int left = std::abs(k), guard = 0;
+        while (left > 0 && guard++ < 48) {
+            x += s;
+            if (allowed(x)) --left;
+        }
+        return static_cast<double>(x);
+    }
+    void detect() {
+        constexpr int L = 768, W = 512;
+        double e = 0;
+        for (int i = 0; i < L; ++i) {
+            const float v = dbuf_[static_cast<size_t>((dpos_ - L + i + 1 + 1024) & 1023)];
+            x_[static_cast<size_t>(i)] = v;
+            e += static_cast<double>(v) * v;
+        }
+        const double rms = std::sqrt(e / L);
+        const int tmin = std::max(2, static_cast<int>(std::floor(dsr_ / 1100))), tmax = std::min(256, static_cast<int>(std::floor(dsr_ / 65)));
+        double run = 0;
+        yd_[0] = 1;
+        for (int t = 1; t <= tmax; ++t) {
+            double sum = 0;
+            for (int j = 0; j < W; ++j) {
+                const double v = static_cast<double>(x_[static_cast<size_t>(j)]) - x_[static_cast<size_t>(j + t)];
+                sum += v * v;
+            }
+            run += sum;
+            yd_[static_cast<size_t>(t)] = static_cast<float>(run > 0 ? sum * t / run : 1);
+        }
+        int best = -1;
+        for (int t = tmin; t < tmax; ++t) {
+            if (yd_[static_cast<size_t>(t)] < 0.15) {
+                while (t + 1 < tmax && yd_[static_cast<size_t>(t + 1)] < yd_[static_cast<size_t>(t)]) ++t;
+                best = t;
+                break;
+            }
+        }
+        if (best < 0) {
+            double m = 9;
+            for (int t = tmin; t < tmax; ++t)
+                if (yd_[static_cast<size_t>(t)] < m) {
+                    m = yd_[static_cast<size_t>(t)];
+                    best = t;
+                }
+            if (m > 0.3) best = -1;
+        }
+        if (best > 0 && rms > std::pow(10.0, gate_ / 20)) {
+            const double a = yd_[static_cast<size_t>(best - 1)], b = yd_[static_cast<size_t>(best)], c = yd_[static_cast<size_t>(best + 1)], den = a - 2 * b + c;
+            const double off = den != 0 ? std::max(-1.0, std::min(1.0, (a - c) / (2 * den))) : 0;
+            f0_ = dsr_ / (best + off);
+            voiced_ = 1;
+        } else {
+            voiced_ = 0;
+        }
+    }
+    void control(double dt) {
+        double want = 0;
+        if (voiced_) {
+            const double m = 69 + 12 * std::log2(f0_ / 440);
+            midi_ = m;
+            const double tg = snap(m);
+            target_ = tg;
+            double dev = tg - m;
+            if (std::fabs(dev) * 100 < human_) dev = 0;
+            want = dev * amount_;
+            const double per = sr_ / f0_, half = per * std::max(1.0, static_cast<double>(std::lround(0.011 * sr_ / per)));
+            Wt_ = std::max(0.008 * sr_, std::min(0.05 * sr_, 2 * half));
+        }
+        const double a = speed_ <= 0 ? 1 : 1 - std::exp(-dt * 1000 / speed_);
+        if (voiced_) corr_ += (want - corr_) * a;
+        else corr_ *= 0.9;
+        main_.r = std::pow(2.0, (corr_ + shift_) / 12);
+        for (int i = 0; i < 3; ++i) {
+            const int k = voices_[static_cast<size_t>(i)];
+            Shifter& v = vs_[i];
+            if (!k) {
+                v.g = 0;
+                continue;
+            }
+            if (voiced_) {
+                v.r = std::pow(2.0, (degree(target_, k) - midi_ + shift_) / 12);
+                v.g = 1;
+            }
+        }
+    }
+    double read(double dl) const {
+        const double pos = static_cast<double>(w_) - dl;
+        const int64_t i = static_cast<int64_t>(std::floor(pos));
+        const double f = pos - static_cast<double>(i);
+        const double a = buf_[static_cast<size_t>(i & (N_ - 1))], b = buf_[static_cast<size_t>((i + 1) & (N_ - 1))];
+        return a + (b - a) * f;
+    }
+    double shift(Shifter& s, double W) {
+        s.p += (1 - s.r) / W;
+        s.p -= std::floor(s.p);
+        const double p2 = s.p + 0.5 - std::floor(s.p + 0.5);
+        const double g1 = 0.5 - 0.5 * std::cos(6.283185307 * s.p);
+        return read(48 + s.p * W) * g1 + read(48 + p2 * W) * (1 - g1);
+    }
+
+    double sr_;
+    std::string mode_;
+    int tonic_;
+    std::array<int, 12> mask_;
+    double speed_, amount_, human_, shift_, mix_;
+    std::array<int, 3> voices_;
+    double vlev_, spread_, gate_;
+    int D_ = 3;
+    double dsr_ = 16000;
+    std::vector<float> dbuf_, x_, yd_, buf_;
+    static constexpr int64_t N_ = 16384;
+    int64_t w_ = 0;
+    int dpos_ = 0, dn_ = 0, since_ = 0;
+    double dacc_ = 0;
+    double f0_ = 0, midi_ = 0, corr_ = 0, target_ = 0, venv_ = 0;
+    int voiced_ = 0;
+    double W_ = 0, Wt_ = 0;
+    Shifter main_;
+    Shifter vs_[3];
+};
+
+void processTune(const nlohmann::json& p, ChannelBuffer& b, const FxEnv& env, const std::string& mode) {
+    static const std::map<std::string, std::array<int, 12>> kScales = {
+        {"major", {1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1}}, {"minor", {1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 0}}, {"harmonic", {1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 0, 1}},
+        {"pmaj", {1, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0}}, {"pmin", {1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 0}}, {"blues", {1, 0, 0, 1, 0, 1, 1, 1, 0, 0, 1, 0}},
+        {"chromatic", {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}}};
+    auto text = [&](const char* k, const std::string& def) {
+        if (!p.contains(k)) return def;
+        if (p[k].is_string()) return p[k].get<std::string>();
+        if (p[k].is_number()) {
+            const double v = p[k].get<double>();
+            return std::to_string(static_cast<long>(v));
+        }
+        return def;
+    };
+    const std::string key = text("key", "auto"), scale = text("scale", "auto");
+    const int tonic = key == "auto" ? env.tonic : static_cast<int>(std::strtol(key.c_str(), nullptr, 10));
+    const std::string sc = scale == "auto" ? (env.minor ? "minor" : "major") : scale;
+    const auto it = kScales.find(sc);
+    const std::array<int, 12> mask = it != kScales.end() ? it->second : kScales.at("major");
+    auto numv = [&](const char* k, double def) {
+        if (!p.contains(k)) return def;
+        if (p[k].is_number()) return p[k].get<double>();
+        if (p[k].is_string()) return std::strtod(p[k].get<std::string>().c_str(), nullptr);
+        return def;
+    };
+    const double gate = p.contains("gate") && !p["gate"].is_null() ? numv("gate", -55) : -55;
+    std::unique_ptr<InkTune> t;
+    if (mode == "tune")
+        t = std::make_unique<InkTune>(env.sampleRate, "tune", tonic, mask, numv("speed", 0), numv("amount", 0), numv("human", 0), numv("shift", 0), p.contains("mix") && !p["mix"].is_null() ? numv("mix", 1) : 1,
+                                      std::array<int, 3>{0, 0, 0}, 0.7, 0.6, gate);
+    else
+        t = std::make_unique<InkTune>(env.sampleRate, "harm", tonic, mask, 0, 1, 0, 0, 1,
+                                      std::array<int, 3>{static_cast<int>(numv("v1", 0)), static_cast<int>(numv("v2", 0)), static_cast<int>(numv("v3", 0))}, numv("level", 0), numv("spread", 0), gate);
+    std::vector<float> oL(kQuantum), oR(kQuantum);
+    perQuantum(b, [&](size_t q0, size_t m, bool st) {
+        t->run(&b.l[q0], &b.r[q0], st ? 2 : 1, m, oL.data(), oR.data());
+        std::copy(oL.begin(), oL.begin() + static_cast<long>(m), b.l.begin() + static_cast<long>(q0));
+        std::copy(oR.begin(), oR.begin() + static_cast<long>(m), b.r.begin() + static_cast<long>(q0));
+    });
+    markStereo(b);
+}
+
 bool fxSupported(const std::string& type) {
-    static const char* const kTypes[] = {"eq", "filter", "drive", "delay", "reverb", "comp", "limiter", "gate", "deess", "dyneq", "transient", "duck", "mbcomp", "stereo", "chorus", "pitchfx", "tremolo", "lofi"};
+    static const char* const kTypes[] = {"eq", "filter", "drive", "delay", "reverb", "comp", "limiter", "gate", "deess", "dyneq", "transient", "duck", "mbcomp", "stereo", "chorus", "pitchfx", "tremolo", "lofi", "tune", "harm"};
     for (const char* t : kTypes)
         if (type == t) return true;
     return false;
@@ -962,6 +1207,7 @@ bool applyFx(const FxSpec& fx, ChannelBuffer b, const FxEnv& env) {
     else if (fx.type == "pitchfx") processDoubler(p, b, env.sampleRate);
     else if (fx.type == "tremolo") processTremolo(p, b, env);
     else if (fx.type == "lofi") processLofi(p, b, env);
+    else if (fx.type == "tune" || fx.type == "harm") processTune(p, b, env, fx.type);
     else return false;
     return true;
 }

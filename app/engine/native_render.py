@@ -14,7 +14,7 @@ import numpy as np
 APP = Path(__file__).resolve().parent.parent
 BANDS = [63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
 SUPPORTED = {"synth", "multi", "drums"}
-SUPPORTED_FX = {"eq", "filter", "drive", "delay", "reverb", "comp", "limiter", "gate", "deess", "dyneq", "transient", "duck", "mbcomp", "stereo", "chorus", "pitchfx", "tremolo", "lofi"}
+SUPPORTED_FX = {"eq", "filter", "drive", "delay", "reverb", "comp", "limiter", "gate", "deess", "dyneq", "transient", "duck", "mbcomp", "stereo", "chorus", "pitchfx", "tremolo", "lofi", "tune", "harm"}
 FX_NAMES = {"eq": "Еквалайзер", "comp": "Компресор", "gate": "Гейт", "limiter": "Лімітер", "drive": "Сатурація / Дисторшн", "filter": "Фільтр",
             "chorus": "Хорус / Розширення", "tune": "Автотюн", "harm": "Гармонайзер", "deess": "Де-есер", "pitchfx": "Дабл (подвоєння)",
             "delay": "Дилей (ехо)", "reverb": "Ревербератор", "stereo": "Стерео / Панорама", "tremolo": "Тремоло / Автопан", "lofi": "Lo-Fi / Вініл",
@@ -240,6 +240,10 @@ def has_random_fx(plan: dict) -> bool:
         for f in (c.get("fx") or []) if isinstance(c, dict) else []:
             if isinstance(f, dict) and f.get("on", True) and f.get("type") == "reverb" and int((f.get("params") or {}).get("model") or 0) != 1:
                 return True
+    for t in plan.get("tracks") or []:
+        g = ((t.get("inst") or {}).get("params") or {}).get("grain") if isinstance(t, dict) else None
+        if isinstance(g, dict) and g.get("on") and float(g.get("width") or 0) > 0:
+            return True
     return False
 
 

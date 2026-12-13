@@ -1132,7 +1132,7 @@ AudioData renderProject(const Project& pr, const RenderOptions& opt, RenderRepor
             if (auto it = busIn.find(bid); it != busIn.end() && lvl > -60 && t.out != bid) sends.push_back({it->second.get(), static_cast<float>(dbToGain(lvl))});
         {
             std::vector<std::string> by;
-            applyChain(t.fx, ChannelBuffer{trk.l, trk.r, trk.stereo}, FxEnv{sr, bpm, tseed, &sidechains}, by);
+            applyChain(t.fx, ChannelBuffer{trk.l, trk.r, trk.stereo}, FxEnv{sr, bpm, tseed, &sidechains, pr.tonic, pr.minor}, by);
         }
         if (scSources.count(t.id)) {
             auto& sc = sidechains[t.id];
@@ -1167,7 +1167,7 @@ AudioData renderProject(const Project& pr, const RenderOptions& opt, RenderRepor
     for (auto& [id, bus] : busIn) {
         const Bus* b = busSpec[id];
         std::vector<std::string> by;
-        applyChain(b->fx, ChannelBuffer{bus->l, bus->r, bus->stereo}, FxEnv{sr, bpm, mixHash(opt.seed, strHash(id))}, by);
+        applyChain(b->fx, ChannelBuffer{bus->l, bus->r, bus->stereo}, FxEnv{sr, bpm, mixHash(opt.seed, strHash(id)), nullptr, pr.tonic, pr.minor}, by);
         if (opt.onStem) {
             Bus2 stem;
             stem.init(frames);
@@ -1187,7 +1187,7 @@ AudioData renderProject(const Project& pr, const RenderOptions& opt, RenderRepor
     out.channels.assign(2, std::vector<float>(frames));
     {
         std::vector<std::string> by;
-        applyChain(pr.masterFx, ChannelBuffer{master.l, master.r, master.stereo}, FxEnv{sr, bpm, mixHash(opt.seed, 0x4D4153ull)}, by);
+        applyChain(pr.masterFx, ChannelBuffer{master.l, master.r, master.stereo}, FxEnv{sr, bpm, mixHash(opt.seed, 0x4D4153ull), nullptr, pr.tonic, pr.minor}, by);
     }
     Bus2 fin;
     fin.init(frames);
