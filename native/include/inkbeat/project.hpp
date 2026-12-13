@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include "inkbeat/fx.hpp"
+
 namespace inkbeat {
 
 struct Note {
@@ -95,6 +97,7 @@ struct Track {
     std::vector<AutoPoint> autoVol, autoPan, autoCut;
     double modeGain = 1;
     size_t effects = 0;
+    std::vector<FxSpec> fx;
 };
 
 struct Bus {
@@ -102,6 +105,7 @@ struct Bus {
     double vol = 0, pan = 0;
     bool mute = false;
     size_t effects = 0;
+    std::vector<FxSpec> fx;
 };
 
 struct Project {
@@ -113,6 +117,8 @@ struct Project {
     int beatsPerBar = 4;
     double masterVol = 0;
     size_t masterEffects = 0;
+    std::vector<FxSpec> masterFx;
+    double bpm = 0;
     std::vector<Track> tracks;
     std::vector<Bus> buses;
     std::vector<std::string> warnings;

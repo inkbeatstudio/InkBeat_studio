@@ -1,7 +1,10 @@
 "use strict";
-const NATIVE = { status: null };
+const NATIVE = { status: null, fx: ["eq", "filter", "drive", "delay", "reverb"] };
 function nativeFxList(list) {
-  return (list || []).map((f) => ({ type: f.type, on: f.on !== false }));
+  return (list || []).map((f) => ({ type: f.type, on: f.on !== false, params: JSON.parse(JSON.stringify(f.params || {})) }));
+}
+function nativeFxOnly(list) {
+  return (list || []).filter((f) => NATIVE.fx.includes(f.type));
 }
 function nativePlan(from, end) {
   const tracks = [];
@@ -30,6 +33,7 @@ function nativePlan(from, end) {
     format: "inkbeat-render-plan",
     version: 1,
     period: period(),
+    bpm: S.B.timing.bpm,
     bpb: S.B.timing.bpb,
     from,
     end,
@@ -52,14 +56,17 @@ async function renderPlanWeb(plan, ibuf, SR) {
     }
     return pts[pts.length - 1][1];
   };
-  const master = new DSP.Strip(ctx, ctx.destination, {});
+  const env = { bpm: plan.bpm || 60 / P };
+  const master = new DSP.Strip(ctx, ctx.destination, env);
   master.fader.gain.value = DSP.dbToGain(plan.master.vol || 0);
+  master.setFx(nativeFxOnly(plan.master.fx));
   const busSt = {};
   for (const b of plan.buses || []) {
     if (b.mute) continue;
-    const st = new DSP.Strip(ctx, master.input, {});
+    const st = new DSP.Strip(ctx, master.input, env);
     st.setPan(b.pan || 0);
     st.fader.gain.value = DSP.dbToGain(b.vol || 0);
+    st.setFx(nativeFxOnly(b.fx));
     busSt[b.id] = st;
   }
   const anySolo = plan.tracks.some((t) => t.solo);
@@ -67,9 +74,10 @@ async function renderPlanWeb(plan, ibuf, SR) {
     if (m.mute || anySolo && !m.solo) continue;
     if (!m.inst || !["synth", "multi", "drums"].includes(m.inst.type)) continue;
     const dest = m.out && busSt[m.out] ? busSt[m.out].input : master.input;
-    const st = new DSP.Strip(ctx, dest, {});
+    const st = new DSP.Strip(ctx, dest, env);
     st.setPan(m.pan || 0);
     st.fader.gain.value = DSP.dbToGain(m.vol || 0);
+    st.setFx(nativeFxOnly(m.fx));
     const targets = { vol: [st.autoG.gain, (v) => DSP.dbToGain(v)], pan: [st.autoPan.pan, (v) => v], cut: [st.autoCut.frequency, (v) => Math.min(v, SR / 2 - 200)] };
     for (const [k, [param, conv]] of Object.entries(targets)) {
       const pts = m.auto && m.auto[k] || [];
@@ -121,7 +129,7 @@ async function nativeCheck(box) {
     if (r.error) throw new Error(r.error);
     const verdict = r.silent ? "Порівнювати нічого: партії мовчать." : r.pass ? "Звук збігається в межах допуску." : "Є помітна різниця — нативне ядро поки не можна використовувати для цього проєкту.";
     const kv = (label, value, unit) => `<span class="nat-kv"><span>${label}</span> <b>${escapeHtml(String(value))}</b>${unit ? ` <span>${unit}</span>` : ""}</span>`;
-    out.innerHTML = `<p><b>${escapeHtml(verdict)}</b></p><p>${kv("Різниця гучності:", r.level_diff_db, "дБ")} · ${kv("Найбільша різниця по смугах:", r.band_max_abs_db, "дБ")} · ${kv("Схожість хвилі:", r.correlation)}</p><p>${kv("Браузер:", webSec.toFixed(2), "с")} · ${kv("Нативне ядро:", (+r.native_seconds || 0).toFixed(2), "с")} · ${kv("Нот:", r.notes)}</p>` + (r.warnings && r.warnings.length ? `<ul>${r.warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join("")}</ul>` : "") + `<p class="muted small">Ефекти в цьому порівнянні вимкнено з обох боків.</p>`;
+    out.innerHTML = `<p><b>${escapeHtml(verdict)}</b></p><p>${kv("Різниця гучності:", r.level_diff_db, "дБ")} · ${kv("Найбільша різниця по смугах:", r.band_max_abs_db, "дБ")} · ${kv("Схожість хвилі:", r.correlation)}</p><p>${kv("Браузер:", webSec.toFixed(2), "с")} · ${kv("Нативне ядро:", (+r.native_seconds || 0).toFixed(2), "с")} · ${kv("Нот:", r.notes)}</p>` + (r.warnings && r.warnings.length ? `<ul>${r.warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join("")}</ul>` : "") + `<p class="muted small">Еквалайзер, фільтр, сатурація, дилей і ревербератор порівнюються; решта ефектів у цьому порівнянні вимкнені з обох боків.</p>`;
   } catch (e) {
     out.textContent = e.message;
   } finally {

@@ -3,6 +3,7 @@
 #include <fstream>
 #include <set>
 #include <stdexcept>
+#include <algorithm>
 
 #include "nlohmann/json.hpp"
 
@@ -163,6 +164,25 @@ static std::vector<AutoPoint> points(const json& m, const char* key) {
     return out;
 }
 
+static std::vector<FxSpec> fxList(const json& j) {
+    std::vector<FxSpec> out;
+    if (!j.is_object() || !j.contains("fx") || !j["fx"].is_array()) return out;
+    for (const auto& f : j["fx"]) {
+        if (!f.is_object()) continue;
+        FxSpec s;
+        s.type = str(f, "type");
+        s.on = f.value("on", true);
+        s.params = f.contains("params") && f["params"].is_object() ? f["params"] : json::object();
+        out.push_back(std::move(s));
+    }
+    return out;
+}
+
+static void fxWarnings(const std::vector<FxSpec>& fx, std::vector<std::string>& warnings) {
+    for (const auto& f : fx)
+        if (f.on && !fxSupported(f.type)) warnings.push_back("effect '" + f.type + "' is bypassed by the native renderer");
+}
+
 static size_t countEffects(const json& j) {
     size_t n = 0;
     if (j.contains("fx") && j["fx"].is_array())
@@ -191,6 +211,8 @@ static Track trackFromJson(const json& m, const std::string& id, std::vector<std
     t.autoPan = points(m, "pan");
     t.autoCut = points(m, "cut");
     t.effects = countEffects(m);
+    t.fx = fxList(m);
+    fxWarnings(t.fx, warnings);
     t.modeGain = str(m, "mode", "midi") == "both" ? 0.7 : 1.0;
     if (m.value("has_mods", false)) warnings.push_back(id + ": pitch bend and modulation are not rendered natively yet");
     return t;
@@ -218,6 +240,7 @@ Project loadPlan(const std::filesystem::path& planFile) {
         bus.pan = num(b, "pan", 0);
         bus.mute = b.value("mute", false);
         bus.effects = countEffects(b);
+        bus.fx = fxList(b);
         pr.buses.push_back(bus);
     }
     for (const auto& m : plan.value("tracks", json::array())) {
@@ -226,17 +249,14 @@ Project loadPlan(const std::filesystem::path& planFile) {
             for (const auto& n : t.notes) pr.endBeat = std::max(pr.endBeat, n.beat + n.length);
         pr.tracks.push_back(std::move(t));
     }
-    if (pr.masterEffects) pr.warnings.push_back("master effects are bypassed by the native renderer");
-    for (const auto& b : pr.buses)
-        if (b.effects) {
-            pr.warnings.push_back("bus effects are bypassed by the native renderer");
-            break;
-        }
-    for (const auto& t : pr.tracks)
-        if (t.effects) {
-            pr.warnings.push_back("track effects are bypassed by the native renderer");
-            break;
-        }
+    pr.masterFx = fxList(master);
+    fxWarnings(pr.masterFx, pr.warnings);
+    for (size_t i = 0; i < pr.buses.size(); ++i) fxWarnings(pr.buses[i].fx, pr.warnings);
+    pr.bpm = num(plan, "bpm", 60.0 / std::max(1e-6, pr.period));
+    std::vector<std::string> uniq;
+    for (const auto& w : pr.warnings)
+        if (std::find(uniq.begin(), uniq.end(), w) == uniq.end()) uniq.push_back(w);
+    pr.warnings = uniq;
     return pr;
 }
 

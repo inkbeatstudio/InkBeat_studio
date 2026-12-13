@@ -50,6 +50,7 @@ def _plan(**track):
 def test_humanize_names_and_dedup():
     from app.engine import native_render as NR
 
+    assert NR.humanize(["effect 'comp' is bypassed by the native renderer"]) == ["Ефект «Компресор» поки пропущено"]
     w = NR.humanize(["lead: pitch bend and modulation are not rendered natively yet", "track effects are bypassed by the native renderer", "track effects are bypassed by the native renderer", "x: instrument type 'sampler' is not supported by the native renderer yet"], {"lead": "Лід"})
     assert w == ["«Лід»: зсув висоти й модуляцію поки не враховано", "Ефекти доріжок поки пропущено", "«x»: тип інструмента «sampler» нативне ядро ще не підтримує"]
 
@@ -145,11 +146,11 @@ def test_core_and_render_with_binary(tmp_path):
     buf = io.BytesIO()
     sf.write(buf, x, sr, format="WAV", subtype="PCM_24")
     buf.seek(0)
-    plan = _plan(fx=[{"type": "eq", "on": True}])
+    plan = _plan(fx=[{"type": "chorus", "on": True, "params": {}}])
     r = c.post(f"/api/project/{pid}/native/check", data={"plan": json.dumps(plan), "file": (buf, "web.wav")}, headers=OWN, content_type="multipart/form-data")
     j = r.get_json()
     assert r.status_code == 200, j
     assert j["pass"] and abs(j["level_diff_db"]) < 0.01 and j["correlation"] > 0.999
-    assert "Ефекти доріжок поки пропущено" in j["warnings"]
+    assert "Ефект «Хорус / Розширення» поки пропущено" in j["warnings"]
     bad = c.post(f"/api/project/{pid}/native/check", data={"plan": "{"}, headers=OWN, content_type="multipart/form-data")
     assert bad.status_code == 400

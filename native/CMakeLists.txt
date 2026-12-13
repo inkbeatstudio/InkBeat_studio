@@ -9,6 +9,7 @@ endif()
 
 add_library(inkbeat_core STATIC
   src/dsp.cpp
+  src/fx.cpp
   src/project.cpp
   src/render.cpp
   src/wav.cpp)

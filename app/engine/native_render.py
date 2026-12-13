@@ -14,6 +14,11 @@ import numpy as np
 APP = Path(__file__).resolve().parent.parent
 BANDS = [63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
 SUPPORTED = {"synth", "multi", "drums"}
+SUPPORTED_FX = {"eq", "filter", "drive", "delay", "reverb"}
+FX_NAMES = {"eq": "Еквалайзер", "comp": "Компресор", "gate": "Гейт", "limiter": "Лімітер", "drive": "Сатурація / Дисторшн", "filter": "Фільтр",
+            "chorus": "Хорус / Розширення", "tune": "Автотюн", "harm": "Гармонайзер", "deess": "Де-есер", "pitchfx": "Дабл (подвоєння)",
+            "delay": "Дилей (ехо)", "reverb": "Ревербератор", "stereo": "Стерео / Панорама", "tremolo": "Тремоло / Автопан", "lofi": "Lo-Fi / Вініл",
+            "duck": "Сайдчейн", "mbcomp": "Багатосмуговий компресор", "dyneq": "Динамічний EQ", "transient": "Транзієнт-шейпер"}
 
 
 def binary() -> Path | None:
@@ -29,7 +34,7 @@ def binary() -> Path | None:
 
 def status() -> dict:
     b = binary()
-    return {"available": bool(b), "supported": sorted(SUPPORTED)}
+    return {"available": bool(b), "supported": sorted(SUPPORTED), "fx": sorted(SUPPORTED_FX)}
 
 
 def _resolve_sample(spec: str, project_dir: Path) -> str:
@@ -114,6 +119,7 @@ _UA = [
     (r"^(.+): instrument type '(.*)' is not supported by the native renderer yet$", "«{n}»: тип інструмента «{1}» нативне ядро ще не підтримує"),
     (r"^(.+): pitch bend and modulation are not rendered natively yet$", "«{n}»: зсув висоти й модуляцію поки не враховано"),
     (r"^(.+): audio clips are not rendered natively yet$", "«{n}»: аудіокліпи поки не враховано"),
+    (r"^effect '(.*)' is bypassed by the native renderer$", "Ефект «{fx}» поки пропущено"),
     (r"^master effects are bypassed by the native renderer$", "Ефекти Master поки пропущено"),
     (r"^bus effects are bypassed by the native renderer$", "Ефекти шин поки пропущено"),
     (r"^track effects are bypassed by the native renderer$", "Ефекти доріжок поки пропущено"),
@@ -130,7 +136,7 @@ def humanize(warnings: list[str], names: dict[str, str] | None = None) -> list[s
             m = re.match(pat, w)
             if m:
                 g = m.groups()
-                out.append(tpl.format(*g, n=names.get(g[0], g[0]) if g else ""))
+                out.append(tpl.format(*g, n=names.get(g[0], g[0]) if g else "", fx=FX_NAMES.get(g[0], g[0]) if g else ""))
                 break
         else:
             out.append(w)

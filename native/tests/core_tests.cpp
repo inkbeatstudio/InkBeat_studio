@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "inkbeat/dsp.hpp"
+#include "inkbeat/fx.hpp"
 #include "inkbeat/render.hpp"
 #include "nlohmann/json.hpp"
 
@@ -263,6 +264,62 @@ static void testUnsupported(const fs::path& dir) {
     CHECK(!rep.warnings.empty());
 }
 
+static ChannelBuffer cbuf(std::vector<float>& l, std::vector<float>& r, std::vector<uint8_t>& st) { return ChannelBuffer{l, r, st}; }
+
+static void testFx() {
+    const double sr = 44100;
+    const auto ir = makeReverbIR(sr, 1.8, 0.5, 1, 1, 7);
+    CHECK(ir.size() == 2 && ir[0].size() == 111132);
+    double s = 0;
+    for (int i = 0; i < 1000; ++i) s += ir[0][i];
+    CHECK(near(s, -9.307467054, 1e-4));
+    CHECK(near(ir[0][5000], -0.3291637897, 1e-6));
+    CHECK(near(ir[1][20000], -0.02774983644, 1e-6));
+    std::vector<std::vector<float>> imp(2, std::vector<float>(1000, 0.0f));
+    imp[0][0] = 1;
+    imp[1][0] = 0.5f;
+    CHECK(near(convolverScale(imp, sr), 0.05035700649, 1e-6));
+
+    const size_t n = 44100;
+    std::vector<float> l(n), r(n);
+    std::vector<uint8_t> st(n / 128 + 1, 0);
+    Oscillator o(Wave::Sine, 0);
+    for (size_t i = 0; i < n; ++i) l[i] = r[i] = o.next(1000, sr) * 0.5f;
+    FxSpec eq{"eq", true, {{"out", 0}, {"bands", {{{"type", "peaking"}, {"f", 1000}, {"g", 6}, {"q", 1}, {"on", true}}}}}};
+    const double before = rms(l, 4410);
+    CHECK(applyFx(eq, cbuf(l, r, st), FxEnv{sr, 120, 1}));
+    CHECK(near(rms(l, 4410) / before, dbToGain(6), 0.01));
+    CHECK(st[10] == 0);
+
+    std::vector<float> dl(n, 0.0f), dr(n, 0.0f);
+    std::vector<uint8_t> ds(n / 128 + 1, 0);
+    dl[100] = dr[100] = 1;
+    FxSpec delay{"delay", true, {{"sync", false}, {"ms", 250}, {"feedback", 0}, {"pingpong", true}, {"hp", 20}, {"lp", 20000}, {"mix", 1}}};
+    CHECK(applyFx(delay, cbuf(dl, dr, ds), FxEnv{sr, 120, 1}));
+    size_t pk = 0;
+    for (size_t i = 0; i < n; ++i)
+        if (std::fabs(dl[i]) > std::fabs(dl[pk])) pk = i;
+    CHECK(pk >= 100 + 11025 - 3 && pk <= 100 + 11025 + 3);
+    size_t pr = 0;
+    for (size_t i = 0; i < n; ++i)
+        if (std::fabs(dr[i]) > std::fabs(dr[pr])) pr = i;
+    CHECK(pr >= 100 + 22050 - 4 && pr <= 100 + 22050 + 4);
+    CHECK(ds[0] == 1 && ds.back() == 1);
+
+    std::vector<float> xl(n, 0.0f), xr(n, 0.0f);
+    std::vector<uint8_t> xs(n / 128 + 1, 0);
+    xl[1000] = xr[1000] = 0.01f;
+    FxSpec drive{"drive", true, {{"type", "hard"}, {"drive", 0}, {"tone", 20000}, {"output", 0}, {"mix", 1}}};
+    CHECK(applyFx(drive, cbuf(xl, xr, xs), FxEnv{sr, 120, 1}));
+    size_t pd = 0;
+    for (size_t i = 0; i < n; ++i)
+        if (std::fabs(xl[i]) > std::fabs(xl[pd])) pd = i;
+    CHECK(pd >= 1000 + 192 && pd <= 1000 + 194);
+    FxSpec chorus{"chorus", true, nlohmann::json::object()};
+    CHECK(!applyFx(chorus, cbuf(xl, xr, xs), FxEnv{sr, 120, 1}));
+    CHECK(fxSupported("reverb") && !fxSupported("comp"));
+}
+
 int main() {
     const fs::path dir = tmpDir();
     const std::vector<std::pair<const char*, std::function<void()>>> tests = {
@@ -273,6 +330,7 @@ int main() {
         {"drums", [&] { testDrums(dir); }},
         {"multi", [&] { testMulti(dir); }},
         {"unsupported", [&] { testUnsupported(dir); }},
+        {"fx", testFx},
     };
     for (const auto& [name, fn] : tests) {
         const int before = failures;

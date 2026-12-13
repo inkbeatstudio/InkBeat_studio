@@ -128,12 +128,24 @@ def main():
         bus = [{"id": "b1", "vol": -2, "pan": 0.4, "mute": False, "fx": []}]
         p = next(p for n, p in presets if "Синт-бас" in n)
         cases.append(("mix: send, automation, routing", {"id": "x", "inst": {"type": "synth", "params": p}, "vol": -4, "pan": -0.5, "sends": {"b1": -6}, "auto": {"vol": [[0, -20], [4, 0]], "pan": [[4, -1], [8, 1]], "cut": [[0, 300], [8, 12000]]}, "notes": phrase(36)}, None, True))
+        fx_cases = page.evaluate("""(() => { const out = []; for (const t of ["eq", "filter", "drive", "delay", "reverb"]) { const def = Plugins.FX[t]; const names = [null, ...Object.keys(def.presets)]; for (const n of names) { const f = Plugins.newFx(t, n || undefined); out.push([t + " / " + (n || "стандарт"), f]); } } return out; })()""")
+        keys = next(p for n, p in presets if "Піаніно" in n or "Rhodes" in n or "Клавіші" in n) if any(("Піаніно" in n or "Rhodes" in n or "Клавіші" in n) for n, p in presets) else presets[0][1]
+        for name, f in fx_cases:
+            cases.append((f"fx: {name}", {"id": "f", "inst": {"type": "synth", "params": keys}, "vol": -3, "pan": 0.1, "fx": [f], "notes": phrase(48)}, None, f["type"] in ("eq", "filter", "delay") or (f["type"] == "reverb" and f["params"].get("model") == 1)))
+        p_rev = next(f for n, f in fx_cases if n.startswith("reverb"))
+        p_eq = next(f for n, f in fx_cases if n.startswith("eq"))
+        cases.append(("mix: bus reverb + master eq", {"id": "y", "inst": {"type": "synth", "params": keys}, "vol": -2, "pan": -0.2, "sends": {"b1": -3}, "notes": phrase(48), "_bus_fx": [p_rev], "_master_fx": [p_eq]}, None, False))
         multi_short = dict(multi, zones=[dict(multi["zones"][0], a=0.4, pan=0)])
         cases.append(("multi: slow attack", {"id": "m2", "inst": multi_short, "vol": 0, "pan": 0, "notes": phrase(48)}, {"pluck.wav": sample}, False))
         if args.limit:
             cases = cases[: args.limit]
         for name, track, samples, det in cases:
-            plan = plan_for(track, bus if "mix:" in name else None, end=max(8.0, max(n[0] + n[1] for n in track["notes"])))
+            track = dict(track)
+            bus_fx, master_fx = track.pop("_bus_fx", []), track.pop("_master_fx", [])
+            buses = [dict(b, fx=bus_fx) for b in bus] if "mix:" in name else None
+            plan = plan_for(track, buses, end=max(8.0, max(n[0] + n[1] for n in track["notes"])))
+            plan["master"]["fx"] = master_fx
+            plan["bpm"] = 120
             plan["project_dir"] = str(tmp)
             pf = tmp / "plan.json"
             pf.write_text(json.dumps(plan), encoding="utf-8")

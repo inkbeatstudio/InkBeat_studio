@@ -8,6 +8,7 @@
 #include <set>
 
 #include "inkbeat/dsp.hpp"
+#include "inkbeat/fx.hpp"
 
 namespace inkbeat {
 
@@ -543,6 +544,7 @@ AudioData renderProject(const Project& pr, const RenderOptions& opt, RenderRepor
     const double from = opt.fromBeat ? opt.fromBeat : pr.fromBeat;
     const double end = opt.toBeat ? *opt.toBeat : pr.endBeat;
     const double P = pr.period;
+    const double bpm = pr.bpm > 0 ? pr.bpm : 60.0 / P;
     const size_t frames = static_cast<size_t>(std::ceil(((end - from) * P + 1) * sr));
     NoiseTable noise(sr, mixHash(opt.seed, 0x6E6F697365ull));
     Context c{sr, from, P, frames, opt.seed, &noise, &report};
@@ -600,6 +602,10 @@ AudioData renderProject(const Project& pr, const RenderOptions& opt, RenderRepor
         std::vector<std::pair<Bus2*, float>> sends;
         for (const auto& [bid, lvl] : t.sends)
             if (auto it = busIn.find(bid); it != busIn.end() && lvl > -60 && t.out != bid) sends.push_back({it->second.get(), static_cast<float>(dbToGain(lvl))});
+        {
+            std::vector<std::string> by;
+            applyChain(t.fx, ChannelBuffer{trk.l, trk.r, trk.stereo}, FxEnv{sr, bpm, tseed}, by);
+        }
         const auto av = automation(t.autoVol, 0, from, P, [](double v) { return dbToGain(v); });
         const auto ap = automation(t.autoPan, 0, from, P, [](double v) { return v; });
         const auto ac = automation(t.autoCut, 20000, from, P, [sr](double v) { return std::min(v, sr / 2 - 200); });
@@ -608,11 +614,17 @@ AudioData renderProject(const Project& pr, const RenderOptions& opt, RenderRepor
     }
     for (auto& [id, bus] : busIn) {
         const Bus* b = busSpec[id];
+        std::vector<std::string> by;
+        applyChain(b->fx, ChannelBuffer{bus->l, bus->r, bus->stereo}, FxEnv{sr, bpm, mixHash(opt.seed, strHash(id))}, by);
         applyStrip(c, *bus, b->pan, dbToGain(b->vol), nullptr, nullptr, nullptr, master, nullptr);
     }
     AudioData out;
     out.sampleRate = sr;
     out.channels.assign(2, std::vector<float>(frames));
+    {
+        std::vector<std::string> by;
+        applyChain(pr.masterFx, ChannelBuffer{master.l, master.r, master.stereo}, FxEnv{sr, bpm, mixHash(opt.seed, 0x4D4153ull)}, by);
+    }
     Bus2 fin;
     fin.init(frames);
     applyStrip(c, master, 0, dbToGain(pr.masterVol), nullptr, nullptr, nullptr, fin, nullptr);
