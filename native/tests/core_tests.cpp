@@ -336,9 +336,26 @@ static void testFx() {
         for (size_t i = n / 2; i < n - 64; ++i) pk2 = std::max(pk2, std::fabs(ll[i]));
         CHECK(pk2 < dbToGain(0.5) && pk2 > dbToGain(-6));
     }
-    FxSpec chorus{"chorus", true, nlohmann::json::object()};
+    {
+        std::vector<float> bl(n, 0.5f), br(n, 0.5f);
+        std::vector<uint8_t> bs(n / 128 + 1, 0);
+        std::map<std::string, std::vector<float>> sc;
+        sc["kick"] = std::vector<float>(n, 0.0f);
+        for (size_t i = 22050; i < 22050 + 2000; ++i) sc["kick"][i] = 0.9f;
+        FxSpec duck{"duck", true, {{"source", "kick"}, {"depth", 6}, {"threshold", -30}, {"attack", 2}, {"release", 100}, {"low", false}}};
+        FxEnv env{sr, 120, 1, &sc};
+        CHECK(applyFx(duck, cbuf(bl, br, bs), env));
+        CHECK(near(bl[10000], 0.5, 1e-4));
+        CHECK(near(bl[22050 + 1500], 0.5 * dbToGain(-6), 0.01));
+        std::vector<float> sl(n, 0.4f), sr2(n, 0.0f);
+        std::vector<uint8_t> ss(n / 128 + 1, 1);
+        FxSpec mono{"stereo", true, {{"width", 0}, {"pan", 0}, {"gain", 0}}};
+        CHECK(applyFx(mono, cbuf(sl, sr2, ss), FxEnv{sr, 120, 1}));
+        CHECK(near(sl[100], 0.2, 1e-6) && near(sr2[100], 0.2, 1e-6));
+    }
+    FxSpec chorus{"tune", true, nlohmann::json::object()};
     CHECK(!applyFx(chorus, cbuf(xl, xr, xs), FxEnv{sr, 120, 1}));
-    CHECK(fxSupported("reverb") && fxSupported("comp") && !fxSupported("chorus"));
+    CHECK(fxSupported("reverb") && fxSupported("chorus") && !fxSupported("tune"));
 }
 
 int main() {

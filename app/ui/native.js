@@ -1,5 +1,5 @@
 "use strict";
-const NATIVE = { status: null, fx: ["eq", "filter", "drive", "delay", "reverb", "comp", "limiter"] };
+const NATIVE = { status: null, fx: ["eq", "filter", "drive", "delay", "reverb", "comp", "limiter", "gate", "deess", "dyneq", "transient", "duck", "mbcomp", "stereo", "chorus", "pitchfx", "tremolo", "lofi"] };
 function nativeFxList(list) {
   return (list || []).map((f) => ({ type: f.type, on: f.on !== false, params: JSON.parse(JSON.stringify(f.params || {})) }));
 }
@@ -46,6 +46,8 @@ async function renderPlanWeb(plan, ibuf, SR) {
   const P = plan.period, from = plan.from, end = plan.end;
   const len = Math.ceil(((end - from) * P + 1) * SR);
   const ctx = new OfflineAudioContext(2, len, SR);
+  if (DSP.ensureWorklets) await DSP.ensureWorklets(ctx);
+  const strips = {};
   const DEF = { vol: 0, pan: 0, cut: 20000 };
   const valueAt = (pts, b, def) => {
     if (!pts.length) return def;
@@ -91,11 +93,21 @@ async function renderPlanWeb(plan, ibuf, SR) {
       st.out.connect(g);
       g.connect(busSt[bid].input);
     }
+    strips[m.id] = st;
     const g = ctx.createGain();
     g.gain.value = m.mode === "both" ? 0.7 : 1;
     g.connect(st.input);
     const inst = m.inst.type === "drums" && m.inst.kit !== "808" ? Object.assign({}, m.inst, { kit: "acoustic", pads: Object.fromEntries(Object.entries(m.inst.pads || {}).map(([k, p]) => [k, Object.assign({}, p, { sample: null })])) }) : m.inst;
     for (const n of m.notes) if (n[0] >= from && n[0] < end) DSP.playNote(ctx, g, inst, n[2], n[3] / 127, (n[0] - from) * P, n[1] * P, ibuf, null);
+  }
+  for (const m of plan.tracks) {
+    const st = strips[m.id];
+    if (!st) continue;
+    (st.fxList || []).forEach((fx, i) => {
+      if (fx.type !== "duck" || !fx.on) return;
+      const n = st.nodes[i], src = strips[fx.params && fx.params.source];
+      if (n && n.sc && src) src.post.connect(n.sc);
+    });
   }
   return ctx.startRendering();
 }
@@ -129,7 +141,7 @@ async function nativeCheck(box) {
     if (r.error) throw new Error(r.error);
     const verdict = r.silent ? "Порівнювати нічого: партії мовчать." : r.pass ? "Звук збігається в межах допуску." : "Є помітна різниця — нативне ядро поки не можна використовувати для цього проєкту.";
     const kv = (label, value, unit) => `<span class="nat-kv"><span>${label}</span> <b>${escapeHtml(String(value))}</b>${unit ? ` <span>${unit}</span>` : ""}</span>`;
-    out.innerHTML = `<p><b>${escapeHtml(verdict)}</b></p><p>${kv("Різниця гучності:", r.level_diff_db, "дБ")} · ${kv("Найбільша різниця по смугах:", r.band_max_abs_db, "дБ")} · ${kv("Схожість хвилі:", r.correlation)}</p><p>${kv("Браузер:", webSec.toFixed(2), "с")} · ${kv("Нативне ядро:", (+r.native_seconds || 0).toFixed(2), "с")} · ${kv("Нот:", r.notes)}</p>` + (r.warnings && r.warnings.length ? `<ul>${r.warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join("")}</ul>` : "") + `<p class="muted small">Еквалайзер, фільтр, сатурація, дилей, ревербератор, компресор і лімітер порівнюються; решта ефектів у цьому порівнянні вимкнені з обох боків.</p>`;
+    out.innerHTML = `<p><b>${escapeHtml(verdict)}</b></p><p>${kv("Різниця гучності:", r.level_diff_db, "дБ")} · ${kv("Найбільша різниця по смугах:", r.band_max_abs_db, "дБ")} · ${kv("Схожість хвилі:", r.correlation)}</p><p>${kv("Браузер:", webSec.toFixed(2), "с")} · ${kv("Нативне ядро:", (+r.native_seconds || 0).toFixed(2), "с")} · ${kv("Нот:", r.notes)}</p>` + (r.warnings && r.warnings.length ? `<ul>${r.warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join("")}</ul>` : "") + `<p class="muted small">${escapeHtml(r.warnings && r.warnings.some((w) => /^Ефект/.test(w)) ? "Ефекти, які нове ядро вже вміє, порівнюються разом зі звуком; ті, що перелічені вище, у цьому порівнянні вимкнені з обох боків." : "Усі ефекти проєкту враховано в порівнянні.")}</p>`;
   } catch (e) {
     out.textContent = e.message;
   } finally {

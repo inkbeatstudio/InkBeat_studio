@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -18,6 +19,7 @@ struct FxEnv {
     double sampleRate = 44100;
     double bpm = 120;
     uint64_t seed = 1;
+    const std::map<std::string, std::vector<float>>* sidechains = nullptr;
 };
 
 struct ChannelBuffer {

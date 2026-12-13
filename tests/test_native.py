@@ -151,11 +151,11 @@ def test_core_and_render_with_binary(tmp_path):
     buf = io.BytesIO()
     sf.write(buf, x, sr, format="WAV", subtype="PCM_24")
     buf.seek(0)
-    plan = _plan(fx=[{"type": "chorus", "on": True, "params": {}}])
+    plan = _plan(fx=[{"type": "tune", "on": True, "params": {}}])
     r = c.post(f"/api/project/{pid}/native/check", data={"plan": json.dumps(plan), "file": (buf, "web.wav")}, headers=OWN, content_type="multipart/form-data")
     j = r.get_json()
     assert r.status_code == 200, j
     assert j["pass"] and abs(j["level_diff_db"]) < 0.01 and j["correlation"] > 0.999
-    assert "Ефект «Хорус / Розширення» поки пропущено" in j["warnings"]
+    assert "Ефект «Автотюн» поки пропущено" in j["warnings"]
     bad = c.post(f"/api/project/{pid}/native/check", data={"plan": "{"}, headers=OWN, content_type="multipart/form-data")
     assert bad.status_code == 400

@@ -577,7 +577,19 @@ AudioData renderProject(const Project& pr, const RenderOptions& opt, RenderRepor
     Bus2 trk;
     trk.init(frames);
     size_t done = 0;
-    for (const Track& t : pr.tracks) {
+    std::set<std::string> scSources;
+    for (const Track& t : pr.tracks)
+        for (const auto& f : t.fx)
+            if (f.on && f.type == "duck" && f.params.is_object() && f.params.contains("source") && f.params["source"].is_string())
+                scSources.insert(f.params["source"].get<std::string>());
+    std::vector<const Track*> order;
+    for (const Track& t : pr.tracks)
+        if (scSources.count(t.id)) order.push_back(&t);
+    for (const Track& t : pr.tracks)
+        if (!scSources.count(t.id)) order.push_back(&t);
+    std::map<std::string, std::vector<float>> sidechains;
+    for (const Track* tp : order) {
+        const Track& t = *tp;
         if (opt.progress && !opt.progress(static_cast<double>(done++) / std::max<size_t>(1, pr.tracks.size()))) {
             report.cancelled = true;
             return {};
@@ -615,7 +627,12 @@ AudioData renderProject(const Project& pr, const RenderOptions& opt, RenderRepor
             if (auto it = busIn.find(bid); it != busIn.end() && lvl > -60 && t.out != bid) sends.push_back({it->second.get(), static_cast<float>(dbToGain(lvl))});
         {
             std::vector<std::string> by;
-            applyChain(t.fx, ChannelBuffer{trk.l, trk.r, trk.stereo}, FxEnv{sr, bpm, tseed}, by);
+            applyChain(t.fx, ChannelBuffer{trk.l, trk.r, trk.stereo}, FxEnv{sr, bpm, tseed, &sidechains}, by);
+        }
+        if (scSources.count(t.id)) {
+            auto& sc = sidechains[t.id];
+            sc.resize(frames);
+            for (size_t i = 0; i < frames; ++i) sc[i] = trk.stereo[i / kQuantum] ? 0.5f * (trk.l[i] + trk.r[i]) : trk.l[i];
         }
         const auto av = automation(t.autoVol, 0, from, P, [](double v) { return dbToGain(v); });
         const auto ap = automation(t.autoPan, 0, from, P, [](double v) { return v; });

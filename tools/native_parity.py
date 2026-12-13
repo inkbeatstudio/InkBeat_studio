@@ -108,8 +108,20 @@ def main():
         (tmp / "samples").mkdir()
         browser = pw.chromium.launch(args=["--autoplay-policy=no-user-gesture-required"])
         page = browser.new_page()
-        page.goto("about:blank")
-        for f in ["dsp.js", "plugins.js", "sfui.js", "native.js"]:
+        import http.server
+        import threading as _th
+
+        (tmp / "blank.html").write_text("<!doctype html><title>parity</title>", encoding="utf-8")
+        class Quiet(http.server.SimpleHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+        handler = lambda *a, **k: Quiet(*a, directory=str(tmp), **k)
+        httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        _th.Thread(target=httpd.serve_forever, daemon=True).start()
+        page.goto(f"http://127.0.0.1:{httpd.server_address[1]}/blank.html")
+        page.add_script_tag(content="var rebuildStrips = () => {}, applyGains = () => {}, dockTarget = () => null, liveStrip = () => null, renderPlugin = () => {}, renderMixQuick = null, renderAll = null, renderDock = () => {}; var MENUS = {}; var S = {};")
+        for f in ["dsp.js", "plugins.js", "sfui.js", "mixing.js", "native.js"]:
             page.add_script_tag(content=(UI / f).read_text(encoding="utf-8"))
         page.add_script_tag(content=GRAPH_JS)
         presets = page.evaluate("Object.entries(Plugins.SYNTH_PRESETS).flatMap(([g, ps]) => Object.entries(ps).map(([n, p]) => [g + ' / ' + n, p]))")
@@ -128,10 +140,10 @@ def main():
         bus = [{"id": "b1", "vol": -2, "pan": 0.4, "mute": False, "fx": []}]
         p = next(p for n, p in presets if "Синт-бас" in n)
         cases.append(("mix: send, automation, routing", {"id": "x", "inst": {"type": "synth", "params": p}, "vol": -4, "pan": -0.5, "sends": {"b1": -6}, "auto": {"vol": [[0, -20], [4, 0]], "pan": [[4, -1], [8, 1]], "cut": [[0, 300], [8, 12000]]}, "notes": phrase(36)}, None, True))
-        fx_cases = page.evaluate("""(() => { const out = []; for (const t of ["eq", "filter", "drive", "delay", "reverb", "comp", "limiter"]) { const def = Plugins.FX[t]; const names = [null, ...Object.keys(def.presets)]; for (const n of names) { const f = Plugins.newFx(t, n || undefined); out.push([t + " / " + (n || "стандарт"), f]); } } return out; })()""")
+        fx_cases = page.evaluate("""(() => { const out = []; for (const t of ["eq", "filter", "drive", "delay", "reverb", "comp", "limiter", "gate", "deess", "dyneq", "transient", "mbcomp", "stereo", "chorus", "pitchfx", "tremolo", "lofi"]) { const def = Plugins.FX[t]; const names = [null, ...Object.keys(def.presets)]; for (const n of names) { const f = Plugins.newFx(t, n || undefined); out.push([t + " / " + (n || "стандарт"), f]); } } return out; })()""")
         keys = next(p for n, p in presets if "Піаніно" in n or "Rhodes" in n or "Клавіші" in n) if any(("Піаніно" in n or "Rhodes" in n or "Клавіші" in n) for n, p in presets) else presets[0][1]
         for name, f in fx_cases:
-            cases.append((f"fx: {name}", {"id": "f", "inst": {"type": "synth", "params": keys}, "vol": -3, "pan": 0.1, "fx": [f], "notes": phrase(48)}, None, f["type"] in ("eq", "filter", "delay", "comp", "limiter") or (f["type"] == "reverb" and f["params"].get("model") == 1)))
+            cases.append((f"fx: {name}", {"id": "f", "inst": {"type": "synth", "params": keys}, "vol": -3, "pan": 0.1, "fx": [f], "notes": phrase(48)}, None, f["type"] in ("eq", "filter", "delay", "comp", "limiter", "gate", "deess", "dyneq", "transient", "mbcomp", "stereo", "chorus", "pitchfx", "tremolo") or (f["type"] == "reverb" and f["params"].get("model") == 1)))
         lead = next((p for n, p in presets if "Пила" in n or "Лід" in n or "лід" in n), presets[0][1])
         frac_notes = [[0.13 + i * 0.37, 0.3, 60 + (i * 5) % 12, 90] for i in range(16)]
         cases.append(("synth: fractional note starts", {"id": "fr", "inst": {"type": "synth", "params": lead}, "vol": -6, "pan": 0, "notes": frac_notes}, None, True))
@@ -141,6 +153,14 @@ def main():
         for f in hot:
             cases.append((f"fx: drive on bright lead / {f['preset']}", {"id": "g", "inst": {"type": "synth", "params": lead}, "vol": -6, "pan": 0, "fx": [f], "notes": phrase(60)}, None, False))
         cases.append(("fx: drums 808 + comp + limiter", {"id": "dl", "inst": {"type": "drums", "kit": "808", "pads": {}}, "vol": -3, "pan": 0, "fx": [page.evaluate("Plugins.newFx('comp','Барабани: удар')"), page.evaluate("Plugins.newFx('limiter','Master: гучно')")], "notes": drum_notes()}, None, False))
+        duck = page.evaluate("Plugins.newFx('duck','Бас під бочку')")
+        duck["params"]["source"] = "kick"
+        bass = next((p for n, p in presets if "Бас" in n), presets[0][1])
+        cases.append(("fx: sidechain bass under kick", {"id": "bass", "inst": {"type": "synth", "params": bass}, "vol": -4, "pan": 0, "fx": [duck], "notes": [[i * 1.0, 0.95, 36 + (i % 4) * 3, 100] for i in range(8)],
+                      "_extra": [{"id": "kick", "inst": {"type": "drums", "kit": "808", "pads": {}}, "vol": -6, "pan": 0, "notes": [[i * 0.5, 0.25, 36, 120] for i in range(16)]}]}, None, False))
+        gaps = page.evaluate("[Plugins.newFx('transient'), Plugins.newFx('dyneq'), Plugins.newFx('gate'), Plugins.newFx('deess')]")
+        for f in gaps:
+            cases.append((f"fx: {f['type']} with silent gaps", {"id": "gp", "inst": {"type": "synth", "params": keys}, "vol": -3, "pan": 0, "fx": [f], "notes": [[0, 0.5, 60, 100], [4, 0.5, 64, 100], [6.3, 0.5, 67, 110]]}, None, True))
         p_rev = next(f for n, f in fx_cases if n.startswith("reverb"))
         p_eq = next(f for n, f in fx_cases if n.startswith("eq"))
         cases.append(("mix: bus reverb + master eq", {"id": "y", "inst": {"type": "synth", "params": keys}, "vol": -2, "pan": -0.2, "sends": {"b1": -3}, "notes": phrase(48), "_bus_fx": [p_rev], "_master_fx": [p_eq]}, None, False))
@@ -152,7 +172,9 @@ def main():
             track = dict(track)
             bus_fx, master_fx = track.pop("_bus_fx", []), track.pop("_master_fx", [])
             buses = [dict(b, fx=bus_fx) for b in bus] if "mix:" in name else None
+            extra = track.pop("_extra", [])
             plan = plan_for(track, buses, end=max(8.0, max(n[0] + n[1] for n in track["notes"])))
+            plan["tracks"] = [track] + extra
             plan["master"]["fx"] = master_fx
             plan["bpm"] = 120
             plan["project_dir"] = str(tmp)
