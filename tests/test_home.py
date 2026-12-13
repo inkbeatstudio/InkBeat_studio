@@ -70,7 +70,8 @@ def test_beginner_editor_hides_only_existing_controls():
     for l in rules:
         ids |= set(re.findall(r"#([a-z][a-z0-9-]+)", l))
     ids.discard("tab-project")
-    assert {"t-forensic", "dl-midi", "t-mck", "t-ana", "mx-addbus", "s-db", "s-off", "s-qends"} <= ids
+    assert {"t-forensic", "dl-midi", "t-mck", "t-ana", "mx-addbus", "s-db", "s-off", "s-qends", "eq-bands", "tf-minlen-row", "tf-prog-row"} <= ids
+    assert '[data-dt="pitch"]' in css and '[data-dt="ver"]' in css
     for i in ids:
         assert f'id="{i}"' in idx or f'"{i}"' in js or f"'{i}'" in js, i
     home = (UI / "home.js").read_text(encoding="utf-8")

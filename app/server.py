@@ -2233,6 +2233,25 @@ def tasks_cancel(jid):
     return jsonify({"ok": True})
 
 
+@app.get("/api/events")
+def events_list():
+    try:
+        since = int(request.args.get("since") or 0)
+        limit = max(1, min(3000, int(request.args.get("limit") or 1000)))
+    except ValueError:
+        return jsonify({"error": "bad request"}), 400
+    ev = TM.events_since(since, limit)
+    return jsonify({"events": ev, "last": ev[-1]["seq"] if ev else since})
+
+
+@app.get("/api/events/report")
+def events_report():
+    from flask import Response
+
+    name = time.strftime("inkbeat-journal-%Y%m%d-%H%M%S.txt")
+    return Response(TM.report(), mimetype="text/plain; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
 @app.post("/api/tasks/clear")
 def tasks_clear():
     TM.clear_history()

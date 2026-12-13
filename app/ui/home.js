@@ -16,6 +16,13 @@ function applyLevel() {
   $$(".hm-level-desc").forEach((e) => { e.textContent = tr(d[2]); });
   levelMoreButton();
   levelLabels(lvl);
+  if (typeof S !== "undefined" && S) {
+    if (lvl === "beginner" && S.showInfo === undefined) S.showInfo = true;
+    if (lvl === "beginner" && (S.dockTab === "pitch" || S.dockTab === "ver")) {
+      S.dockTab = "fx";
+      if (S.view === "project" && typeof renderDock === "function") renderDock();
+    }
+  }
   setTimeout(() => dispatchEvent(new Event("resize")), 0);
 }
 const LVL_RENAME = [

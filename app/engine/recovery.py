@@ -11,6 +11,17 @@ from .jsonio import read_json, write_json
 
 PREV_EVERY = 60.0
 EVENTS_KEEP = 30
+SAVE_LOG_EVERY = 300.0
+_save_log: dict = {}
+
+
+def _log(msg, sev="info", pdir=None, kind="project"):
+    try:
+        from . import tasks as TM
+
+        TM.event(msg, sev, kind=kind, pid=Path(pdir).name if pdir else None)
+    except Exception:
+        pass
 
 
 def _dir(pdir: Path) -> Path:
@@ -89,6 +100,7 @@ def repair(pdir: Path) -> bool:
     else:
         write_json(f, mix, None)
     _event(pdir, "damaged", source=source, label=label, kept=kept.name if kept else None)
+    _log({"prev": "Файл проєкту пошкоджено — відновлено з попередньої версії", "snapshot": f"Файл проєкту пошкоджено — відновлено зі знімка «{label}»"}.get(source, "Файл проєкту пошкоджено — відновити автоматично не вдалося"), "error" if source is None else "warning", pdir)
     return True
 
 
@@ -113,6 +125,10 @@ def save_mix(pdir: Path, mix: dict) -> None:
             if isinstance(cur, dict):
                 write_json(prev, cur, None)
     write_json(f, mix, None)
+    now = time.time()
+    if now - _save_log.get(str(pdir), 0) >= SAVE_LOG_EVERY:
+        _save_log[str(pdir)] = now
+        _log("Проєкт збережено", "info", pdir)
 
 
 def info(pdir: Path) -> dict:
@@ -140,6 +156,7 @@ def restore_prev(pdir: Path) -> bool:
     X.snapshot(pdir, "Перед відновленням")
     write_json(pdir / "mix.json", j, None)
     os.utime(pdir / "mix.prev.json", None)
+    _log("Відновлено попередню версію проєкту", "info", pdir)
     return True
 
 
