@@ -1783,7 +1783,7 @@ ARR_LOCK = threading.Semaphore(1)
 
 
 def _arr_req(data: dict) -> dict:
-    keys = ("prompt", "preset", "title", "bpm", "key", "meter", "seconds", "energy", "complexity", "humanize", "seed", "exclude", "pump", "sound")
+    keys = ("prompt", "preset", "title", "bpm", "key", "meter", "seconds", "energy", "complexity", "humanize", "seed", "exclude", "pump", "sound", "surprise", "quality", "form_variant")
     req = {k: data.get(k) for k in keys if data.get(k) not in (None, "")}
     if isinstance(req.get("exclude"), list):
         req["exclude"] = [str(x) for x in req["exclude"]][:9]
@@ -1839,24 +1839,36 @@ def arrange_generate():
     except AR.SpecError as e:
         return jsonify({"error": str(e)}), 400
     req["seed"] = first["seed"]
+    exact = bool(data.get("exact"))
+    use_hist = data.get("history", True) is not False
 
     def run(progress):
+        from .engine.arranger import novelty as NV
+
         if not ARR_LOCK.acquire(timeout=1):
             raise RuntimeError("Уже створюється інший проєкт. Дочекайтеся завершення.")
-        out = []
+        out, sigs = [], []
         try:
+            pool = NV.load() if use_hist else []
             for i in range(n):
                 r = dict(req, seed=(req["seed"] + i * 7919) & 0x7FFFFFFF)
                 if n > 1:
                     r["title"] = f"{req.get('title') or first['title']} · варіант {i + 1}"
                 base = i / n
                 pre = f"Варіант {i + 1} з {n}: " if n > 1 else ""
-                progress(base + 0.02 / n, pre + "Складаю форму, гармонію й партії…")
-                spec = AR.generate(r)
+                cand = 1 if exact and i == 0 else None
+                k = cand or AR.engine.CANDIDATES.get(str(req.get("quality") or "studio"), 4)
+                progress(base + 0.02 / n, pre + (f"Складаю й порівнюю {k} варіанти композиції…" if k > 1 else "Складаю форму, гармонію й партії…"))
+                spec = AR.generate_best(r, pool + sigs, cand)
+                sigs.append(spec["signature"])
                 progress(base + 0.15 / n, pre + "Партії готові, перевіряю ноти…")
                 res = AD.commit(spec, lambda f, m=None: progress(base + (0.15 + 0.85 * f) / n, pre + (m or "")))
-                res.update(title=spec["title"], seed=spec["seed"], genre=spec["genre_name"], bpm=spec["bpm"], key=spec["key"]["name"], seconds=spec["actual_seconds"])
+                sel = spec.get("selection") or {}
+                res.update(title=spec["title"], seed=spec["seed"], genre=spec["genre_name"], bpm=spec["bpm"], key=spec["key"]["name"], seconds=spec["actual_seconds"],
+                           candidates=len(sel.get("candidates") or []), hook=sel.get("hook"), novelty=sel.get("novelty"))
                 out.append(res)
+            if use_hist:
+                NV.remember(sigs)
             progress(1.0, "Готово")
             return {"projects": out}
         except BaseException:
@@ -1875,6 +1887,13 @@ def _arr_meta(d: Path) -> tuple[dict, dict]:
     mix = read_json(d / "mix.json", {}) or {}
     meta = (mix.get("arr") or {}).get("meta")
     return mix, meta
+
+
+@app.post("/api/arrange/history/clear")
+def arrange_history_clear():
+    from .engine.arranger import novelty as NV
+
+    return jsonify({"ok": True, "removed": NV.clear()})
 
 
 @app.post("/api/project/<pid>/arrange/regen")

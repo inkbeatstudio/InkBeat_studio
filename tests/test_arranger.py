@@ -256,7 +256,7 @@ def test_humanize_bounded_and_no_negative_starts():
     s0 = _gen(preset="Лоу-фай хіп-хоп", seconds=40, humanize=0.0)
     d0 = next(t for t in s0["tracks"] if t["role"] == "chords")["notes"]
     d1 = next(t for t in s["tracks"] if t["role"] == "chords")["notes"]
-    shifts = [abs(x["start_tick"] - y["start_tick"]) for x, y in zip(d0, d1) if x["pitch"] == y["pitch"]]
+    shifts = [min(abs(x["start_tick"] - y["start_tick"]) for y in d1 if y["pitch"] == x["pitch"]) for x in d0]
     assert shifts and max(shifts) <= 960 // 4
 
 
@@ -301,8 +301,9 @@ def test_compound_meters(num, pre):
     kicks = {n["start_tick"] % bar for n in dr if n["pitch"] in (35, 36)}
     assert 0 in {round(k / 120) * 120 for k in kicks}
     pulses = [k for k in range(0, bar, 1440)]
-    near = sum(1 for n in dr if n["pitch"] in (36, 38) and min(abs(n["start_tick"] % bar - p) for p in pulses + [bar]) <= 60)
-    assert near >= 0.6 * sum(1 for n in dr if n["pitch"] in (36, 38))
+    main = [n for n in dr if n["pitch"] in (36, 38) and n["velocity"] >= 60]
+    near = sum(1 for n in main if min(abs(n["start_tick"] % bar - p) for p in pulses + [bar]) <= 60)
+    assert near >= 0.6 * len(main)
     assert not s["report"]["issues"]
     assert _gen(preset=pre, meter=[num, 8], seconds=45)["tracks"] == s["tracks"]
 
@@ -518,3 +519,83 @@ def test_wobble_bass_automation():
     inside = [v for b, v in cut if a <= b < z]
     assert len(inside) >= drop["bars"] * 4 and min(inside) < 400 and max(inside) > 2000
     assert cut == sorted(cut)
+
+
+def test_prompt_parser_durations_exclusions_hook_first():
+    from app.engine.arranger import prompt as PP
+
+    assert PP.parse("Трап 2 хв 30 сек без хору") == {"seconds": 150.0, "exclude": ["pad"]}
+    assert PP.parse("реп 2:45")["seconds"] == 165
+    assert PP.parse("2 хвилини і 10 секунд")["seconds"] == 130
+    assert PP.parse("repeated hook at the start and end")["hook_first"]
+    assert PP.parse("почати з приспіву")["hook_first"]
+    s = _gen(preset="Трап", prompt="hook at the start", seconds=150, seed=3)
+    assert "chorus" in [x["kind"] for x in s["sections"][:2]]
+
+
+def test_composition_diversity_across_seeds():
+    forms, progs, grooves, keys = set(), set(), set(), set()
+    for sd in range(1, 41):
+        s = _gen(preset="Український поп-хіт", seconds=150, seed=sd)
+        forms.add(tuple(x["kind"] for x in s["sections"]))
+        progs.add(tuple(c["label"] for c in s["chords"][:8]))
+        keys.add(s["key"]["name"])
+        bar = 4 * s["ppq"]
+        sec = next(x for x in s["sections"] if x["kind"] == "chorus")
+        dr = next(t for t in s["tracks"] if t["role"] == "drums")["notes"]
+        grooves.add(frozenset((n["pitch"], round(((n["start_tick"] - sec["start_tick"]) % (2 * bar)) / 240)) for n in dr if sec["start_tick"] <= n["start_tick"] < sec["start_tick"] + 2 * bar))
+    assert len(forms) >= 3 and len(progs) >= 20 and len(grooves) >= 15 and len(keys) >= 6
+
+
+def test_candidate_selection_and_exact_reproduction():
+    from app.engine import arranger as A
+
+    best = A.generate_best({"preset": "Трап", "seconds": 60, "seed": 21}, [], 4)
+    sel = best["selection"]
+    assert len(sel["candidates"]) == 4 and sel["chosen"] == best["seed"]
+    assert max(c["total"] for c in sel["candidates"]) == next(c["total"] for c in sel["candidates"] if c["seed"] == best["seed"])
+    again = A.generate_best({"preset": "Трап", "seconds": 60, "seed": best["seed"]}, [], 1)
+    assert again["tracks"] == best["tracks"]
+
+
+def test_surprise_me_varies_genre_and_stays_valid():
+    from app.engine import arranger as A
+
+    genres = set()
+    for sd in range(1, 13):
+        s = A.generate({"surprise": True, "seed": sd, "seconds": 60})
+        genres.add(s["genre"])
+        assert not s["report"]["issues"] and s["tracks"]
+    assert len(genres) >= 6
+
+
+def test_novelty_history_avoids_repeats(monkeypatch, tmp_path):
+    from app.engine import arranger as A
+    from app.engine.arranger import novelty as NV
+
+    monkeypatch.setattr(NV, "history_path", lambda: tmp_path / "hist.json")
+    first = A.generate({"preset": "Трап", "seconds": 60, "seed": 8})
+    sig = NV.signature(first)
+    assert NV.similarity(sig, sig) == 1.0
+    NV.remember([sig])
+    assert len(NV.load()) == 1
+    pool = NV.load()
+    best = A.generate_best({"preset": "Трап", "seconds": 60, "seed": 8}, pool, 4)
+    assert best["seed"] != 8 and best["selection"]["novelty"] > 0.2
+    assert NV.clear() == 1 and NV.load() == []
+
+
+def test_api_generate_quality_and_history(monkeypatch, tmp_path):
+    from app.engine.arranger import novelty as NV
+
+    monkeypatch.setattr(NV, "history_path", lambda: tmp_path / "hist.json")
+    _no_audio_path(monkeypatch)
+    c = _client()
+    job = c.post("/api/arrange/generate", json={"preset": "Трап", "seconds": 30, "quality": "fast"}, headers=OWN).get_json()["job"]
+    res = _wait(c, job)
+    assert res["status"] == "done" and res["result"]["projects"][0]["candidates"] == 1
+    job = c.post("/api/arrange/generate", json={"surprise": True, "seconds": 30, "quality": "studio"}, headers=OWN).get_json()["job"]
+    res = _wait(c, job)
+    assert res["status"] == "done" and res["result"]["projects"][0]["candidates"] == 4
+    assert len(NV.load()) == 2
+    assert c.post("/api/arrange/history/clear", headers=OWN).get_json()["removed"] == 2

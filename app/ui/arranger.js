@@ -43,7 +43,12 @@ function arrPanelHtml(st) {
     </div>
     <div class="sg-chips sga-roles"><span class="muted small">Партії</span>${ARG.roles.map(([k, n]) => `<button class="chip ${off.has(k) ? "" : "on"}" data-arole="${k}" data-hint="${escapeHtml(tr("Натисніть, щоб увімкнути або вимкнути цю партію"))}">${escapeHtml(n)}</button>`).join("")}</div>
     <label class="sga-voc" data-hint="Гібрид: після створення проєкту відкриється вікно, де можна написати текст і вибрати голос. Модуль «Генерація пісень» заспіває його поверх вашого аранжування, а вокал стане окремою аудіодоріжкою — усі інші партії залишаться MIDI"><input type="checkbox" id="sga-voc" ${a.vocal ? "checked" : ""}> Додати вокал аудіодоріжкою (гібрид)</label>
-    <div class="sga-actions"><button class="btn ghost sm" id="sga-plan" data-hint="Показати форму, акорди й інструменти до створення проєкту">Переглянути план</button><span class="muted small" id="sga-planinfo"></span></div>
+    <div class="sg-row sga-q">
+      <label data-hint="Скільки варіантів композиції скласти й порівняти перед вибором найкращого. Швидко — один варіант. Студія — 4. Максимум — 10, трохи довше">Якість <select id="sga-quality"><option value="fast">${tr("Швидко")}</option><option value="studio" ${(a.quality || "studio") === "studio" ? "selected" : ""}>${tr("Студія")}</option><option value="ultimate" ${a.quality === "ultimate" ? "selected" : ""}>${tr("Максимум")}</option></select></label>
+      <label class="sga-voc" data-hint="InkBeat пам'ятає короткі описи ваших попередніх композицій (лише на цьому комп'ютері) і відкидає варіанти, надто схожі на них"><input type="checkbox" id="sga-hist" ${a.history === false ? "" : "checked"}> ${tr("Не повторювати попередні ідеї")}</label>
+      <button class="btn ghost sm" id="sga-hclear" data-hint="Забути описи попередніх композицій. Самі проєкти не видаляються">${tr("Очистити історію ідей")}</button>
+    </div>
+    <div class="sga-actions"><button class="btn ghost sm" id="sga-plan" data-hint="Показати форму, акорди й інструменти до створення проєкту">Переглянути план</button><button class="btn sm" id="sga-surprise" data-hint="Один натиск: InkBeat сам вибере жанр, настрій, темп, тональність, форму й інструменти та створить редагований проєкт. Тривалість, якість і кількість варіантів беруться з налаштувань вище">Здивуй мене</button><span class="muted small" id="sga-planinfo"></span></div>
     <div id="sga-preview" class="sga-preview" hidden></div>
   </div>`;
 }
@@ -51,17 +56,22 @@ function arrPanelHtml(st) {
 function arrRequest(st, m) {
   const a = st.arr || (st.arr = {});
   Object.assign(a, { meter: $("#sga-meter", m).value, energy: +$("#sga-energy", m).value, complexity: +$("#sga-complex", m).value, humanize: +$("#sga-human", m).value,
-    variants: +$("#sga-var", m).value, sound: $("#sga-sound", m).value, vocal: $("#sga-voc", m).checked, exclude: ARG.roles.map(([k]) => k).filter((k) => !$(`[data-arole="${k}"]`, m).classList.contains("on")) });
+    variants: +$("#sga-var", m).value, sound: $("#sga-sound", m).value, quality: $("#sga-quality", m).value, history: $("#sga-hist", m).checked, vocal: $("#sga-voc", m).checked, exclude: ARG.roles.map(([k]) => k).filter((k) => !$(`[data-arole="${k}"]`, m).classList.contains("on")) });
   const preset = st.preset != null && typeof SG_PRESETS !== "undefined" ? SG_PRESETS[st.preset].n : null;
   const seedV = $("#sgg-seed", m).value;
   return { prompt: $("#sgg-prompt", m).value.trim(), preset, title: $("#sgg-title", m).value.trim(), bpm: +$("#sgg-bpm", m).value || null, key: $("#sgg-key", m).value || null,
     seconds: +$("#sgg-dur", m).value, meter: arrMeterVal(a.meter).split("/").map(Number), energy: a.energy, complexity: a.complexity, humanize: a.humanize, variants: a.variants, sound: a.sound, exclude: a.exclude,
-    seed: seedV === "" ? null : +seedV };
+    quality: a.quality, history: a.history, seed: seedV === "" ? null : +seedV, exact: seedV !== "" };
 }
 
 function arrBind(st, m) {
   $$("[data-arole]", m).forEach((b) => b.onclick = () => { b.classList.toggle("on"); $("#sga-preview", m).hidden = true; });
   $("#sga-plan", m).onclick = () => arrPreview(st, m);
+  $("#sga-surprise", m).onclick = () => arrGo(st, m, true);
+  $("#sga-hclear", m).onclick = async () => {
+    const r = await api.post("/api/arrange/history/clear", {}).catch((e) => ({ error: e.message }));
+    toast(r.error ? r.error : `${tr("Історію ідей очищено")}: ${r.removed}.`, !!r.error);
+  };
 }
 
 async function arrPreview(st, m) {
@@ -130,10 +140,11 @@ function arrMeterVal(v) {
   return ["2/4", "3/4", "4/4", "5/4", "7/4", "6/8", "12/8"].includes(v) ? v : "4/4";
 }
 
-async function arrGo(st, m) {
-  const req = arrRequest(st, m);
-  if (!req.prompt && req.preset == null) return toast("Опишіть стиль або виберіть готовий стиль.", true);
-  if (st.arrSeed && req.seed == null && !$("#sga-preview", m).hidden) req.seed = st.arrSeed;
+async function arrGo(st, m, surprise = false) {
+  let req = arrRequest(st, m);
+  if (surprise) req = { ...req, prompt: "", preset: null, title: req.title, bpm: null, key: null, meter: [4, 4], energy: null, complexity: null, exclude: [], surprise: true, seed: null, exact: false };
+  else if (!req.prompt && req.preset == null) return toast("Опишіть стиль або виберіть готовий стиль, або натисніть «Здивуй мене».", true);
+  if (!surprise && st.arrSeed && req.seed == null && !$("#sga-preview", m).hidden) { req.seed = st.arrSeed; req.exact = true; }
   const res = $("#sgg-res", m);
   res.hidden = true;
   let jid = null, stop = false;
@@ -157,7 +168,7 @@ async function arrGo(st, m) {
     const list = j.result.projects;
     const warn = list.flatMap((p) => p.fallbacks || []);
     res.innerHTML = `<b>${tr("Готово")}: ${list.length === 1 ? tr("проєкт створено") : `${list.length} ${tr("проєкти")}`}</b>
-      ${list.map((p, i) => `<div class="sga-res-row"><span>${escapeHtml(p.title)} <span class="muted small">${escapeHtml(tr(p.genre))} · ${p.bpm} BPM · ${escapeHtml(p.key)} · №${p.seed}</span></span><button class="btn ${i === 0 ? "primary" : "ghost"} sm" data-open="${escapeHtml(p.pid)}">${tr("Відкрити")}</button></div>`).join("")}
+      ${list.map((p, i) => `<div class="sga-res-row"><span>${escapeHtml(p.title)} <span class="muted small">${escapeHtml(tr(p.genre))} · ${p.bpm} BPM · ${escapeHtml(p.key)} · №${p.seed}${p.candidates > 1 ? ` · ${tr("найкращий із")} ${p.candidates}` : ""}</span></span><button class="btn ${i === 0 ? "primary" : "ghost"} sm" data-open="${escapeHtml(p.pid)}">${tr("Відкрити")}</button></div>`).join("")}
       ${warn.length ? `<details class="muted small"><summary>${tr("Що замінено")} (${warn.length})</summary>${[...new Set(warn)].map((w) => `<div>${escapeHtml(tr(w))}</div>`).join("")}</details>` : ""}`;
     res.hidden = false;
     $$("[data-open]", res).forEach((b) => b.onclick = () => arrOpen(b.dataset.open, m, st));

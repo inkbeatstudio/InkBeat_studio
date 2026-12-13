@@ -8,8 +8,38 @@ from .profiles import PROG
 SECTION_PROG = {"intro": 0, "verse": 0, "prechorus": 2, "build": 2, "chorus": 1, "drop": 1, "breakdown": 2, "bridge": 3, "outro": 0}
 
 
+SUBS = {
+    "minor": {"VI": ["iv"], "VII": ["v"], "III": ["VII"], "iv": ["VI"]},
+    "major": {"IV": ["ii"], "vi": ["iii"], "V": ["iii"], "iii": ["V"]},
+}
+BORROW = {"minor": ("V", 0.25), "major": ("iv", 0.18)}
+
+
+def vary(prog: list, mode: str, rng: random.Random) -> list:
+    out = list(prog)
+    m = "minor" if mode == "minor" else "major"
+    if len(out) >= 4 and rng.random() < 0.3:
+        k = rng.randrange(1, len(out))
+        if out[k] not in ("V", "ii°"):
+            out = out[k:] + out[:k]
+    if rng.random() < 0.4:
+        idx = [i for i in range(1, len(out)) if out[i] in SUBS[m]]
+        if idx:
+            i = rng.choice(idx)
+            out[i] = rng.choice(SUBS[m][out[i]])
+    tok, p = BORROW[m]
+    if rng.random() < p and tok not in out:
+        if m == "minor":
+            out[-1] = tok
+        elif "IV" in out:
+            j = max(i for i, x in enumerate(out) if x == "IV")
+            if j == len(out) - 1 or len(out) >= 4:
+                out[j] = tok
+    return out
+
+
 def choose_progressions(profile: dict, mode: str, rng: random.Random) -> dict:
-    bank = PROG[profile["prog"]["minor" if mode == "minor" else "major"]]
+    bank = [vary(p, mode, rng) for p in PROG[profile["prog"]["minor" if mode == "minor" else "major"]]]
     order = list(range(len(bank)))
     rng.shuffle(order)
     picks = {}

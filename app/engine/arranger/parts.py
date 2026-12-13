@@ -96,6 +96,10 @@ def drums(C: Ctx, s: dict, nxt: dict | None, groove: dict, pick: int) -> list:
                     v = 78
                 if lane in ("p", "z", "l"):
                     v = 70 if i % 4 else 82
+                if lane == "g":
+                    if sparse or e < 0.45:
+                        continue
+                    v = 34 + (i % 3) * 4
                 if sparse:
                     v = int(v * 0.85)
                 v = int(v * (0.86 + 0.18 * e))

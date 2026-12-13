@@ -53,6 +53,46 @@ FORMS = {
     "ballad": [("intro", 0.25), ("verse", 0.4), ("chorus", 0.75), ("verse", 0.5), ("chorus", 0.85), ("bridge", 0.6), ("chorus", 1.0), ("outro", 0.25)],
 }
 
+FORM_VARIANTS = {
+    "song": [
+        FORMS["song"],
+        [("intro", 0.30), ("verse", 0.50), ("chorus", 0.95), ("verse", 0.55), ("chorus", 1.0), ("bridge", 0.55), ("chorus", 1.0), ("outro", 0.30)],
+        [("intro", 0.30), ("verse", 0.50), ("prechorus", 0.65), ("chorus", 0.95), ("verse", 0.55), ("prechorus", 0.70), ("chorus", 1.0), ("breakdown", 0.40), ("chorus", 1.0), ("outro", 0.30)],
+        [("intro", 0.35), ("chorus", 0.80), ("verse", 0.55), ("prechorus", 0.70), ("chorus", 1.0), ("bridge", 0.50), ("chorus", 1.0), ("outro", 0.30)],
+    ],
+    "beat": [
+        FORMS["beat"],
+        [("intro", 0.35), ("chorus", 0.90), ("verse", 0.75), ("chorus", 0.95), ("verse", 0.80), ("chorus", 1.0), ("outro", 0.30)],
+        [("intro", 0.35), ("verse", 0.75), ("chorus", 0.95), ("verse", 0.80), ("bridge", 0.50), ("chorus", 1.0), ("outro", 0.30)],
+        [("intro", 0.30), ("verse", 0.70), ("verse", 0.75), ("chorus", 0.95), ("breakdown", 0.40), ("verse", 0.80), ("chorus", 1.0), ("outro", 0.30)],
+    ],
+    "club": [
+        FORMS["club"],
+        [("intro", 0.35), ("breakdown", 0.30), ("build", 0.6), ("drop", 1.0), ("breakdown", 0.35), ("build", 0.7), ("drop", 1.0), ("outro", 0.35)],
+        [("intro", 0.35), ("drop", 0.8), ("breakdown", 0.35), ("build", 0.75), ("drop", 1.0), ("outro", 0.35)],
+    ],
+    "bass": [
+        FORMS["bass"],
+        [("intro", 0.3), ("build", 0.65), ("drop", 1.0), ("breakdown", 0.3), ("build", 0.75), ("drop", 1.0), ("breakdown", 0.35), ("drop", 1.0), ("outro", 0.3)],
+        [("intro", 0.3), ("breakdown", 0.3), ("build", 0.7), ("drop", 1.0), ("breakdown", 0.3), ("build", 0.8), ("drop", 1.0), ("outro", 0.3)],
+    ],
+    "chill": [
+        FORMS["chill"],
+        [("intro", 0.3), ("verse", 0.55), ("chorus", 0.75), ("bridge", 0.5), ("verse", 0.6), ("chorus", 0.8), ("outro", 0.3)],
+        [("intro", 0.3), ("chorus", 0.7), ("verse", 0.55), ("chorus", 0.8), ("bridge", 0.5), ("chorus", 0.8), ("outro", 0.3)],
+    ],
+    "cine": [
+        FORMS["cine"],
+        [("intro", 0.2), ("build", 0.6), ("chorus", 0.95), ("breakdown", 0.4), ("verse", 0.5), ("build", 0.8), ("chorus", 1.0), ("outro", 0.25)],
+    ],
+    "ballad": [
+        FORMS["ballad"],
+        [("intro", 0.25), ("verse", 0.4), ("verse", 0.5), ("chorus", 0.8), ("bridge", 0.6), ("chorus", 1.0), ("outro", 0.25)],
+        [("intro", 0.25), ("verse", 0.4), ("prechorus", 0.55), ("chorus", 0.8), ("verse", 0.5), ("prechorus", 0.6), ("chorus", 0.9), ("bridge", 0.6), ("chorus", 1.0), ("outro", 0.25)],
+    ],
+}
+HOOK_FIRST = {"song": 3, "beat": 1, "chill": 2}
+
 ACTIVE = {
     "song": {"intro": ["chords", "pad", "lead"], "verse": ["drums", "bass", "chords", "lead"], "prechorus": ["drums", "bass", "chords", "pad", "arp", "fx"],
              "chorus": ["drums", "perc", "bass", "chords", "pad", "lead", "arp", "counter", "fx"], "bridge": ["chords", "pad", "bass", "lead"],

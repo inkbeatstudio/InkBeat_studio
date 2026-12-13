@@ -11,7 +11,7 @@ from . import parts as PT
 from . import profiles as PR
 from . import prompt as PP
 from . import theory as T
-from .grooves import lanes
+from .grooves import lanes, mutate
 
 LEAD_RANGE = {"trap": (72, 89), "ballad": (62, 81), "theme": (53, 74), "oriental": (64, 84), "phonk": (72, 88), "rock": (59, 81), "soul": (62, 81),
               "folk": (64, 86), "latin": (64, 86), "hypno": (60, 79), "anthem": (65, 86), "hook": (63, 84), "pop": (62, 81)}
@@ -24,14 +24,24 @@ def _clamp(x, lo, hi):
 def resolve(req: dict) -> dict:
     text = str(req.get("prompt") or "")[: K.LIMITS["prompt"]]
     parsed = PP.parse(text)
-    pid = PR.match(text, req.get("preset") or req.get("profile"))
-    prof = PR.get(pid)
     seed = int(req.get("seed") if req.get("seed") not in (None, "") else random.randrange(1, 2 ** 31 - 1)) & 0x7FFFFFFF
+    surprise = bool(req.get("surprise")) and not text.strip() and not (req.get("preset") or req.get("profile"))
+    rs = random.Random(seed ^ 0x53555250)
+    pid = rs.choice(sorted(PR.PROFILES)) if surprise else PR.match(text, req.get("preset") or req.get("profile"))
+    prof = PR.get(pid)
+    if surprise:
+        req = {**req, "energy": req.get("energy") if req.get("energy") is not None else round(rs.uniform(0.5, 0.95), 2),
+               "complexity": req.get("complexity") if req.get("complexity") is not None else round(rs.uniform(0.35, 0.8), 2)}
     rng = random.Random(seed)
     bpm_given = req.get("bpm") or parsed.get("bpm")
     key_txt = req.get("key") or parsed.get("key")
     if key_txt in (None, "", "auto"):
-        key_txt = rng.choice(prof["keys"])
+        rk = random.Random(seed ^ 0x6B657973)
+        if rk.random() < 0.55:
+            key_txt = rk.choice(prof["keys"])
+        else:
+            names = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
+            key_txt = f"{rk.choice(names)} {rk.choice(prof['modes'])}"
     tonic, mode = T.parse_key(key_txt, (9, prof["modes"][0]))
     meter = req.get("meter")
     if parsed.get("meter") and (not meter or list(meter) in ([4, 4], [4])):
@@ -73,8 +83,18 @@ def plan(req: dict) -> dict:
     bars = F.bars_for(r["seconds"], r["bpm"], bpb)
     bars = int(_clamp(bars, *K.LIMITS["bars"]))
     custom = None
-    if r["parsed"].get("drops") == 2 and prof.get("form") not in ("club", "bass"):
+    fk = prof.get("form", "song")
+    variants = PR.FORM_VARIANTS.get(fk) or [PR.FORMS.get(fk) or PR.FORMS["song"]]
+    want = req.get("form_variant")
+    if want is None and r["parsed"].get("hook_first") and fk in PR.HOOK_FIRST:
+        want = PR.HOOK_FIRST[fk]
+    if want is None:
+        want = random.Random(r["seed"] ^ 0x666F726D).randrange(len(variants))
+    want = int(want) % len(variants)
+    custom = variants[want]
+    if r["parsed"].get("drops") == 2 and fk not in ("club", "bass"):
         custom = PR.FORMS["bass"]
+        want = -1
     if bpb == 2 and bars >= 16:
         secs = F.plan_form(prof.get("form", "song"), bars // 2, r["energy"], custom)
         for x in secs:
@@ -89,7 +109,7 @@ def plan(req: dict) -> dict:
     chords = H.build_chords(secs, prof, r["tonic"], r["mode"], bpb, ppq, rng, req.get("locked_chords"))
     total = bars * bar
     spec = {"schema_version": K.SCHEMA_VERSION, "engine": K.ENGINE_VERSION, "title": r["title"], "seed": r["seed"], "prompt": r["prompt"],
-            "genre": r["profile_id"], "genre_name": prof["name"], "arch": prof["arch"], "bpm": r["bpm"], "meter": {"numerator": bpb, "denominator": 4},
+            "genre": r["profile_id"], "genre_name": prof["name"], "arch": prof["arch"], "form_variant": want, "bpm": r["bpm"], "meter": {"numerator": bpb, "denominator": 4},
             "key": {"tonic": r["tonic"], "mode": r["mode"], "name": T.key_name(r["tonic"], r["mode"])}, "target_seconds": r["seconds"],
             "actual_seconds": round(total / ppq * 60.0 / r["bpm"], 2), "total_ticks": total, "ppq": ppq, "energy": r["energy"], "complexity": r["complexity"],
             "humanize": r["humanize"], "exclude": r["exclude"], "pump": r["pump"], "sound": r["sound"], "sections": sections, "chords": chords, "tracks": [], "assets": [],
@@ -191,7 +211,7 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
                 C.kicks.setdefault(t // C.bar, []).append(t)
     keep_drums = roles is not None and "drums" not in roles
     drng = random.Random(spec["seed"] ^ 0x5bd1e995) if keep_drums else rng
-    groove = lanes(prof["drums"])
+    groove = mutate(lanes(prof["drums"]), random.Random(spec["seed"] ^ 0x67726F6F), prof.get("drums"))
     act = active_roles(spec, prof)
     want = [r for r in K.ROLES if (roles is None or r in roles) and r not in spec["exclude"]]
     notes = {r: [] for r in K.ROLES}
@@ -312,6 +332,27 @@ def _clean(ns: list, role: str, total: int, ppq: int) -> list:
             if j < len(ns) and ns[i][0] + ns[i][1] > ns[j][0]:
                 ns[i][1] = max(10, ns[j][0] - ns[i][0] - 4)
     return [[int(a), int(b), int(c), int(d)] for a, b, c, d in ns]
+
+
+CANDIDATES = {"fast": 1, "studio": 4, "ultimate": 10}
+
+
+def generate_best(req: dict, pool: list | None = None, candidates: int | None = None) -> dict:
+    from . import novelty as NV
+
+    n = max(1, min(16, int(candidates or CANDIDATES.get(str(req.get("quality") or "studio"), 4))))
+    base = plan(req)["seed"]
+    best, tried = None, []
+    for i in range(n):
+        spec = generate(dict(req, seed=(base + i * 104729) & 0x7FFFFFFF))
+        sc = NV.score(spec, pool or [])
+        tried.append({"seed": spec["seed"], "total": sc["total"], "hook": sc["hook"], "novelty": sc["novelty"]})
+        if best is None or sc["total"] > best[1]["total"]:
+            best = (spec, sc)
+    spec, sc = best
+    spec["selection"] = {"candidates": tried, "chosen": spec["seed"], "hook": sc["hook"], "novelty": sc["novelty"], "contour": sc["contour"]}
+    spec["signature"] = sc["sig"]
+    return spec
 
 
 def generate(req: dict) -> dict:

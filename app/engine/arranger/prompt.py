@@ -5,7 +5,7 @@ import re
 UA_NOTES = {"до": 0, "ре": 2, "мі": 4, "фа": 5, "соль": 7, "сіль": 7, "ля": 9, "сі": 11}
 ROLE_WORDS = {
     "drums": ("барабан", "ударн", "drums", "drum"), "bass": ("бас", "bass", "808"), "lead": ("мелоді", "лід", "lead", "melody"),
-    "pad": ("пад", "pad"), "arp": ("арпедж", "arp"), "chords": ("акорд", "піаніно", "гітар", "chords", "piano", "guitar"),
+    "pad": ("пад", "pad", "хор", "choir"), "arp": ("арпедж", "arp"), "chords": ("акорд", "піаніно", "гітар", "chords", "piano", "guitar"),
     "perc": ("перкус", "perc", "шейкер"), "counter": ("струнн", "strings", "контрмелод"), "fx": ("райзер", "ефект", "переход", "fx", "riser"),
 }
 
@@ -28,10 +28,13 @@ def parse(text: str) -> dict:
             pc = (UA_NOTES[m.group(1)] + (1 if m.group(2) == "дієз" else -1 if m.group(2) == "бемоль" else 0)) % 12
             names = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
             out["key"] = f"{names[pc]} {'minor' if m.group(3) == 'мінор' else 'major'}"
-    m = re.search(r"(\d+(?:[.,]\d+)?)\s*(хв|min|хвилин)", low)
-    if m:
-        out["seconds"] = float(m.group(1).replace(",", ".")) * 60
-    m2 = re.search(r"(\d{1,3})\s*(с|сек|секунд|s|sec)\b", low)
+    m = re.search(r"\b(\d{1,2}):([0-5]\d)\b", low)
+    if m and not re.search(r"\b\d{1,2}:[0-5]\d\s*(?:am|pm|год)", low):
+        out["seconds"] = int(m.group(1)) * 60 + int(m.group(2))
+    m = re.search(r"(\d+(?:[.,]\d+)?)\s*(хв|min|хвилин)\w*\.?(?:\s*(?:і|та|and)?\s*(\d{1,2})\s*(с|сек|секунд|s|sec)\w*)?", low)
+    if m and "seconds" not in out:
+        out["seconds"] = float(m.group(1).replace(",", ".")) * 60 + (float(m.group(3)) if m.group(3) else 0)
+    m2 = re.search(r"(\d{1,3})\s*(с|сек|секунд|s|sec)\w*\b", low)
     if m2 and "seconds" not in out:
         out["seconds"] = float(m2.group(1))
     m = re.search(r"\b(12|[2-7])\s*/\s*([248])\b", low)
@@ -53,6 +56,8 @@ def parse(text: str) -> dict:
                 break
     if excl:
         out["exclude"] = sorted(set(excl))
+    if re.search(r"hook (?:at|in) the (?:start|beginning)|start(?:s|ing)? with (?:the |a )?(?:hook|chorus)|hook first|з приспіву|почина\w* з (?:приспіву|хука|хуку)|хук на початку|приспів на початку", low):
+        out["hook_first"] = True
     m = re.search(r"(?:два|2|two)\s+(?:дропи|drops)", low)
     if m:
         out["drops"] = 2
