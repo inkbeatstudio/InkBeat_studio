@@ -58,6 +58,34 @@ def _resolve_sample(spec: str, project_dir: Path) -> str:
     return str(f) if f else ""
 
 
+def _wav_path(path: str) -> str:
+    if not path or path.lower().endswith(".wav"):
+        return path
+    import hashlib
+
+    src = Path(path)
+    try:
+        st = src.stat()
+    except OSError:
+        return ""
+    from . import project as P
+
+    cache = P.workspace() / "_native_cache"
+    cache.mkdir(parents=True, exist_ok=True)
+    out = cache / (hashlib.sha1(f"{src.resolve()}|{st.st_mtime_ns}|{st.st_size}".encode()).hexdigest()[:20] + ".wav")
+    if not out.exists():
+        import soundfile as sf
+
+        try:
+            x, sr = sf.read(str(src), dtype="float32", always_2d=True)
+        except Exception:
+            return ""
+        tmp = out.with_suffix(".tmp")
+        sf.write(str(tmp), x, sr, subtype="FLOAT", format="WAV")
+        tmp.replace(out)
+    return str(out)
+
+
 def _resolve_audio(key: str, project_dir: Path) -> str:
     name = Path(key).name
     if not name:
@@ -81,8 +109,25 @@ def prepare(plan: dict, project_dir: Path) -> dict:
         inst = t.get("inst")
         if isinstance(inst, dict) and inst.get("type") == "multi":
             inst = dict(inst)
-            inst["zones"] = [dict(z, path=_resolve_sample(str(z.get("file") or ""), project_dir)) for z in inst.get("zones") or []]
+            inst["zones"] = [dict(z, path=_wav_path(_resolve_sample(str(z.get("file") or ""), project_dir))) for z in inst.get("zones") or []]
             t["inst"] = inst
+        if isinstance(t.get("voices"), list):
+            cache: dict[str, str] = {}
+            voices = []
+            for v in t["voices"]:
+                v = dict(v)
+                nodes = []
+                for nd in v.get("nodes") or []:
+                    b = nd.get("buf")
+                    if isinstance(b, dict) and b.get("spec"):
+                        sp = str(b["spec"])
+                        if sp not in cache:
+                            cache[sp] = _wav_path(_resolve_sample(sp, project_dir))
+                        nd = dict(nd, buf=dict(b, path=cache[sp]))
+                    nodes.append(nd)
+                v["nodes"] = nodes
+                voices.append(v)
+            t["voices"] = voices
         a = t.get("audio")
         if isinstance(a, dict):
             a = dict(a)
@@ -132,6 +177,7 @@ _UA = [
     (r"^(.+): no instrument$", "«{n}»: інструмент не вибрано"),
     (r"^(.+): synth preset without parameters$", "«{n}»: у синтезатора немає параметрів"),
     (r"^(.+): custom drum pad samples are rendered with the synthesized kit$", "«{n}»: власні семпли ударних поки замінено синтезованими"),
+    (r"^(.+): drum kit '(.*)' is rendered with the synthesized acoustic kit$", "«{n}»: набір ударних «{1}» поки замінено синтезованим акустичним"),
     (r"^(.+): song drum kit is rendered with the synthesized acoustic kit$", "«{n}»: ударні з пісні поки замінено синтезованим акустичним набором"),
     (r"^(.+): instrument type '(.*)' is not supported by the native renderer yet$", "«{n}»: тип інструмента «{1}» нативне ядро ще не підтримує"),
     (r"^(.+): pitch bend and modulation are not rendered natively yet$", "«{n}»: зсув висоти й модуляцію поки не враховано"),

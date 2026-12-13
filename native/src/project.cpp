@@ -191,8 +191,60 @@ static size_t countEffects(const json& j) {
     return n;
 }
 
+static VoiceParam voiceParam(const json& j, double def) {
+    VoiceParam p;
+    p.value = def;
+    if (!j.is_object()) return p;
+    if (j.contains("v") && j["v"].is_number()) p.value = j["v"].get<double>();
+    for (const auto& e : j.value("ev", json::array())) {
+        if (!e.is_array() || e.empty() || !e[0].is_string()) continue;
+        const std::string k = e[0].get<std::string>();
+        auto at = [&](size_t i) { return e.size() > i && e[i].is_number() ? e[i].get<double>() : 0.0; };
+        if (k.empty()) continue;
+        p.events.push_back({k[0], at(1), at(2), at(3)});
+    }
+    return p;
+}
+
+static Voice voiceFromJson(const json& v) {
+    Voice out;
+    for (const auto& n : v.value("nodes", json::array())) {
+        VoiceNode vn;
+        vn.type = str(n, "t");
+        vn.wave = str(n, "wave", "sine");
+        vn.filter = str(n, "type", "lowpass");
+        vn.f = voiceParam(n.value("f", json()), vn.type == "osc" ? 440 : 350);
+        vn.d = voiceParam(n.value("d", json()), 0);
+        vn.q = voiceParam(n.value("q", json()), 1);
+        vn.g = voiceParam(n.value("g", json()), vn.type == "bq" ? 0 : 1);
+        vn.p = voiceParam(n.value("p", json()), 0);
+        vn.rate = voiceParam(n.value("rate", json()), 1);
+        vn.start = num(n, "start", 0);
+        vn.stop = num(n, "stop", 1e9);
+        vn.off = num(n, "off", 0);
+        vn.dur = n.contains("dur") && n["dur"].is_number() ? n["dur"].get<double>() : -1;
+        vn.loop = n.value("loop", false);
+        vn.loopStart = num(n, "ls", 0);
+        vn.loopEnd = num(n, "le", 0);
+        vn.curve = static_cast<int>(num(n, "curve", -1));
+        if (n.contains("buf") && n["buf"].is_object()) {
+            const json& b = n["buf"];
+            vn.path = str(b, "path");
+            vn.bufRate = num(b, "sr", 44100);
+            vn.bufLen = static_cast<size_t>(num(b, "len", 0));
+            vn.bufCh = static_cast<int>(num(b, "ch", 1));
+            vn.noise = b.value("noise", true);
+        }
+        out.nodes.push_back(vn);
+    }
+    for (const auto& e : v.value("edges", json::array()))
+        if (e.is_array() && e.size() >= 2) out.edges.push_back({e[0].get<int>(), e[1].get<int>()});
+    return out;
+}
+
 static Note noteFromJson(const json& n) {
     Note out{n[0].get<double>(), n[1].get<double>(), n[2].get<int>(), n[3].get<double>()};
+    if (n.size() >= 5 && n[4].is_object() && n[4].contains("voice") && n[4]["voice"].is_number()) out.voice = n[4]["voice"].get<int>();
     if (n.size() >= 5 && n[4].is_object()) {
         for (const char* key : {"bend", "vib"}) {
             if (!n[4].contains(key) || !n[4][key].is_array()) continue;
@@ -227,6 +279,16 @@ static Track trackFromJson(const json& m, const std::string& id, std::vector<std
     t.autoCut = points(m, "cut");
     t.effects = countEffects(m);
     t.fx = fxList(m);
+    for (const auto& v : m.value("voices", json::array())) t.voices.push_back(voiceFromJson(v));
+    for (const auto& c : m.value("curves", json::array())) {
+        std::vector<float> cv;
+        for (const auto& x : c) cv.push_back(x.get<float>());
+        t.curves.push_back(std::move(cv));
+    }
+    if (t.voices.empty() && t.inst.kind == InstrumentKind::SynthDrums && t.inst.kit != "808" && t.inst.kit != "acoustic" && t.inst.kit != "song")
+        warnings.push_back(id + ": drum kit '" + t.inst.kit + "' is rendered with the synthesized acoustic kit");
+    if (!t.voices.empty())
+        warnings.erase(std::remove_if(warnings.begin(), warnings.end(), [&](const std::string& w) { return w == id + ": custom drum pad samples are rendered with the synthesized kit" || w == id + ": song drum kit is rendered with the synthesized acoustic kit"; }), warnings.end());
     if (m.contains("audio") && m["audio"].is_object()) {
         const json& a = m["audio"];
         t.audioPath = str(a, "path");

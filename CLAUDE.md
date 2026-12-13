@@ -22,7 +22,7 @@
 ## Робочі шляхи (середовище розробки)
 - Робоче дерево: `/home/claude/inkbeat`; клон GitHub: `/home/claude/inkbeat_studio` (`inkbeatstudio/InkBeat_studio`).
 - Синхронізація дерева в клон — скрипт порівняння з нормалізацією кінців рядків (див. `docs/DEVELOPMENT_STATUS.md`).
-- Нові етапи — в окремих гілках `dev/...`; злиття в `main` — після тестів і погодження власника.
+- Робота ведеться в гілці `main` (рішення власника від 13.12.2026); перед кожним комітом — усі перевірки нижче.
 - Сайт: `/home/claude/site_out` → архів `inkbeatstudio.github.io.zip` (у репозиторій сайту доступу немає).
 - Документація для користувача: `/home/claude/docs_content.py` + `gen_docs.py`; довідка F1 — `app/ui/help.js`.
 

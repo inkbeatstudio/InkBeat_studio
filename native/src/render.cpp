@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <optional>
 #include <limits>
 #include <map>
 #include <memory>
@@ -618,6 +620,244 @@ void applyStrip(const Context& c, Bus2& in, double pan, double faderGain, const 
 
 }
 
+ParamTimeline voiceTimeline(const VoiceParam& vp, double shift) {
+    ParamTimeline tl(vp.value);
+    for (const auto& e : vp.events) {
+        const double t = e.time + shift;
+        switch (e.kind) {
+        case 's': tl.setValueAtTime(e.value, t); break;
+        case 'l': tl.linearRampToValueAtTime(e.value, t); break;
+        case 'e': tl.exponentialRampToValueAtTime(e.value, t); break;
+        case 't': tl.setTargetAtTime(e.value, t, e.tau); break;
+        case 'c': tl.cancelScheduledValues(t); break;
+        default: break;
+        }
+    }
+    return tl;
+}
+
+class VoiceBuffers {
+public:
+    const AudioData* get(const VoiceNode& n, RenderReport& report) {
+        const std::string key = n.path + "|" + std::to_string(n.bufRate);
+        if (auto it = cache_.find(key); it != cache_.end()) return it->second.get();
+        std::unique_ptr<AudioData> data;
+        if (!n.path.empty()) {
+            try {
+                AudioData a = readWav(n.path);
+                if (a.sampleRate != n.bufRate) {
+                    for (auto& ch : a.channels) ch = resampleSinc(ch, a.sampleRate, n.bufRate);
+                    a.sampleRate = n.bufRate;
+                }
+                data = std::make_unique<AudioData>(std::move(a));
+            } catch (const std::exception& e) {
+                report.warnings.push_back(std::string("sample unreadable: ") + e.what());
+            }
+        } else {
+            ++report.missingSamples;
+        }
+        auto* raw = data.get();
+        cache_[key] = std::move(data);
+        return raw;
+    }
+
+private:
+    std::map<std::string, std::unique_ptr<AudioData>> cache_;
+};
+
+struct VoiceSignal {
+    std::vector<float> l, r;
+    bool stereo = false;
+};
+
+void renderVoice(const Context& c, const Track& tr, const Voice& v, double t0, double vel, Bus2& out, VoiceBuffers& bufs, uint64_t seed) {
+    (void)vel;
+    const double sr = c.sr;
+    double endT = 0;
+    for (const auto& n : v.nodes) {
+        if (n.type == "osc") endT = std::max(endT, std::min(n.stop, n.start + 30.0));
+        else if (n.type == "src") {
+            double natural = n.start + 30.0;
+            if (!n.loop && n.bufLen) natural = n.start + static_cast<double>(n.bufLen) / n.bufRate / std::max(0.01, n.rate.value) + 0.01;
+            endT = std::max(endT, std::min(n.stop, natural));
+        }
+    }
+    endT += 0.25;
+    const size_t s0 = frameAt(t0, sr);
+    const size_t s1 = std::min(c.frames, frameAt(t0 + endT, sr));
+    if (s1 <= s0) return;
+    const size_t n = s1 - s0;
+    const double winStart = static_cast<double>(s0) / sr;
+    std::vector<std::optional<VoiceSignal>> memo(v.nodes.size());
+    Rng rng(seed);
+    std::function<const VoiceSignal&(int)> eval = [&](int id) -> const VoiceSignal& {
+        if (memo[id]) return *memo[id];
+        const VoiceNode& nd = v.nodes[static_cast<size_t>(id)];
+        VoiceSignal in;
+        in.l.assign(n, 0.0f);
+        bool anyIn = false;
+        for (const auto& [a, b] : v.edges) {
+            if (b != id || a < 0 || a >= static_cast<int>(v.nodes.size())) continue;
+            const VoiceSignal& x = eval(a);
+            if (x.stereo && !in.stereo) {
+                in.r = in.l;
+                in.stereo = true;
+            }
+            for (size_t i = 0; i < n; ++i) {
+                in.l[i] += x.l[i];
+                if (in.stereo) in.r[i] += x.stereo ? x.r[i] : x.l[i];
+            }
+            anyIn = true;
+        }
+        VoiceSignal o;
+        if (nd.type == "osc") {
+            o.l.assign(n, 0.0f);
+            const double st = nd.start + t0, sp = nd.stop + t0;
+            const size_t a = std::max(s0, frameAt(st, sr));
+            const size_t b = std::min(s1, frameAt(sp, sr));
+            if (b > a) {
+                const size_t m = b - a;
+                const ParamTimeline ft = voiceTimeline(nd.f, t0), dt = voiceTimeline(nd.d, t0);
+                std::vector<float> fb = oscParam(ft, a, m, sr), db = oscParam(dt, a, m, sr);
+                const double subT = (static_cast<double>(a) - st * sr) / sr;
+                Oscillator osc(waveFromName(nd.wave), fb[0] * std::pow(2.0, db[0] / 1200.0) * subT);
+                for (size_t i = 0; i < m; ++i) o.l[a - s0 + i] = osc.next(fb[i] * std::pow(2.0, db[i] / 1200.0), sr);
+            }
+        } else if (nd.type == "src") {
+            o.l.assign(n, 0.0f);
+            const AudioData* data = nullptr;
+            std::vector<std::vector<float>> noiseData;
+            size_t len = 0;
+            int ch = 1;
+            double bRate = nd.bufRate;
+            if (nd.noise) {
+                ch = std::max(1, nd.bufCh);
+                len = std::max<size_t>(1, nd.bufLen);
+                noiseData.assign(static_cast<size_t>(ch), std::vector<float>(len));
+                for (auto& chn : noiseData)
+                    for (auto& x : chn) x = static_cast<float>(rng.bipolar());
+            } else {
+                data = bufs.get(nd, *c.report);
+                if (data && data->frames()) {
+                    len = data->frames();
+                    ch = static_cast<int>(data->channels.size());
+                    bRate = data->sampleRate;
+                }
+            }
+            if (len) {
+                const auto& L = nd.noise ? noiseData[0] : data->channels[0];
+                const auto& R = nd.noise ? noiseData[static_cast<size_t>(std::min(ch, 2) - 1)] : data->channels[static_cast<size_t>(std::min(ch, 2) - 1)];
+                o.stereo = ch > 1;
+                if (o.stereo) o.r.assign(n, 0.0f);
+                const double st = nd.start + t0, sp = nd.stop + t0;
+                const size_t a = std::max(s0, frameAt(st, sr));
+                const size_t b = std::min(s1, frameAt(sp, sr));
+                const ParamTimeline rt = voiceTimeline(nd.rate, t0), dt = voiceTimeline(nd.d, t0);
+                auto rateAt = [&](size_t frame) {
+                    const double tq = static_cast<double>(frame / kQuantum * kQuantum) / sr;
+                    return rt.valueAt(tq) * std::pow(2.0, dt.valueAt(tq) / 1200.0) * bRate / sr;
+                };
+                const double total = static_cast<double>(len);
+                double lsF = nd.loopStart * bRate, leF = nd.loopEnd * bRate;
+                if (!(nd.loop && leF > lsF && nd.loopEnd > 0)) {
+                    lsF = 0;
+                    leF = total;
+                }
+                leF = std::min(leF, total);
+                const double offF = std::floor(nd.off * bRate + 0.5);
+                const double endF = nd.dur >= 0 && !nd.loop ? std::min(total, offF + nd.dur * bRate) : total;
+                double pos = offF + (static_cast<double>(a) - st * sr) * rateAt(a);
+                for (size_t f = a; f < b; ++f) {
+                    if (nd.loop) {
+                        if (pos >= leF) pos = lsF + std::fmod(pos - lsF, std::max(1.0, leF - lsF));
+                    } else if (pos >= endF) {
+                        break;
+                    }
+                    const size_t k = static_cast<size_t>(pos);
+                    const double fr = pos - static_cast<double>(k);
+                    size_t k2 = k + 1;
+                    if (k2 >= len) k2 = nd.loop ? static_cast<size_t>(lsF) : len - 1;
+                    o.l[f - s0] = static_cast<float>(L[k] * (1 - fr) + L[k2] * fr);
+                    if (o.stereo) o.r[f - s0] = static_cast<float>(R[k] * (1 - fr) + R[k2] * fr);
+                    pos += rateAt(f);
+                }
+            }
+        } else {
+            o = std::move(in);
+            if (!anyIn) {
+                memo[id] = std::move(o);
+                return *memo[id];
+            }
+            if (nd.type == "g") {
+                std::vector<float> gb(n);
+                voiceTimeline(nd.g, t0).render(winStart, sr, n, gb.data());
+                for (size_t i = 0; i < n; ++i) {
+                    o.l[i] *= gb[i];
+                    if (o.stereo) o.r[i] *= gb[i];
+                }
+            } else if (nd.type == "bq") {
+                const FilterType ft = filterTypeFromName(nd.filter);
+                std::vector<float> fb(n), qb(n), gb(n);
+                voiceTimeline(nd.f, t0).render(winStart, sr, n, fb.data());
+                voiceTimeline(nd.q, t0).render(winStart, sr, n, qb.data());
+                voiceTimeline(nd.g, t0).render(winStart, sr, n, gb.data());
+                Biquad bl, br;
+                float lf = -1, lq = -1, lg = -1e9f;
+                for (size_t i = 0; i < n; ++i) {
+                    if (fb[i] != lf || qb[i] != lq || gb[i] != lg) {
+                        lf = fb[i];
+                        lq = qb[i];
+                        lg = gb[i];
+                        const double fc = std::min(static_cast<double>(lf), sr / 2);
+                        bl.set(ft, fc, lq, lg, sr);
+                        br.set(ft, fc, lq, lg, sr);
+                    }
+                    o.l[i] = bl.process(o.l[i]);
+                    if (o.stereo) o.r[i] = br.process(o.r[i]);
+                }
+            } else if (nd.type == "ws") {
+                if (nd.curve >= 0 && nd.curve < static_cast<int>(tr.curves.size())) {
+                    const auto& cv = tr.curves[static_cast<size_t>(nd.curve)];
+                    for (size_t i = 0; i < n; ++i) {
+                        o.l[i] = shape(cv, o.l[i]);
+                        if (o.stereo) o.r[i] = shape(cv, o.r[i]);
+                    }
+                }
+            } else if (nd.type == "pan") {
+                const StereoGains pg = stereoPanner(nd.p.value, !o.stereo);
+                VoiceSignal s2;
+                s2.stereo = true;
+                s2.l.resize(n);
+                s2.r.resize(n);
+                for (size_t i = 0; i < n; ++i) {
+                    const float x = o.l[i], y = o.stereo ? o.r[i] : o.l[i];
+                    s2.l[i] = x * pg.ll + y * pg.lr;
+                    s2.r[i] = x * pg.rl + y * pg.rr;
+                }
+                o = std::move(s2);
+            }
+        }
+        memo[id] = std::move(o);
+        return *memo[id];
+    };
+    VoiceSignal mix;
+    mix.l.assign(n, 0.0f);
+    for (const auto& [a, b] : v.edges) {
+        if (b != -1 || a < 0 || a >= static_cast<int>(v.nodes.size())) continue;
+        const VoiceSignal& x = eval(a);
+        if (x.stereo && !mix.stereo) {
+            mix.r = mix.l;
+            mix.stereo = true;
+        }
+        for (size_t i = 0; i < n; ++i) {
+            mix.l[i] += x.l[i];
+            if (mix.stereo) mix.r[i] += x.stereo ? x.r[i] : x.l[i];
+        }
+    }
+    if (mix.stereo) out.addStereo(s0, mix.l.data(), mix.r.data(), n);
+    else out.addMono(s0, mix.l.data(), n);
+}
+
 class ClipSource {
 public:
     const AudioData* get(const std::string& path, double sr, RenderReport& report) {
@@ -727,6 +967,7 @@ AudioData renderProject(const Project& pr, const RenderOptions& opt, RenderRepor
     std::set<std::string> only(opt.onlyTracks.begin(), opt.onlyTracks.end());
     SampleCache samples(pr.dir, opt.libraryDir);
     ClipSource clips;
+    VoiceBuffers voiceBufs;
     Bus2 trk;
     trk.init(frames);
     size_t done = 0;
@@ -761,7 +1002,10 @@ AudioData renderProject(const Project& pr, const RenderOptions& opt, RenderRepor
             const uint64_t ns = mixHash(tseed, idx);
             switch (t.inst.kind) {
             case InstrumentKind::Synth: renderSynth(c, t.inst.synth, nt.pitch, vel, t0, dur, trk, ns, &nt); break;
-            case InstrumentKind::SynthDrums: renderDrum(c, t.inst, nt.pitch, vel, t0, trk, ns); break;
+            case InstrumentKind::SynthDrums:
+                if (nt.voice >= 0 && nt.voice < static_cast<int>(t.voices.size())) renderVoice(c, t, t.voices[static_cast<size_t>(nt.voice)], t0, vel, trk, voiceBufs, ns);
+                else renderDrum(c, t.inst, nt.pitch, vel, t0, trk, ns);
+                break;
             case InstrumentKind::Multi: renderMulti(c, t.inst.multi, samples, nt.pitch, vel, t0, dur, trk, &nt); break;
             default: break;
             }
@@ -773,6 +1017,11 @@ AudioData renderProject(const Project& pr, const RenderOptions& opt, RenderRepor
                 trk.r[i] *= static_cast<float>(t.modeGain);
             }
         renderClips(c, t, clips, trk);
+        for (size_t q = trk.stereo.size(); q-- > 0;)
+            if (trk.stereo[q]) {
+                std::fill(trk.stereo.begin(), trk.stereo.begin() + static_cast<long>(q), 1);
+                break;
+            }
         Bus2* dest = &master;
         if (!t.out.empty())
             if (auto it = busIn.find(t.out); it != busIn.end()) dest = it->second.get();

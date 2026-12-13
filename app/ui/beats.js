@@ -162,7 +162,7 @@ function kitSynth(ctx, out, kit, note, vel, t0, pad) {
     let node = o;
     if (drive) {
       const ws = ctx.createWaveShaper(), c = new Float32Array(1024);
-      for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; c[i] = Math.tanh(x * (1 + drive * 6)); }
+      for (let i = 0; i < 1024; i++) { const x = i * 2 / 1023 - 1; c[i] = Math.tanh(x * (1 + drive * 6)); }
       ws.curve = c; o.connect(ws); node = ws;
     }
     node.connect(g); g.connect(dest);

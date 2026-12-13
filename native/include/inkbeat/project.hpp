@@ -18,6 +18,35 @@ struct Note {
     double velocity;
     std::vector<std::pair<double, double>> bend = {};
     std::vector<std::pair<double, double>> vib = {};
+    int voice = -1;
+};
+
+struct VoiceEvent {
+    char kind;
+    double time, value, tau;
+};
+
+struct VoiceParam {
+    double value = 0;
+    std::vector<VoiceEvent> events;
+};
+
+struct VoiceNode {
+    std::string type, wave, filter;
+    VoiceParam f, d, q, g, p, rate;
+    double start = 0, stop = 1e9, off = 0, dur = -1, loopStart = 0, loopEnd = 0;
+    bool loop = false;
+    int curve = -1;
+    std::string path;
+    double bufRate = 44100;
+    size_t bufLen = 0;
+    int bufCh = 1;
+    bool noise = true;
+};
+
+struct Voice {
+    std::vector<VoiceNode> nodes;
+    std::vector<std::pair<int, int>> edges;
 };
 
 struct Envelope {
@@ -107,6 +136,8 @@ struct Track {
     std::vector<FxSpec> fx;
     std::string audioPath;
     std::vector<Clip> clips;
+    std::vector<Voice> voices;
+    std::vector<std::vector<float>> curves;
 };
 
 struct Bus {

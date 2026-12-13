@@ -86,7 +86,7 @@
     if (!NK.has(kit)) return baseKit(ctx, out, kit, note, vel, t0, pad);
     const v = (0.25 + 0.75 * vel) * (pad.vol ?? 1), tune = Math.pow(2, (pad.tune || 0) / 12), dk = pad.decay ?? 1;
     let dest = out;
-    const shape = (amt) => { const ws = ctx.createWaveShaper(), c = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; c[i] = Math.tanh(x * (1 + amt * 6)); } ws.curve = c; return ws; };
+    const shape = (amt) => { const ws = ctx.createWaveShaper(), c = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const x = i * 2 / 1023 - 1; c[i] = Math.tanh(x * (1 + amt * 6)); } ws.curve = c; return ws; };
     if (kit === "phonk") { const ws = shape(0.5); ws.connect(dest); dest = ws; }
     if (kit === "chip") { const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 9000; lp.connect(dest); dest = lp; }
     if (kit === "boombap") { const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 7000; lp.Q.value = 0.5; const ws = shape(0.25); ws.connect(lp); lp.connect(dest); dest = ws; }

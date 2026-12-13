@@ -378,6 +378,29 @@ static void testMods(const fs::path& dir) {
     CHECK(early < late && late > 0.01);
 }
 
+static void testVoices(const fs::path& dir) {
+    json osc = {{"t", "osc"}, {"wave", "sine"}, {"f", {{"v", 440}, {"ev", json::array()}}}, {"start", 0}, {"stop", 0.5}};
+    json gain = {{"t", "g"}, {"g", {{"v", 0.5}, {"ev", json::array()}}}};
+    json pan = {{"t", "pan"}, {"p", {{"v", 1}, {"ev", json::array()}}}};
+    json voice = {{"nodes", json::array({osc, gain, pan})}, {"edges", json::array({json::array({0, 1}), json::array({1, 2}), json::array({2, -1})})}};
+    json tr = {{"id", "d"}, {"inst", {{"type", "drums"}, {"kit", "trap"}, {"pads", json::object()}}}, {"vol", 0}, {"pan", 0}, {"voices", json::array({voice})},
+               {"notes", json::array({json::array({1, 0.25, 36, 100, {{"voice", 0}}})})}};
+    RenderReport rep;
+    const AudioData a = render(writePlan(dir, json::array({tr}), json::array(), 4), rep);
+    CHECK(rep.warnings.empty());
+    const size_t s = static_cast<size_t>(0.55 * 44100), e = static_cast<size_t>(0.95 * 44100);
+    CHECK(rms(a.channels[0], 0, s - 2000) < 1e-6);
+    CHECK(near(rms(a.channels[1], s, e), 0.5 / std::sqrt(2.0), 0.01));
+    CHECK(rms(a.channels[0], s, e) < 1e-4);
+    CHECK(near(pitchHz(a.channels[1], 44100, s, e), 440, 3));
+    CHECK(rms(a.channels[1], static_cast<size_t>(1.05 * 44100), a.frames()) < 1e-4);
+    tr.erase("voices");
+    tr["notes"] = json::array({json::array({1, 0.25, 36, 100})});
+    RenderReport rep2;
+    render(writePlan(dir, json::array({tr}), json::array(), 4), rep2);
+    CHECK(rep2.warnings.size() == 1);
+}
+
 static void testClips(const fs::path& dir) {
     AudioData src;
     src.sampleRate = 48000;
@@ -416,6 +439,7 @@ int main() {
         {"fx", testFx},
         {"clips", [&] { testClips(dir); }},
         {"mods", [&] { testMods(dir); }},
+        {"voices", [&] { testVoices(dir); }},
     };
     for (const auto& [name, fn] : tests) {
         const int before = failures;

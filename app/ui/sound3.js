@@ -125,7 +125,7 @@ function designDrum(ctx, out, note, vel, t0, pad) {
   const v = (0.25 + 0.75 * vel) * (pad.vol ?? 1), tune = Math.pow(2, (pad.tune || 0) / 12);
   let dest = out;
   if (pad.pan) { const pn = ctx.createStereoPanner(); pn.pan.value = pad.pan; pn.connect(out); dest = pn; }
-  if (d.drive > 0) { const ws = ctx.createWaveShaper(), c = new Float32Array(1024); for (let i = 0; i < 1024; i++) c[i] = Math.tanh((i / 512 - 1) * (1 + d.drive * 8)); ws.curve = c; ws.connect(dest); dest = ws; }
+  if (d.drive > 0) { const ws = ctx.createWaveShaper(), c = new Float32Array(1024); for (let i = 0; i < 1024; i++) c[i] = Math.tanh((i * 2 / 1023 - 1) * (1 + d.drive * 8)); ws.curve = c; ws.connect(dest); dest = ws; }
   if (d.body > 0) {
     const o = ctx.createOscillator(), g = ctx.createGain();
     o.frequency.setValueAtTime(d.body * d.sweep * tune, t0);

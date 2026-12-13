@@ -30,11 +30,12 @@ window.__renderPlan = async (plan, samples, audio) => {
   for (const [name, s] of Object.entries(samples || {})) {
     const b = tmp.createBuffer(s.channels.length, s.channels[0].length, s.sr);
     s.channels.forEach((d, c) => b.copyToChannel(Float32Array.from(d), c));
-    ibuf.set("multi:" + name, b);
+    ibuf.set(name.includes(":") ? name : "multi:" + name, b);
   }
+  if (typeof nativeDrumVoices === "function") nativeDrumVoices(plan, ibuf, plan.sr);
   const buf = await renderPlanWeb(plan, ibuf, plan.sr, abuf);
   const enc = (a) => { const u = new Uint8Array(a.buffer); let s = ""; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s); };
-  return [enc(buf.getChannelData(0)), enc(buf.getChannelData(1))];
+  return [enc(buf.getChannelData(0)), enc(buf.getChannelData(1)), JSON.stringify(plan)];
 };
 """
 
@@ -142,8 +143,8 @@ def main():
         httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
         _th.Thread(target=httpd.serve_forever, daemon=True).start()
         page.goto(f"http://127.0.0.1:{httpd.server_address[1]}/blank.html")
-        page.add_script_tag(content="var rebuildStrips = () => {}, applyGains = () => {}, dockTarget = () => null, liveStrip = () => null, renderPlugin = () => {}, renderMixQuick = null, renderAll = null, renderDock = () => {}; var MENUS = {}; var S = {}; var period = () => window.__P;")
-        for f in ["dsp.js", "plugins.js", "sfui.js", "mixing.js", "native.js"]:
+        page.add_script_tag(content="var rebuildStrips = () => {}, applyGains = () => {}, dockTarget = () => null, liveStrip = () => null, renderPlugin = () => {}, renderMixQuick = null, renderAll = null, renderDock = () => {}; var MENUS = {}; var S = {}; var period = () => window.__P; var LAYOUTS = new Proxy({}, { get: (o, k) => o[k] || (o[k] = {}) }); var arranged = (t) => t.notes || []; var renderInstTab = () => {}; var hmRebuild = () => {}; var renderSynth = () => {}; var renderDrums = () => {}; var renderSampler = () => {};")
+        for f in ["dsp.js", "plugins.js", "sfui.js", "mixing.js", "beats.js", "sound3.js", "sounds4.js", "arrange.js", "library.js", "native.js"]:
             page.add_script_tag(content=(UI / f).read_text(encoding="utf-8"))
         ed = (UI / "editor.js").read_text(encoding="utf-8")
         a = ed.index("function scheduleClips(")
@@ -224,6 +225,15 @@ def main():
         cases.append(("audio: mono 48 kHz source resampled", clip_track("a2", "mono48"), None, True))
         cases.append(("audio: start inside a clip fade", dict(clip_track("a3", "st44"), _from=6.1), None, True))
         cases.append(("audio: clips with MIDI and effects", clip_track("a4", "st44", "both", phrase(48), {"type": "synth", "params": keys}, [p_eq]), None, True))
+        kits = page.evaluate("DRUM_KITS.map((k) => k[0]).filter((k) => KIT_SYN.has(k) || k === 'design')")
+        for kit in kits:
+            cases.append((f"kit: {kit}", {"id": "k_" + kit, "inst": {"type": "drums", "kit": kit, "pads": {"snare": {"pan": 0.3, "tune": 1}, "hat": {"decay": 0.6}}}, "vol": -3, "pan": 0, "notes": drum_notes() + [[1.25, 0.25, 39, 100], [2.75, 0.25, 37, 90], [3.25, 0.25, 56, 90], [5.5, 0.25, 41, 100]]}, None, False))
+        kick = {"sr": 44100, "channels": [(np.sin(2 * np.pi * 55 * np.arange(22050) / 44100 * (1 + 2 * np.exp(-np.arange(22050) / 2000))) * np.exp(-np.arange(22050) / 6000) * 0.8).astype(np.float32).tolist()]}
+        snr = {"sr": 48000, "channels": [x.tolist() for x in (np.random.default_rng(5).standard_normal((2, 14400)) * np.exp(-np.arange(14400) / 3000) * 0.3).astype(np.float32)]}
+        kick_s = write_wav(tmp / "samples" / "kick1.wav", kick)
+        snr_s = write_wav(tmp / "samples" / "snr1.wav", snr)
+        pads = {"kick": {"sample": "kick1.wav", "vol": 0.9}, "snare": {"sample": "snr1.wav", "pan": -0.4, "decay": 0.5, "tune": -2}}
+        cases.append(("kit: song kit with own samples", {"id": "ks", "inst": {"type": "drums", "kit": "song", "pads": pads}, "vol": -3, "pan": 0, "notes": drum_notes() + [[0.37, 0.25, 36, 90]]}, {"drum:kick:kick1.wav": kick_s, "drum:snare:snr1.wav": snr_s, "drum:kick": kick_s, "drum:snare": snr_s}, False))
         if args.only:
             cases = [c for c in cases if args.only in c[0]]
         if args.limit:
@@ -246,7 +256,10 @@ def main():
             t0 = time.perf_counter()
             enc = page.evaluate("([p, s, a]) => window.__renderPlan(p, s, a)", [plan, samples or {}, {k: v for k, v in audio_files.items() if any((t.get("audio") or {}).get("key") == k for t in plan["tracks"])}])
             t_web = time.perf_counter() - t0
-            web = np.stack([np.frombuffer(base64.b64decode(c), dtype="<f4") for c in enc])
+            web = np.stack([np.frombuffer(base64.b64decode(c), dtype="<f4") for c in enc[:2]])
+            from app.engine.native_render import prepare
+            plan = prepare(json.loads(enc[2]), tmp)
+            pf.write_text(json.dumps(plan), encoding="utf-8")
             t0 = time.perf_counter()
             r = subprocess.run([args.bin, "--plan", str(pf), "--out", str(tmp / "n.wav"), "--sr", str(SR)], capture_output=True, text=True)
             t_nat = time.perf_counter() - t0
