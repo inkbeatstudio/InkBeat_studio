@@ -191,13 +191,26 @@ static size_t countEffects(const json& j) {
     return n;
 }
 
+static Note noteFromJson(const json& n) {
+    Note out{n[0].get<double>(), n[1].get<double>(), n[2].get<int>(), n[3].get<double>()};
+    if (n.size() >= 5 && n[4].is_object()) {
+        for (const char* key : {"bend", "vib"}) {
+            if (!n[4].contains(key) || !n[4][key].is_array()) continue;
+            auto& dst = std::string(key) == "bend" ? out.bend : out.vib;
+            for (const auto& pt : n[4][key])
+                if (pt.is_array() && pt.size() >= 2 && pt[0].is_number() && pt[1].is_number()) dst.push_back({pt[0].get<double>(), pt[1].get<double>()});
+        }
+    }
+    return out;
+}
+
 static Track trackFromJson(const json& m, const std::string& id, std::vector<std::string>& warnings) {
     Track t;
     t.id = id;
     t.name = str(m, "name", id);
     for (const auto& n : m.value("notes", json::array()))
         if (n.is_array() && n.size() >= 4)
-            t.notes.push_back({n[0].get<double>(), n[1].get<double>(), n[2].get<int>(), n[3].get<double>()});
+            t.notes.push_back(noteFromJson(n));
     const std::string mode = str(m, "mode", "midi");
     if (mode != "audio" || (m.contains("inst") && m["inst"].is_object())) t.inst = instrument(m.value("inst", json()), warnings, id);
     if (mode == "audio") t.notes.clear();
@@ -224,7 +237,7 @@ static Track trackFromJson(const json& m, const std::string& id, std::vector<std
     }
     fxWarnings(t.fx, warnings);
     t.modeGain = str(m, "mode", "midi") == "both" ? 0.7 : 1.0;
-    if (m.value("has_mods", false)) warnings.push_back(id + ": pitch bend and modulation are not rendered natively yet");
+    if (m.value("has_mods", false) && t.inst.kind == InstrumentKind::SynthDrums) warnings.push_back(id + ": pitch bend and modulation are not rendered natively yet");
     return t;
 }
 
@@ -300,7 +313,7 @@ Project loadProject(const std::filesystem::path& dir, const std::optional<std::f
         const json src = m.contains("notes") && m["notes"].is_array() ? m["notes"] : notes;
         for (const auto& n : src)
             if (n.is_array() && n.size() >= 4)
-                t.notes.push_back({n[0].get<double>(), n[1].get<double>(), n[2].get<int>(), n[3].get<double>()});
+                t.notes.push_back(noteFromJson(n));
         const std::string mode = str(m, "mode", bt.empty() ? "midi" : "audio");
         if (mode != "audio" || (m.contains("inst") && m["inst"].is_object())) t.inst = instrument(m.value("inst", json()), pr.warnings, id);
         t.vol = num(m, "vol", 0);

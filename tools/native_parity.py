@@ -191,6 +191,27 @@ def main():
         cases.append(("mix: bus reverb + master eq", {"id": "y", "inst": {"type": "synth", "params": keys}, "vol": -2, "pan": -0.2, "sends": {"b1": -3}, "notes": phrase(48), "_bus_fx": [p_rev], "_master_fx": [p_eq]}, None, False))
         multi_short = dict(multi, zones=[dict(multi["zones"][0], a=0.4, pan=0)])
         cases.append(("multi: slow attack", {"id": "m2", "inst": multi_short, "vol": 0, "pan": 0, "notes": phrase(48)}, {"pluck.wav": sample}, False))
+        def with_mods(notes, P=0.5):
+            out = []
+            for i, n in enumerate(notes):
+                t0, t1 = n[0] * P, (n[0] + n[1]) * P
+                md = {}
+                if i % 2 == 0:
+                    md["bend"] = [[t0, 0], [t0 + (t1 - t0) * 0.4, 200 if i % 4 == 0 else -150], [t1 + 0.3, 0]]
+                if i % 3 != 1:
+                    md["vib"] = [[t0, 0], [t1, 45]]
+                out.append(n[:4] + ([md] if md else []))
+            return out
+        fm_p = next((p for n, p in presets if (p.get("fm") or {}).get("index", 0) > 0), presets[0][1])
+        sub_p = next((p for n, p in presets if p.get("sub", 0) > 0), presets[0][1])
+        noise_p = next((p for n, p in presets if p.get("noise", 0) > 0), presets[0][1])
+        cases.append(("mods: lead bend and vibrato", {"id": "pb", "inst": {"type": "synth", "params": lead}, "vol": -6, "pan": 0, "notes": with_mods(phrase(60))}, None, True))
+        cases.append(("mods: fractional starts", {"id": "pf", "inst": {"type": "synth", "params": keys}, "vol": -6, "pan": 0, "notes": with_mods(frac_notes)}, None, True))
+        cases.append(("mods: fm synth", {"id": "pm", "inst": {"type": "synth", "params": fm_p}, "vol": -6, "pan": 0, "notes": with_mods(phrase(48))}, None, not fm_p.get("noise")))
+        cases.append(("mods: sub bass", {"id": "ps", "inst": {"type": "synth", "params": sub_p}, "vol": -6, "pan": 0, "notes": with_mods(phrase(36))}, None, not sub_p.get("noise")))
+        cases.append(("mods: noisy synth", {"id": "pn", "inst": {"type": "synth", "params": noise_p}, "vol": -6, "pan": 0, "notes": with_mods(phrase(48))}, None, False))
+        cases.append(("mods: sampler bend and vibrato", {"id": "pmu", "inst": multi, "vol": 0, "pan": 0, "notes": with_mods(phrase(48))}, {"pluck.wav": sample}, True))
+        cases.append(("mods: sampler fractional starts", {"id": "pmf", "inst": multi, "vol": 0, "pan": 0, "notes": with_mods([[0.11 + i * 0.41, 0.35, 55 + i, 100] for i in range(12)])}, {"pluck.wav": sample}, True))
         audio_files = {}
         (tmp / "preview").mkdir()
         for key, src in [("st44", clip_source()), ("mono48", clip_source(sr=48000, stereo=False))]:

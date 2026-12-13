@@ -358,6 +358,26 @@ static void testFx() {
     CHECK(fxSupported("reverb") && fxSupported("chorus") && !fxSupported("tune"));
 }
 
+static void testMods(const fs::path& dir) {
+    json md = {{"bend", json::array({json::array({0, 1200}), json::array({2, 1200})})}};
+    json tr = {{"id", "lead"}, {"inst", synthInst()}, {"vol", 0}, {"pan", 0}, {"has_mods", true}, {"notes", json::array({json::array({0, 2, 69, 100, md})})}};
+    RenderReport rep;
+    const AudioData a = render(writePlan(dir, json::array({tr}), json::array(), 4), rep);
+    CHECK(rep.warnings.empty());
+    CHECK(near(pitchHz(a.channels[0], 44100, static_cast<size_t>(0.3 * 44100), static_cast<size_t>(0.9 * 44100)), 880, 8));
+    json vb = {{"vib", json::array({json::array({0, 0}), json::array({1, 50})})}};
+    tr["notes"] = json::array({json::array({0, 2, 69, 100, vb})});
+    RenderReport rep2;
+    const AudioData b = render(writePlan(dir, json::array({tr}), json::array(), 4), rep2);
+    tr["notes"] = json::array({json::array({0, 2, 69, 100})});
+    RenderReport rep3;
+    const AudioData c = render(writePlan(dir, json::array({tr}), json::array(), 4), rep3);
+    double early = 0, late = 0;
+    for (size_t i = 0; i < 4410; ++i) early = std::max(early, static_cast<double>(std::fabs(b.channels[0][i] - c.channels[0][i])));
+    for (size_t i = 35000; i < 40000; ++i) late = std::max(late, static_cast<double>(std::fabs(b.channels[0][i] - c.channels[0][i])));
+    CHECK(early < late && late > 0.01);
+}
+
 static void testClips(const fs::path& dir) {
     AudioData src;
     src.sampleRate = 48000;
@@ -395,6 +415,7 @@ int main() {
         {"unsupported", [&] { testUnsupported(dir); }},
         {"fx", testFx},
         {"clips", [&] { testClips(dir); }},
+        {"mods", [&] { testMods(dir); }},
     };
     for (const auto& [name, fn] : tests) {
         const int before = failures;

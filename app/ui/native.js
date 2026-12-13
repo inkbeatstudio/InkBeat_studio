@@ -27,7 +27,10 @@ function nativePlan(from, end) {
       mode,
       fx: nativeFxList(m.fx),
       has_mods: !!(cc && ((cc.pb && cc.pb.length) || (cc["1"] && cc["1"].length))),
-      notes: mode === "audio" ? [] : playNotes(t).filter((n) => n[0] >= from && n[0] < end).map((n) => [n[0], n[1], n[2], n[3]]),
+      notes: mode === "audio" ? [] : playNotes(t).filter((n) => n[0] >= from && n[0] < end).map((n) => {
+        const md = cc && typeof noteMods === "function" ? noteMods(t, n, (b) => (b - from) * period()) : null;
+        return md ? [n[0], n[1], n[2], n[3], md] : [n[0], n[1], n[2], n[3]];
+      }),
       audio: withAudio ? { key: srcKey(t), clips: (m.clips || []).filter((c) => !c.mute && c.start < end).map((c) => ({ start: c.start, dur: c.dur, src: c.src, gain: c.gain || 0, fi: c.fi || 0, fo: c.fo || 0 })) } : null,
     });
   }
@@ -104,7 +107,7 @@ async function renderPlanWeb(plan, ibuf, SR, abuf) {
     g.gain.value = m.mode === "both" ? 0.7 : 1;
     g.connect(st.input);
     const inst = m.inst.type === "drums" && m.inst.kit !== "808" ? Object.assign({}, m.inst, { kit: "acoustic", pads: Object.fromEntries(Object.entries(m.inst.pads || {}).map(([k, p]) => [k, Object.assign({}, p, { sample: null })])) }) : m.inst;
-    for (const n of m.notes) if (n[0] >= from && n[0] < end) DSP.playNote(ctx, g, inst, n[2], n[3] / 127, (n[0] - from) * P, n[1] * P, ibuf, null);
+    for (const n of m.notes) if (n[0] >= from && n[0] < end) DSP.playNote(ctx, g, inst, n[2], n[3] / 127, (n[0] - from) * P, n[1] * P, ibuf, m.inst.type === "drums" ? null : n[4] || null);
   }
   for (const m of plan.tracks) {
     const st = strips[m.id];

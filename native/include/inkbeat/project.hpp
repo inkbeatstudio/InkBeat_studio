@@ -4,6 +4,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "inkbeat/fx.hpp"
@@ -15,6 +16,8 @@ struct Note {
     double length;
     int pitch;
     double velocity;
+    std::vector<std::pair<double, double>> bend = {};
+    std::vector<std::pair<double, double>> vib = {};
 };
 
 struct Envelope {

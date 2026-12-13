@@ -113,7 +113,42 @@ std::vector<float> oscInput(const std::vector<float>& x, size_t s0) {
     return alignStartQuantum(ext, off, x.size());
 }
 
-void renderSynth(const Context& c, const SynthSpec& P, int pitch, double vel, double t0, double dur, Bus2& out, uint64_t noteSeed) {
+std::vector<float> modCents(const Note& nt, double t0, double dur, size_t s0, size_t n, double sr) {
+    const bool vib = std::any_of(nt.vib.begin(), nt.vib.end(), [](const auto& p) { return p.second > 0.5; });
+    if (nt.bend.empty() && !vib) return {};
+    std::vector<float> m(n, 0.0f), tmp(n);
+    const double start = static_cast<double>(s0) / sr;
+    if (!nt.bend.empty()) {
+        ParamTimeline b(1);
+        b.setValueAtTime(nt.bend[0].second, t0);
+        for (const auto& [t, c] : nt.bend)
+            if (t > t0) b.linearRampToValueAtTime(c, t);
+        b.render(start, sr, n, tmp.data());
+        for (size_t i = 0; i < n; ++i) m[i] += tmp[i];
+    }
+    if (vib) {
+        ParamTimeline g(1);
+        g.setValueAtTime(nt.vib[0].second, t0);
+        for (const auto& [t, c] : nt.vib)
+            if (t > t0) g.linearRampToValueAtTime(c, t);
+        g.render(start, sr, n, tmp.data());
+        const double subT = (static_cast<double>(s0) - t0 * sr) / sr;
+        Oscillator lfo(Wave::Sine, 5.6 * subT);
+        for (size_t i = 0; i < n; ++i) m[i] += static_cast<float>(lfo.next(5.6, sr) * tmp[i]);
+    }
+    const size_t stop = frameAt(t0 + dur + 3, sr);
+    for (size_t i = 0; i < n; ++i)
+        if (s0 + i >= stop) m[i] = 0;
+    return m;
+}
+
+float krateCents(const std::vector<float>& m, size_t s0, size_t i) {
+    if (m.empty()) return 0;
+    const size_t q = (s0 + i) / kQuantum * kQuantum;
+    return q >= s0 ? m[q - s0] : 0.0f;
+}
+
+void renderSynth(const Context& c, const SynthSpec& P, int pitch, double vel, double t0, double dur, Bus2& out, uint64_t noteSeed, const Note* nt = nullptr) {
     const double sr = c.sr;
     const double f0 = mtof(pitch);
     const int uni = std::max(1, P.unison);
@@ -129,6 +164,13 @@ void renderSynth(const Context& c, const SynthSpec& P, int pitch, double vel, do
     const double start = static_cast<double>(s0) / sr;
 
     const double subT = (static_cast<double>(s0) - t0 * sr) / sr;
+    const std::vector<float> mc = nt ? modCents(*nt, t0, dur, s0, n, sr) : std::vector<float>();
+    const std::vector<float> mcA = mc.empty() ? mc : oscInput(mc, s0);
+    std::vector<double> mRatio;
+    if (!mcA.empty()) {
+        mRatio.resize(n);
+        for (size_t i = 0; i < n; ++i) mRatio[i] = std::pow(2.0, mcA[i] / 1200.0);
+    }
     std::vector<float> dry(n, 0.0f);
     std::vector<float> detBuf(n), fmBuf(n);
     bool fmUsed = false;
@@ -142,7 +184,7 @@ void renderSynth(const Context& c, const SynthSpec& P, int pitch, double vel, do
             mg.setTargetAtTime(P.fmIndex * f0 * P.fmSustain, t0, std::max(0.01, P.fmDecay / 3));
             mg.render(start, sr, n, fmBuf.data());
             Oscillator mod(Wave::Sine, f0 * P.fmRatio * subT);
-            for (size_t i = 0; i < n; ++i) fmBuf[i] *= mod.next(f0 * P.fmRatio, sr);
+            for (size_t i = 0; i < n; ++i) fmBuf[i] *= mod.next(f0 * P.fmRatio * (mRatio.empty() ? 1.0 : mRatio[i]), sr);
             fmBuf = oscInput(fmBuf, s0);
             fmUsed = true;
         }
@@ -159,6 +201,8 @@ void renderSynth(const Context& c, const SynthSpec& P, int pitch, double vel, do
                 detune.setTargetAtTime(det, t0, std::max(5e-3, P.pitchDecay / 3));
             }
             detBuf = oscParam(detune, s0, n, sr);
+            if (!mcA.empty())
+                for (size_t i = 0; i < n; ++i) detBuf[i] += mcA[i];
             const double base = f0 * std::pow(2.0, o.oct);
             const double gain = o.gain / std::sqrt(static_cast<double>(uni)) * (hd && pos == 0 ? 1.25 : 1.0);
             float lastDet = std::numeric_limits<float>::quiet_NaN();
@@ -176,7 +220,7 @@ void renderSynth(const Context& c, const SynthSpec& P, int pitch, double vel, do
     (void)fmUsed;
     if (P.sub) {
         Oscillator s(Wave::Sine, f0 / 2 * subT);
-        for (size_t i = 0; i < n; ++i) dry[i] += static_cast<float>(s.next(f0 / 2, sr) * P.sub);
+        for (size_t i = 0; i < n; ++i) dry[i] += static_cast<float>(s.next(f0 / 2 * (mRatio.empty() ? 1.0 : mRatio[i]), sr) * P.sub);
     }
     const bool stereo = P.noise > 0;
     std::vector<float> dryR;
@@ -185,11 +229,26 @@ void renderSynth(const Context& c, const SynthSpec& P, int pitch, double vel, do
         const double sub = static_cast<double>(s0) - t0 * sr;
         const float fr = static_cast<float>(sub - std::floor(sub));
         const size_t b0 = static_cast<size_t>(std::floor(sub));
-        for (size_t i = 0; i < n; ++i) {
-            const float nl = c.noise->left(b0 + i) * (1 - fr) + c.noise->left(b0 + i + 1) * fr;
-            const float nr = c.noise->right(b0 + i) * (1 - fr) + c.noise->right(b0 + i + 1) * fr;
-            dry[i] += static_cast<float>(nl * P.noise);
-            dryR[i] += static_cast<float>(nr * P.noise);
+        if (mc.empty()) {
+            for (size_t i = 0; i < n; ++i) {
+                const float nl = c.noise->left(b0 + i) * (1 - fr) + c.noise->left(b0 + i + 1) * fr;
+                const float nr = c.noise->right(b0 + i) * (1 - fr) + c.noise->right(b0 + i + 1) * fr;
+                dry[i] += static_cast<float>(nl * P.noise);
+                dryR[i] += static_cast<float>(nr * P.noise);
+            }
+        } else {
+            const double loopLen = std::floor(sr * 1.0);
+            double pos = sub * std::pow(2.0, krateCents(mc, s0, 0) / 1200.0);
+            for (size_t i = 0; i < n; ++i) {
+                const double rate = std::pow(2.0, krateCents(mc, s0, i) / 1200.0);
+                const double pw = std::fmod(pos, loopLen);
+                const size_t k = static_cast<size_t>(pw);
+                const float f = static_cast<float>(pw - static_cast<double>(k));
+                const size_t k2 = k + 1 >= static_cast<size_t>(loopLen) ? 0 : k + 1;
+                dry[i] += static_cast<float>((c.noise->left(k) * (1 - f) + c.noise->left(k2) * f) * P.noise);
+                dryR[i] += static_cast<float>((c.noise->right(k) * (1 - f) + c.noise->right(k2) * f) * P.noise);
+                pos += rate;
+            }
         }
     }
 
@@ -391,7 +450,7 @@ private:
 
 double jsFract(double x) { return x - std::floor(x); }
 
-void renderMulti(const Context& c, const MultiSpec& inst, SampleCache& samples, int pitch, double vel, double t0, double dur, Bus2& out) {
+void renderMulti(const Context& c, const MultiSpec& inst, SampleCache& samples, int pitch, double vel, double t0, double dur, Bus2& out, const Note* nt = nullptr) {
     const int v127 = static_cast<int>(std::floor(vel * 127 + 0.5));
     const double sens = inst.vel;
     const double hr = jsFract(std::sin(t0 * 12.9898 + pitch * 78.233) * 43758.5453);
@@ -444,8 +503,18 @@ void renderMulti(const Context& c, const MultiSpec& inst, SampleCache& samples, 
         const double step = rate * buf->sampleRate / sr;
         const double lsF = loopStart * buf->sampleRate, leF = loopEnd * buf->sampleRate;
         const double total = static_cast<double>(buf->frames());
-        double pos = (static_cast<double>(s0) - t0 * sr) * step;
+        const std::vector<float> mc = nt ? modCents(*nt, t0, dur, s0, n, sr) : std::vector<float>();
+        double pos = (static_cast<double>(s0) - t0 * sr) * step * (mc.empty() ? 1.0 : std::pow(2.0, krateCents(mc, s0, 0) / 1200.0));
+        float lastC = 0;
+        double stepM = step;
         for (size_t i = 0; i < n; ++i) {
+            if (!mc.empty()) {
+                const float cc = krateCents(mc, s0, i);
+                if (cc != lastC) {
+                    lastC = cc;
+                    stepM = step * std::pow(2.0, cc / 1200.0);
+                }
+            }
             if (loop && pos >= leF && leF > lsF) pos = lsF + std::fmod(pos - lsF, leF - lsF);
             if (pos >= total - 1) {
                 if (!loop) break;
@@ -455,7 +524,7 @@ void renderMulti(const Context& c, const MultiSpec& inst, SampleCache& samples, 
             const size_t k2 = std::min(k + 1, buf->frames() - 1);
             l[i] = static_cast<float>((L[k] * (1 - fr) + L[k2] * fr) * gb[i]);
             rr[i] = static_cast<float>((R[k] * (1 - fr) + R[k2] * fr) * gb[i]);
-            pos += step;
+            pos += stepM;
         }
         if (z.pan) {
             const StereoGains pg = stereoPanner(z.pan, !srcStereo);
@@ -691,9 +760,9 @@ AudioData renderProject(const Project& pr, const RenderOptions& opt, RenderRepor
             const double t0 = (nt.beat - from) * P, dur = nt.length * P;
             const uint64_t ns = mixHash(tseed, idx);
             switch (t.inst.kind) {
-            case InstrumentKind::Synth: renderSynth(c, t.inst.synth, nt.pitch, vel, t0, dur, trk, ns); break;
+            case InstrumentKind::Synth: renderSynth(c, t.inst.synth, nt.pitch, vel, t0, dur, trk, ns, &nt); break;
             case InstrumentKind::SynthDrums: renderDrum(c, t.inst, nt.pitch, vel, t0, trk, ns); break;
-            case InstrumentKind::Multi: renderMulti(c, t.inst.multi, samples, nt.pitch, vel, t0, dur, trk); break;
+            case InstrumentKind::Multi: renderMulti(c, t.inst.multi, samples, nt.pitch, vel, t0, dur, trk, &nt); break;
             default: break;
             }
             ++report.notes;
