@@ -315,9 +315,30 @@ static void testFx() {
     for (size_t i = 0; i < n; ++i)
         if (std::fabs(xl[i]) > std::fabs(xl[pd])) pd = i;
     CHECK(pd >= 1000 + 192 && pd <= 1000 + 194);
+    {
+        std::vector<float> cl(n, 0.0f), cr(n, 0.0f);
+        std::vector<uint8_t> cs(n / 128 + 1, 0);
+        cl[2000] = cr[2000] = 0.001f;
+        FxSpec comp{"comp", true, {{"threshold", -20}, {"ratio", 4}, {"knee", 0}, {"attack", 5}, {"release", 100}, {"makeup", 0}}};
+        CHECK(applyFx(comp, cbuf(cl, cr, cs), FxEnv{sr, 120, 1}));
+        size_t pc = 0;
+        for (size_t i = 0; i < n; ++i)
+            if (std::fabs(cl[i]) > std::fabs(cl[pc])) pc = i;
+        CHECK(pc == 2000 + 264);
+        CHECK(cs[0] == 1);
+        std::vector<float> ll(n), lr(n);
+        std::vector<uint8_t> ls(n / 128 + 1, 0);
+        Oscillator so(Wave::Sine, 0);
+        for (size_t i = 0; i < n; ++i) ll[i] = lr[i] = so.next(200, sr) * 0.9f;
+        FxSpec lim{"limiter", true, {{"gain", 12}, {"ceiling", -1}, {"release", 80}}};
+        CHECK(applyFx(lim, cbuf(ll, lr, ls), FxEnv{sr, 120, 1}));
+        float pk2 = 0;
+        for (size_t i = n / 2; i < n - 64; ++i) pk2 = std::max(pk2, std::fabs(ll[i]));
+        CHECK(pk2 < dbToGain(0.5) && pk2 > dbToGain(-6));
+    }
     FxSpec chorus{"chorus", true, nlohmann::json::object()};
     CHECK(!applyFx(chorus, cbuf(xl, xr, xs), FxEnv{sr, 120, 1}));
-    CHECK(fxSupported("reverb") && !fxSupported("comp"));
+    CHECK(fxSupported("reverb") && fxSupported("comp") && !fxSupported("chorus"));
 }
 
 int main() {

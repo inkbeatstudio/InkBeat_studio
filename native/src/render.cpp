@@ -128,6 +128,7 @@ void renderSynth(const Context& c, const SynthSpec& P, int pitch, double vel, do
     const size_t n = s1 - s0;
     const double start = static_cast<double>(s0) / sr;
 
+    const double subT = (static_cast<double>(s0) - t0 * sr) / sr;
     std::vector<float> dry(n, 0.0f);
     std::vector<float> detBuf(n), fmBuf(n);
     bool fmUsed = false;
@@ -140,7 +141,7 @@ void renderSynth(const Context& c, const SynthSpec& P, int pitch, double vel, do
             mg.setValueAtTime(P.fmIndex * f0, t0);
             mg.setTargetAtTime(P.fmIndex * f0 * P.fmSustain, t0, std::max(0.01, P.fmDecay / 3));
             mg.render(start, sr, n, fmBuf.data());
-            Oscillator mod(Wave::Sine, 0);
+            Oscillator mod(Wave::Sine, f0 * P.fmRatio * subT);
             for (size_t i = 0; i < n; ++i) fmBuf[i] *= mod.next(f0 * P.fmRatio, sr);
             fmBuf = oscInput(fmBuf, s0);
             fmUsed = true;
@@ -149,8 +150,9 @@ void renderSynth(const Context& c, const SynthSpec& P, int pitch, double vel, do
             const double pos = hd && uni == 7 ? SPR[u] : (uni > 1 ? (static_cast<double>(u) / (uni - 1) - 0.5) * 2 : 0);
             double phase = 0;
             if (hd && o.type == "sawtooth") phase = std::round(std::fmod(u * 0.6180339 + pitch * 0.137, 1.0) * 16) / 16.0;
-            Oscillator osc(waveFromName(o.type), phase);
             const double det = o.detune + pos * spread * 0.5;
+            const double det0 = det + (P.pitchSemi ? P.pitchSemi * 100 : 0);
+            Oscillator osc(waveFromName(o.type), phase + f0 * std::pow(2.0, o.oct) * std::pow(2.0, det0 / 1200.0) * subT);
             ParamTimeline detune(det);
             if (P.pitchSemi) {
                 detune.setValueAtTime(det + P.pitchSemi * 100, t0);
@@ -173,16 +175,21 @@ void renderSynth(const Context& c, const SynthSpec& P, int pitch, double vel, do
     }
     (void)fmUsed;
     if (P.sub) {
-        Oscillator s(Wave::Sine, 0);
+        Oscillator s(Wave::Sine, f0 / 2 * subT);
         for (size_t i = 0; i < n; ++i) dry[i] += static_cast<float>(s.next(f0 / 2, sr) * P.sub);
     }
     const bool stereo = P.noise > 0;
     std::vector<float> dryR;
     if (stereo) {
         dryR = dry;
+        const double sub = static_cast<double>(s0) - t0 * sr;
+        const float fr = static_cast<float>(sub - std::floor(sub));
+        const size_t b0 = static_cast<size_t>(std::floor(sub));
         for (size_t i = 0; i < n; ++i) {
-            dry[i] += static_cast<float>(c.noise->left(i) * P.noise);
-            dryR[i] += static_cast<float>(c.noise->right(i) * P.noise);
+            const float nl = c.noise->left(b0 + i) * (1 - fr) + c.noise->left(b0 + i + 1) * fr;
+            const float nr = c.noise->right(b0 + i) * (1 - fr) + c.noise->right(b0 + i + 1) * fr;
+            dry[i] += static_cast<float>(nl * P.noise);
+            dryR[i] += static_cast<float>(nr * P.noise);
         }
     }
 
@@ -266,19 +273,23 @@ void renderDrum(const Context& c, const Instrument& inst, int note, double vel, 
         const size_t s1 = std::min(c.frames, frameAt(t0 + len + 0.05, sr));
         if (s1 <= s0) return;
         const size_t n = s1 - s0;
-        const size_t offset = static_cast<size_t>(rng.uniform() * 1.5 * sr);
+        const double offset = std::floor(rng.uniform() * 1.5 * sr + 0.5) + (static_cast<double>(s0) - t0 * sr);
+        const size_t o0 = static_cast<size_t>(offset);
+        const float fr = static_cast<float>(offset - static_cast<double>(o0));
         ParamTimeline g(1);
         g.setValueAtTime(gain * v, t0);
         g.exponentialRampToValueAtTime(8e-4, t0 + len);
         std::vector<float> gb(n), l(n), r(n);
         g.render(static_cast<double>(s0) / sr, sr, n, gb.data());
-        Biquad fl, fr;
+        Biquad fl, rf;
         const FilterType ft = filterTypeFromName(type);
         fl.set(ft, freq * tune, q, 0, sr);
-        fr.set(ft, freq * tune, q, 0, sr);
+        rf.set(ft, freq * tune, q, 0, sr);
         for (size_t i = 0; i < n; ++i) {
-            l[i] = fl.process(c.noise->left(offset + i)) * gb[i];
-            r[i] = fr.process(c.noise->right(offset + i)) * gb[i];
+            const float nl = c.noise->left(o0 + i) * (1 - fr) + c.noise->left(o0 + i + 1) * fr;
+            const float nr = c.noise->right(o0 + i) * (1 - fr) + c.noise->right(o0 + i + 1) * fr;
+            l[i] = fl.process(nl) * gb[i];
+            r[i] = rf.process(nr) * gb[i];
         }
         out.addStereo(s0, l.data(), r.data(), n);
     };
@@ -433,7 +444,7 @@ void renderMulti(const Context& c, const MultiSpec& inst, SampleCache& samples, 
         const double step = rate * buf->sampleRate / sr;
         const double lsF = loopStart * buf->sampleRate, leF = loopEnd * buf->sampleRate;
         const double total = static_cast<double>(buf->frames());
-        double pos = 0;
+        double pos = (static_cast<double>(s0) - t0 * sr) * step;
         for (size_t i = 0; i < n; ++i) {
             if (loop && pos >= leF && leF > lsF) pos = lsF + std::fmod(pos - lsF, leF - lsF);
             if (pos >= total - 1) {

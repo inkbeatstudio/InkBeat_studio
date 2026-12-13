@@ -128,10 +128,19 @@ def main():
         bus = [{"id": "b1", "vol": -2, "pan": 0.4, "mute": False, "fx": []}]
         p = next(p for n, p in presets if "Синт-бас" in n)
         cases.append(("mix: send, automation, routing", {"id": "x", "inst": {"type": "synth", "params": p}, "vol": -4, "pan": -0.5, "sends": {"b1": -6}, "auto": {"vol": [[0, -20], [4, 0]], "pan": [[4, -1], [8, 1]], "cut": [[0, 300], [8, 12000]]}, "notes": phrase(36)}, None, True))
-        fx_cases = page.evaluate("""(() => { const out = []; for (const t of ["eq", "filter", "drive", "delay", "reverb"]) { const def = Plugins.FX[t]; const names = [null, ...Object.keys(def.presets)]; for (const n of names) { const f = Plugins.newFx(t, n || undefined); out.push([t + " / " + (n || "стандарт"), f]); } } return out; })()""")
+        fx_cases = page.evaluate("""(() => { const out = []; for (const t of ["eq", "filter", "drive", "delay", "reverb", "comp", "limiter"]) { const def = Plugins.FX[t]; const names = [null, ...Object.keys(def.presets)]; for (const n of names) { const f = Plugins.newFx(t, n || undefined); out.push([t + " / " + (n || "стандарт"), f]); } } return out; })()""")
         keys = next(p for n, p in presets if "Піаніно" in n or "Rhodes" in n or "Клавіші" in n) if any(("Піаніно" in n or "Rhodes" in n or "Клавіші" in n) for n, p in presets) else presets[0][1]
         for name, f in fx_cases:
-            cases.append((f"fx: {name}", {"id": "f", "inst": {"type": "synth", "params": keys}, "vol": -3, "pan": 0.1, "fx": [f], "notes": phrase(48)}, None, f["type"] in ("eq", "filter", "delay") or (f["type"] == "reverb" and f["params"].get("model") == 1)))
+            cases.append((f"fx: {name}", {"id": "f", "inst": {"type": "synth", "params": keys}, "vol": -3, "pan": 0.1, "fx": [f], "notes": phrase(48)}, None, f["type"] in ("eq", "filter", "delay", "comp", "limiter") or (f["type"] == "reverb" and f["params"].get("model") == 1)))
+        lead = next((p for n, p in presets if "Пила" in n or "Лід" in n or "лід" in n), presets[0][1])
+        frac_notes = [[0.13 + i * 0.37, 0.3, 60 + (i * 5) % 12, 90] for i in range(16)]
+        cases.append(("synth: fractional note starts", {"id": "fr", "inst": {"type": "synth", "params": lead}, "vol": -6, "pan": 0, "notes": frac_notes}, None, True))
+        cases.append(("drums: trap hats on 1/32", {"id": "th", "inst": {"type": "drums", "kit": "acoustic", "pads": {}}, "vol": -3, "pan": 0, "notes": [[i * 0.125, 0.1, 42, 80 + (i % 4) * 10] for i in range(64)]}, None, False))
+        cases.append(("multi: fractional starts", {"id": "mf", "inst": multi, "vol": 0, "pan": 0, "notes": [[0.11 + i * 0.41, 0.35, 55 + i, 100] for i in range(12)]}, {"pluck.wav": sample}, True))
+        hot = page.evaluate("[Plugins.newFx('drive','Гітара: кранч'), Plugins.newFx('drive','Барабани: агресія')]")
+        for f in hot:
+            cases.append((f"fx: drive on bright lead / {f['preset']}", {"id": "g", "inst": {"type": "synth", "params": lead}, "vol": -6, "pan": 0, "fx": [f], "notes": phrase(60)}, None, False))
+        cases.append(("fx: drums 808 + comp + limiter", {"id": "dl", "inst": {"type": "drums", "kit": "808", "pads": {}}, "vol": -3, "pan": 0, "fx": [page.evaluate("Plugins.newFx('comp','Барабани: удар')"), page.evaluate("Plugins.newFx('limiter','Master: гучно')")], "notes": drum_notes()}, None, False))
         p_rev = next(f for n, f in fx_cases if n.startswith("reverb"))
         p_eq = next(f for n, f in fx_cases if n.startswith("eq"))
         cases.append(("mix: bus reverb + master eq", {"id": "y", "inst": {"type": "synth", "params": keys}, "vol": -2, "pan": -0.2, "sends": {"b1": -3}, "notes": phrase(48), "_bus_fx": [p_rev], "_master_fx": [p_eq]}, None, False))
@@ -161,14 +170,15 @@ def main():
                 continue
             rep = json.loads(r.stdout)
             nat = read_wav_float(tmp / "n.wav")
-            res = compare(web, nat, SR)
+            from app.engine.native_render import has_random_fx, RANDOM_BALANCE_TOL
+            res = compare(web, nat, SR, RANDOM_BALANCE_TOL if has_random_fx(plan) else 0.5)
             if not det:
                 res.pop("correlation", None)
             res.update(case=name, web_seconds=round(t_web, 3), native_seconds=round(t_nat, 3), warnings=rep.get("warnings", []))
             results.append(res)
             print(("ok  " if res["pass"] else "BAD ") + name, res["level_diff_db"], res["band_max_abs_db"], res.get("correlation", ""), flush=True)
         browser.close()
-    summary = {"cases": len(results), "passed": sum(1 for r in results if r.get("pass")), "sample_rate": SR, "criteria": "level within 1 dB, octave bands within 3 dB (bands within 30 dB of the loudest), L/R balance within 0.5 dB", "results": results}
+    summary = {"cases": len(results), "passed": sum(1 for r in results if r.get("pass")), "sample_rate": SR, "criteria": "level within 1 dB, octave bands within 3 dB (bands within 30 dB of the loudest), L/R balance within 0.5 dB; 1.5 dB for the reverb with a randomly generated impulse, whose browser-vs-browser spread reaches 1.05 dB", "results": results}
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"{summary['passed']}/{summary['cases']} passed")

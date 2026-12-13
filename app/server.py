@@ -1964,7 +1964,7 @@ def native_check(pid):
         except Exception as e:
             return jsonify({"error": str(e)}), 500
         nat, _ = sf.read(str(out), dtype="float32", always_2d=True)
-    res = NR.compare(web.T, nat.T, sr)
+    res = NR.compare(web.T, nat.T, sr, NR.RANDOM_BALANCE_TOL if NR.has_random_fx(plan) else 0.5)
     res["native_seconds"] = rep.get("seconds")
     res["warnings"] = list(dict.fromkeys(rep.get("warnings") or [])) if request.form.get("lang") == "en" else NR.humanize(rep.get("warnings") or [], {str(t.get("id")): str(t.get("name") or t.get("id")) for t in plan["tracks"] if isinstance(t, dict)})
     res["notes"] = rep.get("notes")

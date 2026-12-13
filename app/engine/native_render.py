@@ -14,7 +14,7 @@ import numpy as np
 APP = Path(__file__).resolve().parent.parent
 BANDS = [63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
 SUPPORTED = {"synth", "multi", "drums"}
-SUPPORTED_FX = {"eq", "filter", "drive", "delay", "reverb"}
+SUPPORTED_FX = {"eq", "filter", "drive", "delay", "reverb", "comp", "limiter"}
 FX_NAMES = {"eq": "Еквалайзер", "comp": "Компресор", "gate": "Гейт", "limiter": "Лімітер", "drive": "Сатурація / Дисторшн", "filter": "Фільтр",
             "chorus": "Хорус / Розширення", "tune": "Автотюн", "harm": "Гармонайзер", "deess": "Де-есер", "pitchfx": "Дабл (подвоєння)",
             "delay": "Дилей (ехо)", "reverb": "Ревербератор", "stereo": "Стерео / Панорама", "tremolo": "Тремоло / Автопан", "lofi": "Lo-Fi / Вініл",
@@ -159,7 +159,19 @@ def _level_db(x: np.ndarray) -> float:
     return 20 * math.log10(math.sqrt(float(np.mean(np.square(x.astype(np.float64))))) + 1e-12)
 
 
-def compare(web: np.ndarray, nat: np.ndarray, sr: int) -> dict:
+RANDOM_BALANCE_TOL = 1.5
+
+
+def has_random_fx(plan: dict) -> bool:
+    chains = [plan.get("master") or {}] + list(plan.get("buses") or []) + list(plan.get("tracks") or [])
+    for c in chains:
+        for f in (c.get("fx") or []) if isinstance(c, dict) else []:
+            if isinstance(f, dict) and f.get("on", True) and f.get("type") == "reverb" and int((f.get("params") or {}).get("model") or 0) != 1:
+                return True
+    return False
+
+
+def compare(web: np.ndarray, nat: np.ndarray, sr: int, balance_tol: float = 0.5) -> dict:
     n = min(web.shape[-1], nat.shape[-1])
     web, nat = web[..., :n], nat[..., :n]
     if web.ndim == 1:
@@ -177,5 +189,6 @@ def compare(web: np.ndarray, nat: np.ndarray, sr: int) -> dict:
     a, b = web.mean(0).astype(np.float64), nat.mean(0).astype(np.float64)
     res["correlation"] = round(float(np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-12)), 4)
     res["silent"] = lw < -100
-    res["pass"] = not res["silent"] and abs(res["level_diff_db"]) <= 1.0 and res["band_max_abs_db"] <= 3.0 and abs(res["balance_diff_db"]) <= 0.5
+    res["balance_tol_db"] = balance_tol
+    res["pass"] = not res["silent"] and abs(res["level_diff_db"]) <= 1.0 and res["band_max_abs_db"] <= 3.0 and abs(res["balance_diff_db"]) <= balance_tol
     return res

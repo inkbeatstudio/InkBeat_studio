@@ -64,6 +64,11 @@ def test_compare_metrics():
     assert same["pass"] and same["level_diff_db"] == 0 and same["correlation"] == 1.0
     louder = NR.compare(x, x * 2, 44100)
     assert not louder["pass"] and abs(louder["level_diff_db"] - 6.02) < 0.05
+    tilted = x.copy()
+    tilted[0] *= 1.1
+    assert not NR.compare(x, tilted, 44100)["pass"] and NR.compare(x, tilted, 44100, 1.5)["pass"]
+    assert NR.has_random_fx({"tracks": [{"fx": [{"type": "reverb", "params": {"model": 0}}]}]})
+    assert not NR.has_random_fx({"tracks": [{"fx": [{"type": "reverb", "params": {"model": 1}}, {"type": "reverb", "on": False, "params": {}}]}]})
     silent = NR.compare(x * 0, x * 0, 44100)
     assert silent["silent"] and not silent["pass"]
 

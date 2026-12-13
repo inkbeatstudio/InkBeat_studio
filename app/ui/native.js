@@ -1,5 +1,5 @@
 "use strict";
-const NATIVE = { status: null, fx: ["eq", "filter", "drive", "delay", "reverb"] };
+const NATIVE = { status: null, fx: ["eq", "filter", "drive", "delay", "reverb", "comp", "limiter"] };
 function nativeFxList(list) {
   return (list || []).map((f) => ({ type: f.type, on: f.on !== false, params: JSON.parse(JSON.stringify(f.params || {})) }));
 }
@@ -129,7 +129,7 @@ async function nativeCheck(box) {
     if (r.error) throw new Error(r.error);
     const verdict = r.silent ? "Порівнювати нічого: партії мовчать." : r.pass ? "Звук збігається в межах допуску." : "Є помітна різниця — нативне ядро поки не можна використовувати для цього проєкту.";
     const kv = (label, value, unit) => `<span class="nat-kv"><span>${label}</span> <b>${escapeHtml(String(value))}</b>${unit ? ` <span>${unit}</span>` : ""}</span>`;
-    out.innerHTML = `<p><b>${escapeHtml(verdict)}</b></p><p>${kv("Різниця гучності:", r.level_diff_db, "дБ")} · ${kv("Найбільша різниця по смугах:", r.band_max_abs_db, "дБ")} · ${kv("Схожість хвилі:", r.correlation)}</p><p>${kv("Браузер:", webSec.toFixed(2), "с")} · ${kv("Нативне ядро:", (+r.native_seconds || 0).toFixed(2), "с")} · ${kv("Нот:", r.notes)}</p>` + (r.warnings && r.warnings.length ? `<ul>${r.warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join("")}</ul>` : "") + `<p class="muted small">Еквалайзер, фільтр, сатурація, дилей і ревербератор порівнюються; решта ефектів у цьому порівнянні вимкнені з обох боків.</p>`;
+    out.innerHTML = `<p><b>${escapeHtml(verdict)}</b></p><p>${kv("Різниця гучності:", r.level_diff_db, "дБ")} · ${kv("Найбільша різниця по смугах:", r.band_max_abs_db, "дБ")} · ${kv("Схожість хвилі:", r.correlation)}</p><p>${kv("Браузер:", webSec.toFixed(2), "с")} · ${kv("Нативне ядро:", (+r.native_seconds || 0).toFixed(2), "с")} · ${kv("Нот:", r.notes)}</p>` + (r.warnings && r.warnings.length ? `<ul>${r.warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join("")}</ul>` : "") + `<p class="muted small">Еквалайзер, фільтр, сатурація, дилей, ревербератор, компресор і лімітер порівнюються; решта ефектів у цьому порівнянні вимкнені з обох боків.</p>`;
   } catch (e) {
     out.textContent = e.message;
   } finally {

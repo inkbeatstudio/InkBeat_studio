@@ -213,16 +213,27 @@ std::vector<float> shaperCurve(const std::string& type, double drive) {
     return c;
 }
 
+double besselI0(double x) {
+    double sum = 1, term = 1;
+    for (int k = 1; k < 40; ++k) {
+        term *= (x / (2 * k)) * (x / (2 * k));
+        sum += term;
+    }
+    return sum;
+}
+
 const std::vector<float>& halfbandKernel() {
     static const std::vector<float> h = [] {
-        const int L = 129;
+        const int L = 257;
+        const double beta = 8.6;
+        const double fc = 21000.0 / 176400.0;
         std::vector<double> k(L);
-        const double fc = 0.5 / 4 * 0.92;
         double sum = 0;
         for (int i = 0; i < L; ++i) {
             const double m = i - (L - 1) / 2.0;
             const double s = m == 0 ? 2 * fc : std::sin(2 * kPi * fc * m) / (kPi * m);
-            const double w = 0.35875 - 0.48829 * std::cos(2 * kPi * i / (L - 1)) + 0.14128 * std::cos(4 * kPi * i / (L - 1)) - 0.01168 * std::cos(6 * kPi * i / (L - 1));
+            const double r = 2.0 * i / (L - 1) - 1;
+            const double w = besselI0(beta * std::sqrt(std::max(0.0, 1 - r * r))) / besselI0(beta);
             k[i] = s * w;
             sum += k[i];
         }
@@ -350,6 +361,178 @@ void processReverb(const nlohmann::json& p, ChannelBuffer& b, const FxEnv& env) 
     markStereo(b);
 }
 
+class ChromeCompressor {
+public:
+    ChromeCompressor(double sampleRate) : sr_(static_cast<float>(sampleRate)) {}
+
+    void process(std::vector<float>& l, std::vector<float>& r, float dbThreshold, float dbKnee, float ratio, float attackTime, float releaseTime) {
+        const float k = updateCurve(dbThreshold, dbKnee, ratio);
+        const float fullRangeGain = saturate(1, k);
+        float fullRangeMakeup = 1 / fullRangeGain;
+        fullRangeMakeup = std::pow(fullRangeMakeup, 0.6f);
+        const float masterGain = fullRangeMakeup;
+        attackTime = std::max(0.001f, attackTime);
+        const float attackFrames = attackTime * sr_;
+        const float releaseFrames = sr_ * releaseTime;
+        const float satReleaseFrames = 0.0025f * sr_;
+        const float y1 = releaseFrames * 0.09f, y2 = releaseFrames * 0.16f, y3 = releaseFrames * 0.42f, y4 = releaseFrames * 0.98f;
+        const float kA = 0.9999999999999998f * y1 + 1.8432219684323923e-16f * y2 - 1.9373394351676423e-16f * y3 + 8.824516011816245e-18f * y4;
+        const float kB = -1.5788320352845888f * y1 + 2.3305837032074286f * y2 - 0.9141194204840429f * y3 + 0.1623677525612032f * y4;
+        const float kC = 0.5334142869106424f * y1 - 1.272736789213631f * y2 + 0.9258856042207512f * y3 - 0.18656310191776226f * y4;
+        const float kD = 0.08783463138207234f * y1 - 0.1694162967925622f * y2 + 0.08588057951595272f * y3 - 0.00429891410546283f * y4;
+        const float kE = -0.042416883008123074f * y1 + 0.1115693827987602f * y2 - 0.09764676325265872f * y3 + 0.028494263462021576f * y4;
+        const unsigned preDelayFrames = std::min(1023u, static_cast<unsigned>(0.006f * sr_));
+        if (lastPreDelay_ != preDelayFrames) {
+            lastPreDelay_ = preDelayFrames;
+            std::fill(delayL_.begin(), delayL_.end(), 0.0f);
+            std::fill(delayR_.begin(), delayR_.end(), 0.0f);
+            readIdx_ = 0;
+            writeIdx_ = static_cast<int>(preDelayFrames);
+        }
+        const float halfPi = static_cast<float>(kPi / 2);
+        const size_t n = l.size();
+        size_t frame = 0;
+        while (frame + 32 <= n) {
+            if (std::isnan(detector_) || std::isinf(detector_)) detector_ = 1;
+            const float desired = detector_;
+            const float scaledDesired = std::asin(desired) / halfPi;
+            float envelopeRate;
+            const bool releasing = scaledDesired > gain_;
+            float diffDb = lin2db(gain_ / scaledDesired);
+            if (releasing) {
+                maxAttackDiffDb_ = -1;
+                if (std::isnan(diffDb) || std::isinf(diffDb)) diffDb = -1;
+                float x = std::clamp(diffDb, -12.0f, 0.0f);
+                x = 0.25f * (x + 12);
+                const float x2 = x * x, x3 = x2 * x, x4 = x2 * x2;
+                const float rf = kA + kB * x + kC * x2 + kD * x3 + kE * x4;
+                envelopeRate = db2lin(5.0f / rf);
+            } else {
+                if (std::isnan(diffDb) || std::isinf(diffDb)) diffDb = 1;
+                if (maxAttackDiffDb_ == -1 || maxAttackDiffDb_ < diffDb) maxAttackDiffDb_ = diffDb;
+                const float eff = std::max(0.5f, maxAttackDiffDb_);
+                const float x = 0.25f / eff;
+                envelopeRate = 1 - std::pow(x, 1 / attackFrames);
+            }
+            float det = detector_, g = gain_;
+            for (int f = 0; f < 32; ++f, ++frame) {
+                const float sl = l[frame], sr = r[frame];
+                delayL_[writeIdx_] = sl;
+                delayR_[writeIdx_] = sr;
+                const float in = std::max(std::fabs(sl), std::fabs(sr));
+                const float shaped = saturate(in, k);
+                const float att = in <= 0.0001f ? 1 : shaped / in;
+                float attDb = -lin2db(att);
+                attDb = std::max(2.0f, attDb);
+                const float satRate = db2lin(attDb / satReleaseFrames) - 1;
+                const float rate = att > det ? satRate : 1;
+                det += (att - det) * rate;
+                det = std::min(1.0f, det);
+                if (std::isnan(det) || std::isinf(det)) det = 1;
+                if (envelopeRate < 1) {
+                    g += (scaledDesired - g) * envelopeRate;
+                } else {
+                    g *= envelopeRate;
+                    g = std::min(1.0f, g);
+                }
+                const float post = std::sin(halfPi * g);
+                const float total = masterGain * post;
+                l[frame] = delayL_[readIdx_] * total;
+                r[frame] = delayR_[readIdx_] * total;
+                readIdx_ = (readIdx_ + 1) & 1023;
+                writeIdx_ = (writeIdx_ + 1) & 1023;
+            }
+            detector_ = det;
+            gain_ = g;
+        }
+        for (; frame < n; ++frame) l[frame] = r[frame] = 0;
+    }
+
+private:
+    static float lin2db(float x) { return 20 * std::log10(x); }
+    static float db2lin(float x) { return std::pow(10.0f, 0.05f * x); }
+    float kneeCurve(float x, float k) const {
+        if (x < linThreshold_) return x;
+        return linThreshold_ + (1 - std::exp(-k * (x - linThreshold_))) / k;
+    }
+    float saturate(float x, float k) const {
+        if (x < kneeThreshold_) return kneeCurve(x, k);
+        const float xdb = lin2db(x);
+        const float ydb = yKneeThresholdDb_ + slope_ * (xdb - kneeThresholdDb_);
+        return db2lin(ydb);
+    }
+    float slopeAt(float x, float k) const {
+        if (x < linThreshold_) return 1;
+        const float x2 = x * 1.001f;
+        const float xdb = lin2db(x), x2db = lin2db(x2);
+        const float ydb = lin2db(kneeCurve(x, k)), y2db = lin2db(kneeCurve(x2, k));
+        return (y2db - ydb) / (x2db - xdb);
+    }
+    float kAtSlope(float desired) const {
+        const float x = db2lin(dbThreshold_ + dbKnee_);
+        float minK = 0.1f, maxK = 10000, k = 5;
+        for (int i = 0; i < 15; ++i) {
+            const float s = slopeAt(x, k);
+            if (s < desired) maxK = k;
+            else minK = k;
+            k = std::sqrt(minK * maxK);
+        }
+        return k;
+    }
+    float updateCurve(float dbThreshold, float dbKnee, float ratio) {
+        if (dbThreshold != dbThreshold_ || dbKnee != dbKnee_ || ratio != ratio_) {
+            dbThreshold_ = dbThreshold;
+            linThreshold_ = db2lin(dbThreshold);
+            dbKnee_ = dbKnee;
+            ratio_ = ratio;
+            slope_ = 1 / ratio;
+            const float k = kAtSlope(1 / ratio);
+            kneeThresholdDb_ = dbThreshold + dbKnee;
+            kneeThreshold_ = db2lin(kneeThresholdDb_);
+            yKneeThresholdDb_ = lin2db(kneeCurve(kneeThreshold_, k));
+            k_ = k;
+        }
+        return k_;
+    }
+
+    float sr_;
+    float dbThreshold_ = -1, dbKnee_ = -1, ratio_ = -1, linThreshold_ = 0, slope_ = 1, kneeThresholdDb_ = 0, kneeThreshold_ = 0, yKneeThresholdDb_ = 0, k_ = 0;
+    float detector_ = 0, gain_ = 1, maxAttackDiffDb_ = -1;
+    std::vector<float> delayL_ = std::vector<float>(1024, 0.0f), delayR_ = std::vector<float>(1024, 0.0f);
+    int readIdx_ = 0, writeIdx_ = 256;
+    unsigned lastPreDelay_ = 256;
+};
+
+void processComp(const nlohmann::json& p, ChannelBuffer& b, double sr) {
+    ChromeCompressor c(sr);
+    c.process(b.l, b.r, static_cast<float>(std::clamp(num(p, "threshold", -20), -100.0, 0.0)), static_cast<float>(std::clamp(num(p, "knee", 6), 0.0, 40.0)),
+              static_cast<float>(std::clamp(num(p, "ratio", 3), 1.0, 20.0)), static_cast<float>(std::clamp(num(p, "attack", 10) / 1e3, 0.0, 1.0)),
+              static_cast<float>(std::clamp(num(p, "release", 120) / 1e3, 0.0, 1.0)));
+    const float mk = static_cast<float>(dbToGain(num(p, "makeup", 4)));
+    for (size_t i = 0; i < b.l.size(); ++i) {
+        b.l[i] = sanitize(b.l[i] * mk);
+        b.r[i] = sanitize(b.r[i] * mk);
+    }
+    markStereo(b);
+}
+
+void processLimiter(const nlohmann::json& p, ChannelBuffer& b, double sr) {
+    const float pre = static_cast<float>(dbToGain(num(p, "gain", 3)));
+    const double ceiling = num(p, "ceiling", -1);
+    for (size_t i = 0; i < b.l.size(); ++i) {
+        b.l[i] *= pre;
+        b.r[i] *= pre;
+    }
+    ChromeCompressor c(sr);
+    c.process(b.l, b.r, static_cast<float>(std::clamp(ceiling - 0.5, -100.0, 0.0)), 0.0f, 20.0f, 0.001f, static_cast<float>(std::clamp(num(p, "release", 80) / 1e3, 0.0, 1.0)));
+    const float out = static_cast<float>(dbToGain(std::min(0.0, ceiling + 0.5)));
+    for (size_t i = 0; i < b.l.size(); ++i) {
+        b.l[i] = sanitize(b.l[i] * out);
+        b.r[i] = sanitize(b.r[i] * out);
+    }
+    markStereo(b);
+}
+
 }
 
 std::vector<std::vector<float>> makeReverbIR(double sr, double decay, double damping, double width, int model, uint64_t seedIn) {
@@ -442,7 +625,9 @@ void convolveStereo(const std::vector<float>& inL, const std::vector<float>& inR
     convolve2(inL, inR, h0, h1, outL, outR);
 }
 
-bool fxSupported(const std::string& type) { return type == "eq" || type == "filter" || type == "drive" || type == "delay" || type == "reverb"; }
+bool fxSupported(const std::string& type) {
+    return type == "eq" || type == "filter" || type == "drive" || type == "delay" || type == "reverb" || type == "comp" || type == "limiter";
+}
 
 bool applyFx(const FxSpec& fx, ChannelBuffer b, const FxEnv& env) {
     if (!fx.on) return true;
@@ -452,6 +637,8 @@ bool applyFx(const FxSpec& fx, ChannelBuffer b, const FxEnv& env) {
     else if (fx.type == "drive") processDrive(p, b, env.sampleRate);
     else if (fx.type == "delay") processDelay(p, b, env);
     else if (fx.type == "reverb") processReverb(p, b, env);
+    else if (fx.type == "comp") processComp(p, b, env.sampleRate);
+    else if (fx.type == "limiter") processLimiter(p, b, env.sampleRate);
     else return false;
     return true;
 }
