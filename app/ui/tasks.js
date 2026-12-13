@@ -83,6 +83,7 @@ async function tasksPoll() {
 }
 function tasksToggle(force) {
   TASKS.open = typeof force === "boolean" ? force : !TASKS.open;
+  if (TASKS.open && typeof NTF !== "undefined" && NTF.open) ntfToggle(false);
   let pane = document.getElementById("tasks-pane");
   if (!TASKS.open) {
     if (pane) pane.remove();

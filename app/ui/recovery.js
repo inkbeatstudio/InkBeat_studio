@@ -49,6 +49,8 @@ function recMarkDirty() {
   RCV.draftT = setTimeout(recDraftNow, 250);
 }
 function recState(failing, msg) {
+  if (failing && !RCV.failing && typeof ntfRecord === "function") ntfRecord(tr("Зміни проєкту не записано. Програма повторює спроби; поки що вони збережені в резервній копії."), "error", ["Центр відновлення", openRecovery], { key: "save-fail", sticky: true });
+  if (!failing && RCV.failing && typeof ntfResolve === "function") ntfResolve("save-fail");
   RCV.failing = failing;
   let el = document.getElementById("save-state");
   if (!failing) {
