@@ -56,7 +56,7 @@ function applyLook() {
   const a = ACCENTS[UIP.accent] || ACCENTS.amber;
   root.style.setProperty("--amber", a[0]);
   root.style.setProperty("--amber-d", a[1]);
-  b.classList.toggle("compact", !!UIP.compact);
+  b.classList.toggle("compact", !!UIP.compact || (UIP.autoCompact !== false && innerHeight < 680));
   b.classList.toggle("no-hints", !UIP.hints);
   b.classList.toggle("no-motion", !UIP.motion);
 }
@@ -70,7 +70,7 @@ function applyLayout(L, opts = {}) {
     S.dockOpen = L.dock !== false;
     if (dock) {
       const h = L.dockh <= 1 ? innerHeight * L.dockh : L.dockh;
-      dock.style.height = Math.max(180, Math.min(innerHeight * 0.75, innerHeight - 400, h || 340)) + "px";
+      dock.style.height = Math.max(Math.min(180, Math.round(innerHeight * 0.3)), Math.min(innerHeight * 0.75, innerHeight - 400, h || 340)) + "px";
     }
     if (L.tab && S.B) S.dockTab = L.tab;
     if (S.B && typeof renderDock === "function") renderDock();
@@ -320,6 +320,8 @@ function openLookSettings() {
     <div class="look-sec"><h5>Колір акценту</h5><div class="look-acc">${Object.entries(ACCENTS).map(([k, a]) => `<button class="${UIP.accent === k ? "active" : ""}" data-ac="${k}" style="--c:${a[0]}" title="${a[2]}"><i></i>${a[2]}</button>`).join("")}</div></div>
     <div class="look-sec"><h5>Інтерфейс</h5>
       <label class="chk"><input type="checkbox" id="lk-compact" ${UIP.compact ? "checked" : ""}> Компактний режим — більше місця для доріжок на невеликому екрані</label>
+      <label class="chk"><input type="checkbox" id="lk-autocompact" ${UIP.autoCompact !== false ? "checked" : ""}> Вмикати компактний режим сам, коли вікно невисоке (менше 680 точок)</label>
+      <label class="chk"><input type="checkbox" id="lk-smalldock" ${UIP.smallDock !== "keep" ? "checked" : ""}> У невисокому вікні відкривати проєкт зі схованим мікшером</label>
       <label class="chk"><input type="checkbox" id="lk-hints" ${UIP.hints ? "checked" : ""}> Рядок підказок унизу екрана</label>
       <label class="chk"><input type="checkbox" id="lk-motion" ${UIP.motion ? "checked" : ""}> Анімації</label>
       <p class="muted small">Масштаб усього інтерфейсу: <span class="kbd">Ctrl +</span> / <span class="kbd">Ctrl −</span>, звичайний — <span class="kbd">Ctrl 0</span>.</p></div>
@@ -339,6 +341,19 @@ function openLookSettings() {
     applyLook();
     openLookSettings();
   });
+  $("#lk-autocompact").onchange = (e) => {
+    UIP.autoCompact = e.target.checked;
+    saveUI();
+    applyLook();
+    if (S.B) setTimeout(() => {
+      layout();
+      draw();
+    }, 50);
+  };
+  $("#lk-smalldock").onchange = (e) => {
+    UIP.smallDock = e.target.checked ? "hide" : "keep";
+    saveUI();
+  };
   $("#lk-compact").onchange = (e) => {
     UIP.compact = e.target.checked;
     saveUI();
@@ -386,7 +401,23 @@ const _openProjectL = openProject;
 openProject = async function(pid) {
   await _openProjectL(pid);
   applyLayout(UIP.layout, { silent: true });
+  if (innerHeight < 600 && S.dockOpen && UIP.smallDock !== "keep") {
+    S.dockOpen = false;
+    renderDock();
+    layout();
+    draw();
+    if (!UIP.smallDockTold) {
+      UIP.smallDockTold = true;
+      saveUI();
+      toast("Вікно невисоке, тому мікшер сховано — так доріжкам більше місця. Відкрити мікшер: F9 або кнопка «Мікшер і ефекти».");
+    }
+  }
 };
+let _lookH = innerHeight;
+addEventListener("resize", () => {
+  if ((innerHeight < 680) !== (_lookH < 680)) applyLook();
+  _lookH = innerHeight;
+});
 applyLook();
 applyLayout(UIP.layout, { silent: true });
 const PICK_ACCEPT = {

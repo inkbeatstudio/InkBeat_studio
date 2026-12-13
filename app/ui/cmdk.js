@@ -225,7 +225,8 @@ document.addEventListener("keydown", (e) => {
 (function ckButton() {
   const b = document.createElement("button");
   b.className = "ck-open";
-  b.innerHTML = `<span>⌕</span> Пошук дій <span class="kbd">Ctrl K</span>`;
+  b.innerHTML = `<span>⌕</span> <span class="ck-txt">Пошук дій</span> <span class="kbd">Ctrl K</span>`;
+  b.title = "Пошук дій (Ctrl K)";
   b.dataset.hint = "Знайдіть будь-яку дію програми за назвою: «ревер», «шум», «нова доріжка», «мікшер у вікні»… Тут же можна призначити свою клавішу";
   b.onclick = () => openCmdk();
   const mb = $(".menubar");

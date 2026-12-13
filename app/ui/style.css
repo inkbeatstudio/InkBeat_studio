@@ -2405,3 +2405,7 @@ button.ld-wait::after,.btn.ld-wait::after{content:"";position:absolute;right:9px
 .acon .ac-msg i { font-style: normal; color: var(--muted); }
 .acon .ac-meta { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
 .acon .ac-empty, .acon .ac-more { padding: 10px 0; font-family: inherit; }
+
+@media (max-width: 1400px) { .appbar { gap: 12px; } .ck-open { margin-left: 6px; } }
+@media (max-width: 1150px) { .ck-open .ck-txt, .ck-open .kbd { display: none; } .ck-open { margin-left: 4px; padding: 5px 10px; } .menubar { flex: 1 1 auto; min-width: 150px; margin: 0 2px 0 8px; } .appbar { gap: 8px; } .appbar .nav .nav-btn { padding-left: 8px; padding-right: 8px; } }
+@media (max-width: 860px) { .appbar .sys { display: none; } .brand > :not(:first-child) { display: none; } }

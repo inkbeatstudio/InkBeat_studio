@@ -82,6 +82,8 @@ function setUi(box) {
     + setRow("Тема", "Кольорова схема всього вікна.", `<div class="look-themes">${Object.entries(THEMES).map(([k, l]) => `<button class="look-theme t-${k} ${UIP.theme === k ? "active" : ""}" data-th="${k}"><i></i>${l}</button>`).join("")}</div>`, "theme")
     + setRow("Колір акценту", "Колір кнопок, курсора відтворення і виділення.", `<div class="look-acc set-acc">${Object.entries(ACCENTS).map(([k, a]) => `<button class="${UIP.accent === k ? "active" : ""}" data-ac="${k}" style="--c:${a[0]}" title="${a[2]}"><i></i>${a[2]}</button>`).join("")}</div>`)
     + setRow("Компактний режим", "Менші відступи — більше доріжок на екрані ноутбука.", setSw("su-compact", UIP.compact))
+    + setRow("Компактно на невисокому екрані", "Сам вмикає компактний режим, коли вікно нижче 680 точок (наприклад, ноутбук 1366×768 з масштабом 125–150%).", setSw("su-autocompact", UIP.autoCompact !== false))
+    + setRow("Ховати мікшер на невисокому екрані", "У вікні нижче 600 точок проєкт відкривається зі схованим мікшером, щоб доріжкам було місце. Мікшер — F9.", setSw("su-smalldock", UIP.smallDock !== "keep"))
     + setRow("Рядок підказок унизу", "Наведіть мишку на будь-яку кнопку — унизу з'явиться пояснення, що вона робить.", setSw("su-hints", UIP.hints), "hints")
     + setRow("Кнопки «?» біля функцій", "Маленькі знаки питання біля заголовків вікон і панелей. Натисніть — відкриється докладне пояснення.", setSw("su-qh", UIP.qh !== false), "qh")
     + setRow("Анімації", "Плавні переходи вікон і панелей. Вимкніть на слабкому комп'ютері.", setSw("su-motion", UIP.motion))
@@ -109,6 +111,8 @@ function setUi(box) {
     if (after) after(e.target.checked);
   };
   sw("su-compact", "compact", () => { if (S.B) setTimeout(() => { layout(); draw(); }, 50); });
+  sw("su-autocompact", "autoCompact", () => { if (S.B) setTimeout(() => { layout(); draw(); }, 50); });
+  $("#su-smalldock", box).onchange = (e) => { UIP.smallDock = e.target.checked ? "hide" : "keep"; saveUI(); };
   sw("su-hints", "hints");
   sw("su-motion", "motion");
   sw("su-qh", "qh", () => qhApply());
