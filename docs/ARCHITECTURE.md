@@ -35,4 +35,4 @@
 - Оновлення: `app/engine/updater.py` читає `update.json` і релізи GitHub (`inkbeatstudio/InkBeat_studio`), завантажує архів оновлення (`tools/make_update_zip.py`) і застосовує його через staging. Цей механізм зберігається без змін.
 
 ## Цільова архітектура
-Див. `docs/NATIVE_MIGRATION.md`: нативне C++-ядро (проєкт, команди, аудіограф, DSP, MIDI, рендер) з поетапним перенесенням і тестами паритету; Python лишається для моделей в ізольованих worker-процесах.
+Нативне ядро рендеру: `native/` (C++20, CMake) → CLI `inkbeat-render`; міст `app/engine/native_render.py`; план рендеру будує `app/ui/native.js`. Див. `docs/NATIVE_MIGRATION.md`: нативне C++-ядро (проєкт, команди, аудіограф, DSP, MIDI, рендер) з поетапним перенесенням і тестами паритету; Python лишається для моделей в ізольованих worker-процесах.

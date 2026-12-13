@@ -1,0 +1,167 @@
+import argparse
+import base64
+import json
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from app.engine.native_render import compare
+
+ROOT = Path(__file__).resolve().parent.parent
+UI = ROOT / "app" / "ui"
+SR = 44100
+
+GRAPH_JS = r"""
+window.__renderPlan = async (plan, samples) => {
+  const ibuf = new Map();
+  const tmp = new OfflineAudioContext(2, 128, plan.sr);
+  for (const [name, s] of Object.entries(samples || {})) {
+    const b = tmp.createBuffer(s.channels.length, s.channels[0].length, s.sr);
+    s.channels.forEach((d, c) => b.copyToChannel(Float32Array.from(d), c));
+    ibuf.set("multi:" + name, b);
+  }
+  const buf = await renderPlanWeb(plan, ibuf, plan.sr);
+  const enc = (a) => { const u = new Uint8Array(a.buffer); let s = ""; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s); };
+  return [enc(buf.getChannelData(0)), enc(buf.getChannelData(1))];
+};
+"""
+
+
+def phrase(lo=48):
+    notes = []
+    for i, p in enumerate([0, 4, 7, 12, 7, 4]):
+        notes.append([i * 0.5, 0.45, lo + 12 + p, 70 + i * 8])
+    for p in [0, 3, 7]:
+        notes.append([3.5, 2.0, lo + p, 96])
+    notes.append([6.0, 0.25, lo + 24, 120])
+    return notes
+
+
+def drum_notes():
+    out = []
+    for i in range(16):
+        b = i * 0.5
+        out.append([b, 0.25, 42, 90 + (i % 2) * 20])
+        if i % 4 == 0:
+            out.append([b, 0.25, 36, 120])
+        if i % 4 == 2:
+            out.append([b, 0.25, 38, 110])
+    out += [[0, 0.25, 49, 100], [6, 0.25, 46, 100], [7, 0.25, 45, 100], [7.5, 0.25, 51, 90]]
+    return out
+
+
+def plan_for(track, buses=None, end=8.0):
+    return {"format": "inkbeat-render-plan", "version": 1, "sr": SR, "period": 0.5, "bpb": 4, "from": 0, "end": end, "master": {"vol": 0, "fx": []}, "buses": buses or [], "tracks": [track]}
+
+
+def pluck_sample(seconds=1.5, sr=48000):
+    t = np.arange(int(seconds * sr)) / sr
+    f = 261.6256
+    x = sum(np.sin(2 * np.pi * f * k * t) / k for k in range(1, 9)) * np.exp(-t * 2.5) * 0.4
+    return {"sr": sr, "channels": [x.astype(np.float32).tolist(), (x * 0.8).astype(np.float32).tolist()]}
+
+
+def write_wav(path, sample):
+    import wave
+
+    ch = np.array(sample["channels"], dtype=np.float32)
+    pcm = (np.clip(ch.T, -1, 1) * 32767).astype("<i2")
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(ch.shape[0])
+        w.setsampwidth(2)
+        w.setframerate(sample["sr"])
+        w.writeframes(pcm.tobytes())
+    q = pcm.astype(np.float32).T / 32768.0
+    return {"sr": sample["sr"], "channels": [c.tolist() for c in q]}
+
+
+def read_wav_float(path):
+    d = path.read_bytes()
+    pos, fmt, data = 12, None, None
+    while pos + 8 <= len(d):
+        cid, size = d[pos:pos + 4], int.from_bytes(d[pos + 4:pos + 8], "little")
+        if cid == b"fmt ":
+            fmt = d[pos + 8:pos + 8 + size]
+        elif cid == b"data":
+            data = d[pos + 8:pos + 8 + size]
+        pos += 8 + size + (size & 1)
+    ch = int.from_bytes(fmt[2:4], "little")
+    return np.frombuffer(data, dtype="<f4").reshape(-1, ch).T
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--bin", default=str(ROOT / "native" / "build" / "inkbeat-render"))
+    ap.add_argument("--out", default=str(ROOT / "docs" / "benchmark" / "native_parity.json"))
+    ap.add_argument("--limit", type=int, default=0)
+    args = ap.parse_args()
+    from playwright.sync_api import sync_playwright
+
+    results = []
+    with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
+        tmp = Path(tmp)
+        (tmp / "samples").mkdir()
+        browser = pw.chromium.launch(args=["--autoplay-policy=no-user-gesture-required"])
+        page = browser.new_page()
+        page.goto("about:blank")
+        for f in ["dsp.js", "plugins.js", "sfui.js", "native.js"]:
+            page.add_script_tag(content=(UI / f).read_text(encoding="utf-8"))
+        page.add_script_tag(content=GRAPH_JS)
+        presets = page.evaluate("Object.entries(Plugins.SYNTH_PRESETS).flatMap(([g, ps]) => Object.entries(ps).map(([n, p]) => [g + ' / ' + n, p]))")
+        cases = []
+        for name, params in presets:
+            low = 36 if "Бас" in name else 48
+            notes = phrase(low)
+            if (params.get("amp") or {}).get("a", 0) >= 0.2:
+                notes = notes + [[8.0, 6.0, low + 12, 100], [8.0, 6.0, low + 19, 90], [8.0, 6.0, low + 24, 80]]
+            cases.append((f"synth: {name}", {"id": "t", "inst": {"type": "synth", "params": params}, "vol": 0, "pan": 0, "notes": notes}, None, not params.get("noise")))
+        for kit in ["808", "acoustic"]:
+            cases.append((f"drums: {kit}", {"id": "d", "inst": {"type": "drums", "kit": kit, "pads": {}}, "vol": -3, "pan": 0.2, "notes": drum_notes()}, None, False))
+        sample = write_wav(tmp / "samples" / "pluck.wav", pluck_sample())
+        multi = {"type": "multi", "params": {"gain": 1, "vel": 0.7, "attack": 1, "release": 1, "tune": 0}, "zones": [{"file": "pluck.wav", "lo": 0, "hi": 127, "vlo": 0, "vhi": 127, "root": 60, "a": 0.002, "d": 1, "s": 1, "r": 0.3, "pan": 0.3}]}
+        cases.append(("multi: pluck", {"id": "m", "inst": multi, "vol": 0, "pan": -0.3, "notes": phrase(48)}, {"pluck.wav": sample}, False))
+        bus = [{"id": "b1", "vol": -2, "pan": 0.4, "mute": False, "fx": []}]
+        p = next(p for n, p in presets if "Синт-бас" in n)
+        cases.append(("mix: send, automation, routing", {"id": "x", "inst": {"type": "synth", "params": p}, "vol": -4, "pan": -0.5, "sends": {"b1": -6}, "auto": {"vol": [[0, -20], [4, 0]], "pan": [[4, -1], [8, 1]], "cut": [[0, 300], [8, 12000]]}, "notes": phrase(36)}, None, True))
+        multi_short = dict(multi, zones=[dict(multi["zones"][0], a=0.4, pan=0)])
+        cases.append(("multi: slow attack", {"id": "m2", "inst": multi_short, "vol": 0, "pan": 0, "notes": phrase(48)}, {"pluck.wav": sample}, False))
+        if args.limit:
+            cases = cases[: args.limit]
+        for name, track, samples, det in cases:
+            plan = plan_for(track, bus if "mix:" in name else None, end=max(8.0, max(n[0] + n[1] for n in track["notes"])))
+            plan["project_dir"] = str(tmp)
+            pf = tmp / "plan.json"
+            pf.write_text(json.dumps(plan), encoding="utf-8")
+            t0 = time.perf_counter()
+            enc = page.evaluate("([p, s]) => window.__renderPlan(p, s)", [plan, samples or {}])
+            t_web = time.perf_counter() - t0
+            web = np.stack([np.frombuffer(base64.b64decode(c), dtype="<f4") for c in enc])
+            t0 = time.perf_counter()
+            r = subprocess.run([args.bin, "--plan", str(pf), "--out", str(tmp / "n.wav"), "--sr", str(SR)], capture_output=True, text=True)
+            t_nat = time.perf_counter() - t0
+            if r.returncode:
+                results.append({"case": name, "pass": False, "error": r.stdout + r.stderr})
+                continue
+            rep = json.loads(r.stdout)
+            nat = read_wav_float(tmp / "n.wav")
+            res = compare(web, nat, SR)
+            if not det:
+                res.pop("correlation", None)
+            res.update(case=name, web_seconds=round(t_web, 3), native_seconds=round(t_nat, 3), warnings=rep.get("warnings", []))
+            results.append(res)
+            print(("ok  " if res["pass"] else "BAD ") + name, res["level_diff_db"], res["band_max_abs_db"], res.get("correlation", ""), flush=True)
+        browser.close()
+    summary = {"cases": len(results), "passed": sum(1 for r in results if r.get("pass")), "sample_rate": SR, "criteria": "level within 1 dB, octave bands within 3 dB (bands within 30 dB of the loudest), L/R balance within 0.5 dB", "results": results}
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+    Path(args.out).write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"{summary['passed']}/{summary['cases']} passed")
+    return 0 if summary["passed"] == summary["cases"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

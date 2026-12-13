@@ -1,0 +1,175 @@
+from __future__ import annotations
+
+import json
+import math
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import numpy as np
+
+APP = Path(__file__).resolve().parent.parent
+BANDS = [63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
+SUPPORTED = {"synth", "multi", "drums"}
+
+
+def binary() -> Path | None:
+    env = os.environ.get("INKBEAT_NATIVE_BIN")
+    names = ["inkbeat-render.exe", "inkbeat-render"] if sys.platform == "win32" else ["inkbeat-render"]
+    cands = [Path(env)] if env else []
+    cands += [APP / "bin" / n for n in names]
+    for c in cands:
+        if c.is_file() and os.access(c, os.X_OK):
+            return c
+    return None
+
+
+def status() -> dict:
+    b = binary()
+    return {"available": bool(b), "supported": sorted(SUPPORTED)}
+
+
+def _resolve_sample(spec: str, project_dir: Path) -> str:
+    f = None
+    if spec.startswith("sb:"):
+        from . import soundbank as SBK
+
+        f = SBK.path(spec)
+    elif spec.startswith("lib:"):
+        from . import extras as X
+
+        f = X.sample_path(spec)
+    elif spec.startswith("pack:"):
+        from . import content as CT
+
+        f = CT.file_path(spec)
+    else:
+        d = (project_dir / "samples").resolve()
+        p = (d / spec).resolve()
+        f = p if d in p.parents and p.exists() else None
+    return str(f) if f else ""
+
+
+def prepare(plan: dict, project_dir: Path) -> dict:
+    out = dict(plan)
+    out["format"] = "inkbeat-render-plan"
+    out["version"] = 1
+    out["project_dir"] = str(project_dir)
+    tracks = []
+    for t in plan.get("tracks") or []:
+        t = dict(t)
+        inst = t.get("inst")
+        if isinstance(inst, dict) and inst.get("type") == "multi":
+            inst = dict(inst)
+            inst["zones"] = [dict(z, path=_resolve_sample(str(z.get("file") or ""), project_dir)) for z in inst.get("zones") or []]
+            t["inst"] = inst
+        tracks.append(t)
+    out["tracks"] = tracks
+    return out
+
+
+def render(plan: dict, project_dir: Path, out_wav: Path, sr: int = 44100, cancel=None, timeout: float = 600.0) -> dict:
+    b = binary()
+    if not b:
+        raise RuntimeError("native renderer is not installed")
+    p = prepare(plan, project_dir)
+    with tempfile.TemporaryDirectory(prefix="inkbeat_native_") as tmp:
+        pf = Path(tmp) / "plan.json"
+        pf.write_text(json.dumps(p), encoding="utf-8")
+        args = [str(b), "--plan", str(pf), "--out", str(out_wav), "--sr", str(int(sr)), "--report", str(Path(tmp) / "report.json")]
+        from . import content as CT
+
+        args += ["--library", str(CT.library_root())]
+        flags = 0x08000000 if sys.platform == "win32" else 0
+        t0 = time.perf_counter()
+        proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=flags)
+        while proc.poll() is None:
+            if cancel and cancel():
+                proc.kill()
+                proc.wait()
+                raise InterruptedError("cancelled")
+            if time.perf_counter() - t0 > timeout:
+                proc.kill()
+                proc.wait()
+                raise TimeoutError("native render timed out")
+            time.sleep(0.02)
+        rep_file = Path(tmp) / "report.json"
+        rep = json.loads(rep_file.read_text(encoding="utf-8")) if rep_file.exists() else {"ok": False, "error": proc.stderr.read().decode("utf-8", "replace")}
+    rep["wall_seconds"] = round(time.perf_counter() - t0, 3)
+    if not rep.get("ok"):
+        raise RuntimeError(rep.get("error") or "native render failed")
+    return rep
+
+
+_UA = [
+    (r"^sample unreadable: (.*)$", "Не вдалося прочитати семпл: {0}"),
+    (r"^sample not found: (.*)$", "Семпл не знайдено: {0}"),
+    (r"^(.+): no instrument$", "«{n}»: інструмент не вибрано"),
+    (r"^(.+): synth preset without parameters$", "«{n}»: у синтезатора немає параметрів"),
+    (r"^(.+): custom drum pad samples are rendered with the synthesized kit$", "«{n}»: власні семпли ударних поки замінено синтезованими"),
+    (r"^(.+): song drum kit is rendered with the synthesized acoustic kit$", "«{n}»: ударні з пісні поки замінено синтезованим акустичним набором"),
+    (r"^(.+): instrument type '(.*)' is not supported by the native renderer yet$", "«{n}»: тип інструмента «{1}» нативне ядро ще не підтримує"),
+    (r"^(.+): pitch bend and modulation are not rendered natively yet$", "«{n}»: зсув висоти й модуляцію поки не враховано"),
+    (r"^(.+): audio clips are not rendered natively yet$", "«{n}»: аудіокліпи поки не враховано"),
+    (r"^master effects are bypassed by the native renderer$", "Ефекти Master поки пропущено"),
+    (r"^bus effects are bypassed by the native renderer$", "Ефекти шин поки пропущено"),
+    (r"^track effects are bypassed by the native renderer$", "Ефекти доріжок поки пропущено"),
+]
+
+
+def humanize(warnings: list[str], names: dict[str, str] | None = None) -> list[str]:
+    import re
+
+    names = names or {}
+    out = []
+    for w in warnings:
+        for pat, tpl in _UA:
+            m = re.match(pat, w)
+            if m:
+                g = m.groups()
+                out.append(tpl.format(*g, n=names.get(g[0], g[0]) if g else ""))
+                break
+        else:
+            out.append(w)
+    return list(dict.fromkeys(out))
+
+
+def _band_db(x: np.ndarray, sr: int) -> list[float]:
+    if len(x) < 16:
+        return [-200.0] * len(BANDS)
+    spec = np.abs(np.fft.rfft(x * np.hanning(len(x)))) ** 2
+    freqs = np.fft.rfftfreq(len(x), 1 / sr)
+    res = []
+    for c in BANDS:
+        m = (freqs >= c / math.sqrt(2)) & (freqs < c * math.sqrt(2))
+        res.append(10 * math.log10(float(spec[m].sum()) + 1e-20))
+    return res
+
+
+def _level_db(x: np.ndarray) -> float:
+    return 20 * math.log10(math.sqrt(float(np.mean(np.square(x.astype(np.float64))))) + 1e-12)
+
+
+def compare(web: np.ndarray, nat: np.ndarray, sr: int) -> dict:
+    n = min(web.shape[-1], nat.shape[-1])
+    web, nat = web[..., :n], nat[..., :n]
+    if web.ndim == 1:
+        web = np.stack([web, web])
+    if nat.ndim == 1:
+        nat = np.stack([nat, nat])
+    lw, ln = _level_db(web), _level_db(nat)
+    res = {"level_web_db": round(lw, 2), "level_native_db": round(ln, 2), "level_diff_db": round(ln - lw, 2)}
+    bw, bn = _band_db(web.mean(0), sr), _band_db(nat.mean(0), sr)
+    top = max(bw)
+    bands = {str(c): round(b - a, 2) for c, a, b in zip(BANDS, bw, bn) if a > top - 30}
+    res["band_diff_db"] = bands
+    res["band_max_abs_db"] = round(max((abs(v) for v in bands.values()), default=0.0), 2)
+    res["balance_diff_db"] = round((_level_db(nat[0]) - _level_db(nat[1])) - (_level_db(web[0]) - _level_db(web[1])), 2)
+    a, b = web.mean(0).astype(np.float64), nat.mean(0).astype(np.float64)
+    res["correlation"] = round(float(np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-12)), 4)
+    res["silent"] = lw < -100
+    res["pass"] = not res["silent"] and abs(res["level_diff_db"]) <= 1.0 and res["band_max_abs_db"] <= 3.0 and abs(res["balance_diff_db"]) <= 0.5
+    return res

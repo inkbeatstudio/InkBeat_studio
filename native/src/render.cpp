@@ -1,0 +1,632 @@
+#include "inkbeat/render.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <map>
+#include <memory>
+#include <set>
+
+#include "inkbeat/dsp.hpp"
+
+namespace inkbeat {
+
+namespace {
+
+constexpr size_t kQuantum = 128;
+
+struct Bus2 {
+    std::vector<float> l, r;
+    std::vector<uint8_t> stereo;
+    void init(size_t n) {
+        l.assign(n, 0.0f);
+        r.assign(n, 0.0f);
+        stereo.assign(n / kQuantum + 1, 0);
+    }
+    void clear() {
+        std::fill(l.begin(), l.end(), 0.0f);
+        std::fill(r.begin(), r.end(), 0.0f);
+        std::fill(stereo.begin(), stereo.end(), 0);
+    }
+    size_t size() const { return l.size(); }
+    void addMono(size_t at, const float* x, size_t n) {
+        const size_t end = std::min(size(), at + n);
+        for (size_t i = at; i < end; ++i) {
+            l[i] += x[i - at];
+            r[i] += x[i - at];
+        }
+    }
+    void addStereo(size_t at, const float* xl, const float* xr, size_t n) {
+        const size_t end = std::min(size(), at + n);
+        for (size_t i = at; i < end; ++i) {
+            l[i] += xl[i - at];
+            r[i] += xr[i - at];
+        }
+        if (end > at)
+            for (size_t q = at / kQuantum; q <= (end - 1) / kQuantum; ++q) stereo[q] = 1;
+    }
+};
+
+uint64_t mixHash(uint64_t a, uint64_t b) {
+    uint64_t x = a ^ (b + 0x9E3779B97F4A7C15ull + (a << 6) + (a >> 2));
+    x ^= x >> 33;
+    x *= 0xff51afd7ed558ccdull;
+    x ^= x >> 33;
+    return x;
+}
+
+uint64_t strHash(const std::string& s) {
+    uint64_t h = 1469598103934665603ull;
+    for (unsigned char c : s) h = (h ^ c) * 1099511628211ull;
+    return h;
+}
+
+class NoiseTable {
+public:
+    NoiseTable(double sr, uint64_t seed) {
+        const size_t n = static_cast<size_t>(std::floor(sr * 2.05));
+        Rng rng(seed);
+        for (auto* ch : {&l_, &r_}) {
+            ch->resize(n);
+            for (auto& v : *ch) v = static_cast<float>(rng.bipolar());
+        }
+    }
+    float left(size_t i) const { return l_[i % l_.size()]; }
+    float right(size_t i) const { return r_[i % r_.size()]; }
+    size_t size() const { return l_.size(); }
+
+private:
+    std::vector<float> l_, r_;
+};
+
+struct Context {
+    double sr;
+    double from;
+    double period;
+    size_t frames;
+    uint64_t seed;
+    const NoiseTable* noise;
+    RenderReport* report;
+};
+
+size_t frameAt(double t, double sr) { return static_cast<size_t>(std::max(0.0, std::ceil(t * sr - 1e-9))); }
+
+std::vector<float> alignStartQuantum(const std::vector<float>& ext, size_t off, size_t n) {
+    std::vector<float> v(n);
+    const size_t head = kQuantum - off;
+    for (size_t i = 0; i < n; ++i) v[i] = i < head ? ext[i] : ext[i + off];
+    return v;
+}
+
+std::vector<float> oscParam(const ParamTimeline& p, size_t s0, size_t n, double sr) {
+    const size_t off = s0 % kQuantum;
+    std::vector<float> ext(n + off);
+    p.render(static_cast<double>(s0 - off) / sr, sr, n + off, ext.data());
+    return alignStartQuantum(ext, off, n);
+}
+
+std::vector<float> oscInput(const std::vector<float>& x, size_t s0) {
+    const size_t off = s0 % kQuantum;
+    std::vector<float> ext(x.size() + off, 0.0f);
+    std::copy(x.begin(), x.end(), ext.begin() + static_cast<long>(off));
+    return alignStartQuantum(ext, off, x.size());
+}
+
+void renderSynth(const Context& c, const SynthSpec& P, int pitch, double vel, double t0, double dur, Bus2& out, uint64_t noteSeed) {
+    const double sr = c.sr;
+    const double f0 = mtof(pitch);
+    const int uni = std::max(1, P.unison);
+    const double spread = P.spread;
+    const bool hd = P.hd && uni >= 3;
+    static const double SPR[7] = {-1, -0.62, -0.32, 0, 0.3, 0.6, 1};
+    const double tOff = t0 + std::max(0.02, dur);
+    const double end = tOff + P.amp.r * 1.2 + 0.05;
+    const size_t s0 = frameAt(t0, sr);
+    const size_t s1 = std::min(c.frames, frameAt(end, sr));
+    if (s1 <= s0) return;
+    const size_t n = s1 - s0;
+    const double start = static_cast<double>(s0) / sr;
+
+    std::vector<float> dry(n, 0.0f);
+    std::vector<float> detBuf(n), fmBuf(n);
+    bool fmUsed = false;
+    for (size_t oi = 0; oi < P.osc.size(); ++oi) {
+        const OscSpec& o = P.osc[oi];
+        if (!o.gain) continue;
+        const bool withFm = P.fmIndex > 0 && oi == 0;
+        if (withFm) {
+            ParamTimeline mg(0);
+            mg.setValueAtTime(P.fmIndex * f0, t0);
+            mg.setTargetAtTime(P.fmIndex * f0 * P.fmSustain, t0, std::max(0.01, P.fmDecay / 3));
+            mg.render(start, sr, n, fmBuf.data());
+            Oscillator mod(Wave::Sine, 0);
+            for (size_t i = 0; i < n; ++i) fmBuf[i] *= mod.next(f0 * P.fmRatio, sr);
+            fmBuf = oscInput(fmBuf, s0);
+            fmUsed = true;
+        }
+        for (int u = 0; u < uni; ++u) {
+            const double pos = hd && uni == 7 ? SPR[u] : (uni > 1 ? (static_cast<double>(u) / (uni - 1) - 0.5) * 2 : 0);
+            double phase = 0;
+            if (hd && o.type == "sawtooth") phase = std::round(std::fmod(u * 0.6180339 + pitch * 0.137, 1.0) * 16) / 16.0;
+            Oscillator osc(waveFromName(o.type), phase);
+            const double det = o.detune + pos * spread * 0.5;
+            ParamTimeline detune(det);
+            if (P.pitchSemi) {
+                detune.setValueAtTime(det + P.pitchSemi * 100, t0);
+                detune.setTargetAtTime(det, t0, std::max(5e-3, P.pitchDecay / 3));
+            }
+            detBuf = oscParam(detune, s0, n, sr);
+            const double base = f0 * std::pow(2.0, o.oct);
+            const double gain = o.gain / std::sqrt(static_cast<double>(uni)) * (hd && pos == 0 ? 1.25 : 1.0);
+            float lastDet = std::numeric_limits<float>::quiet_NaN();
+            double ratio = 1;
+            for (size_t i = 0; i < n; ++i) {
+                if (detBuf[i] != lastDet) {
+                    lastDet = detBuf[i];
+                    ratio = std::pow(2.0, lastDet / 1200.0);
+                }
+                const double f = (base + (withFm ? fmBuf[i] : 0.0)) * ratio;
+                dry[i] += static_cast<float>(osc.next(f, sr) * gain);
+            }
+        }
+    }
+    (void)fmUsed;
+    if (P.sub) {
+        Oscillator s(Wave::Sine, 0);
+        for (size_t i = 0; i < n; ++i) dry[i] += static_cast<float>(s.next(f0 / 2, sr) * P.sub);
+    }
+    const bool stereo = P.noise > 0;
+    std::vector<float> dryR;
+    if (stereo) {
+        dryR = dry;
+        for (size_t i = 0; i < n; ++i) {
+            dry[i] += static_cast<float>(c.noise->left(i) * P.noise);
+            dryR[i] += static_cast<float>(c.noise->right(i) * P.noise);
+        }
+    }
+
+    ParamTimeline freq(350);
+    const double base = std::min(18e3, P.cutoff * std::pow(2.0, P.keytrack * (pitch - 60) / 12.0));
+    const double top = std::min(19e3, base * std::pow(2.0, P.filterEnv));
+    freq.setValueAtTime(base, t0);
+    if (P.filterEnv) {
+        freq.linearRampToValueAtTime(top, t0 + std::max(1e-3, P.fenv.a));
+        freq.setTargetAtTime(base + (top - base) * P.fenv.s, t0 + P.fenv.a, std::max(5e-3, P.fenv.d / 3));
+        freq.setTargetAtTime(base, tOff, std::max(5e-3, P.fenv.r / 4));
+    }
+    std::vector<float> fBuf(n);
+    freq.render(start, sr, n, fBuf.data());
+    const FilterType ft = filterTypeFromName(P.filterType);
+    Biquad bl, br;
+    float lastF = -1;
+    const std::vector<float> curve = P.drive > 0 ? softShaperCurve(1 + P.drive * 6) : std::vector<float>();
+
+    ParamTimeline amp(0);
+    const double peak = (P.gain ? P.gain : 0.3) * (0.3 + 0.7 * vel);
+    const double aEnd = t0 + std::max(1e-3, P.amp.a);
+    amp.setValueAtTime(0, t0);
+    if (tOff < aEnd) {
+        amp.linearRampToValueAtTime(peak * (tOff - t0) / (aEnd - t0), tOff);
+    } else {
+        amp.linearRampToValueAtTime(peak, aEnd);
+        amp.setTargetAtTime(peak * P.amp.s, t0 + P.amp.a, std::max(5e-3, P.amp.d / 3));
+        amp.cancelScheduledValues(tOff);
+    }
+    amp.setTargetAtTime(0, tOff, std::max(5e-3, P.amp.r / 4));
+    std::vector<float> gBuf(n);
+    amp.render(start, sr, n, gBuf.data());
+
+    for (size_t i = 0; i < n; ++i) {
+        if (std::fabs(fBuf[i] - lastF) > lastF * 2e-5f) {
+            lastF = fBuf[i];
+            bl.set(ft, lastF, P.q, 0, sr);
+            br.set(ft, lastF, P.q, 0, sr);
+        }
+        float yl = bl.process(dry[i]);
+        if (!curve.empty()) yl = shape(curve, yl);
+        dry[i] = yl * gBuf[i];
+        if (stereo) {
+            float yr = br.process(dryR[i]);
+            if (!curve.empty()) yr = shape(curve, yr);
+            dryR[i] = yr * gBuf[i];
+        }
+    }
+    (void)noteSeed;
+    if (stereo)
+        out.addStereo(s0, dry.data(), dryR.data(), n);
+    else
+        out.addMono(s0, dry.data(), n);
+}
+
+std::string drumGroup(int n) {
+    if (n == 36) return "kick";
+    if (n == 38 || n == 39 || n == 40) return "snare";
+    if (n == 42 || n == 44) return "hat";
+    if (n == 46) return "openhat";
+    if (n == 49 || n == 57) return "crash";
+    if (n == 51) return "ride";
+    if (n == 45 || n == 47 || n == 48 || n == 50) return "tom";
+    return "perc";
+}
+
+void renderDrum(const Context& c, const Instrument& inst, int note, double vel, double t0, Bus2& out, uint64_t noteSeed) {
+    const std::string grp = drumGroup(note);
+    DrumPad pad;
+    if (auto it = inst.pads.find(grp); it != inst.pads.end()) pad = it->second;
+    if (pad.mute) return;
+    const bool k808 = inst.kit == "808";
+    const double sr = c.sr;
+    const double v = (0.25 + 0.75 * vel) * pad.vol;
+    const double tune = std::pow(2.0, pad.tune / 12.0);
+    Rng rng(noteSeed);
+    auto noise = [&](double dur, const char* type, double freq, double q, double gain) {
+        const double len = dur * pad.decay;
+        const size_t s0 = frameAt(t0, sr);
+        const size_t s1 = std::min(c.frames, frameAt(t0 + len + 0.05, sr));
+        if (s1 <= s0) return;
+        const size_t n = s1 - s0;
+        const size_t offset = static_cast<size_t>(rng.uniform() * 1.5 * sr);
+        ParamTimeline g(1);
+        g.setValueAtTime(gain * v, t0);
+        g.exponentialRampToValueAtTime(8e-4, t0 + len);
+        std::vector<float> gb(n), l(n), r(n);
+        g.render(static_cast<double>(s0) / sr, sr, n, gb.data());
+        Biquad fl, fr;
+        const FilterType ft = filterTypeFromName(type);
+        fl.set(ft, freq * tune, q, 0, sr);
+        fr.set(ft, freq * tune, q, 0, sr);
+        for (size_t i = 0; i < n; ++i) {
+            l[i] = fl.process(c.noise->left(offset + i)) * gb[i];
+            r[i] = fr.process(c.noise->right(offset + i)) * gb[i];
+        }
+        out.addStereo(s0, l.data(), r.data(), n);
+    };
+    auto tone = [&](double fa, double fb, double dur, double gain, Wave w) {
+        const double len = dur * pad.decay;
+        const size_t s0 = frameAt(t0, sr);
+        const size_t s1 = std::min(c.frames, frameAt(t0 + len + 0.05, sr));
+        if (s1 <= s0) return;
+        const size_t n = s1 - s0;
+        ParamTimeline f(440), g(1);
+        f.setValueAtTime(fa * tune, t0);
+        f.exponentialRampToValueAtTime(fb * tune, t0 + dur * 0.6);
+        g.setValueAtTime(gain * v, t0);
+        g.exponentialRampToValueAtTime(8e-4, t0 + len);
+        std::vector<float> gb(n), y(n);
+        const std::vector<float> fbuf = oscParam(f, s0, n, sr);
+        g.render(static_cast<double>(s0) / sr, sr, n, gb.data());
+        Oscillator o(w, 0);
+        for (size_t i = 0; i < n; ++i) y[i] = o.next(fbuf[i], sr) * gb[i];
+        out.addMono(s0, y.data(), n);
+    };
+    if (k808) {
+        if (grp == "kick") tone(110, 38, 1.1, 1, Wave::Sine);
+        else if (grp == "snare") {
+            tone(240, 180, 0.15, 0.4, Wave::Triangle);
+            noise(0.22, "highpass", 1800, 0.7, 0.5);
+        } else if (grp == "hat") noise(0.06, "highpass", 9e3, 0.9, 0.3);
+        else if (grp == "openhat") noise(0.4, "highpass", 8500, 0.9, 0.28);
+        else if (grp == "crash") noise(1.6, "highpass", 6e3, 0.5, 0.22);
+        else if (grp == "ride") noise(0.8, "bandpass", 7e3, 3, 0.2);
+        else if (grp == "tom") tone(180, 90, 0.5, 0.7, Wave::Sine);
+        else noise(0.1, "bandpass", 3e3, 2, 0.3);
+    } else {
+        if (grp == "kick") {
+            tone(150, 48, 0.32, 0.9, Wave::Sine);
+            noise(0.02, "lowpass", 3e3, 0.7, 0.15);
+        } else if (grp == "snare") {
+            tone(220, 160, 0.12, 0.35, Wave::Triangle);
+            noise(0.18, "bandpass", 2600, 0.8, 0.55);
+        } else if (grp == "hat") noise(0.05, "highpass", 8e3, 0.8, 0.28);
+        else if (grp == "openhat") noise(0.35, "highpass", 7500, 0.8, 0.25);
+        else if (grp == "crash") noise(1.4, "highpass", 5e3, 0.5, 0.22);
+        else if (grp == "ride") noise(0.6, "bandpass", 6500, 3, 0.18);
+        else if (grp == "tom") {
+            static const std::map<int, double> T = {{45, 110}, {47, 140}, {48, 165}, {50, 200}};
+            const auto it = T.find(note);
+            const double f = it == T.end() ? 140 : it->second;
+            tone(f * 1.4, f, 0.35, 0.6, Wave::Sine);
+        } else noise(0.1, "bandpass", 3e3, 2, 0.3);
+    }
+}
+
+class SampleCache {
+public:
+    SampleCache(const std::filesystem::path& projectDir, const std::filesystem::path& libraryDir) : project_(projectDir), library_(libraryDir) {}
+    const AudioData* get(const Zone& z, RenderReport& report) {
+        const std::string key = z.path.empty() ? z.file : z.path;
+        if (auto it = cache_.find(key); it != cache_.end()) return it->second.get();
+        std::unique_ptr<AudioData> data;
+        const auto path = resolve(z);
+        if (path) {
+            try {
+                data = std::make_unique<AudioData>(readWav(*path));
+            } catch (const std::exception& e) {
+                report.warnings.push_back(std::string("sample unreadable: ") + e.what());
+            }
+        }
+        if (!data) {
+            ++report.missingSamples;
+            if (missing_.insert(key).second) report.warnings.push_back("sample not found: " + key);
+        }
+        auto* raw = data.get();
+        cache_[key] = std::move(data);
+        return raw;
+    }
+
+private:
+    std::optional<std::filesystem::path> resolve(const Zone& z) const {
+        namespace fs = std::filesystem;
+        if (!z.path.empty() && fs::exists(z.path)) return fs::path(z.path);
+        const std::string& f = z.file;
+        if (f.rfind("pack:", 0) == 0) {
+            if (library_.empty()) return std::nullopt;
+            const fs::path root = fs::weakly_canonical(library_);
+            const fs::path p = fs::weakly_canonical(root / f.substr(5));
+            if (p.string().rfind(root.string() + static_cast<char>(fs::path::preferred_separator), 0) != 0 || !fs::exists(p)) return std::nullopt;
+            return p;
+        }
+        if (f.find(':') != std::string::npos) return std::nullopt;
+        const fs::path root = fs::weakly_canonical(project_ / "samples");
+        const fs::path p = fs::weakly_canonical(root / f);
+        if (p.string().rfind(root.string() + static_cast<char>(fs::path::preferred_separator), 0) != 0 || !fs::exists(p)) return std::nullopt;
+        return p;
+    }
+    std::filesystem::path project_, library_;
+    std::map<std::string, std::unique_ptr<AudioData>> cache_;
+    std::set<std::string> missing_;
+};
+
+double jsFract(double x) { return x - std::floor(x); }
+
+void renderMulti(const Context& c, const MultiSpec& inst, SampleCache& samples, int pitch, double vel, double t0, double dur, Bus2& out) {
+    const int v127 = static_cast<int>(std::floor(vel * 127 + 0.5));
+    const double sens = inst.vel;
+    const double hr = jsFract(std::sin(t0 * 12.9898 + pitch * 78.233) * 43758.5453);
+    const double hr2 = jsFract(std::sin(t0 * 39.3468 + pitch * 11.135) * 24634.6345);
+    const double varAmt = inst.drums ? 1 : 0.5;
+    const double velG = ((1 - sens) + sens * vel * vel) * std::pow(10.0, (hr - 0.5) * 1.6 * varAmt / 20);
+    const double cents = (hr2 - 0.5) * 14 * varAmt;
+    const double sr = c.sr;
+    for (const Zone& z : inst.zones) {
+        if (!(pitch >= z.lo && pitch <= z.hi && v127 >= z.vlo && v127 <= z.vhi)) continue;
+        const AudioData* buf = samples.get(z, *c.report);
+        if (!buf || !buf->frames()) continue;
+        const double bufDur = static_cast<double>(buf->frames()) / buf->sampleRate;
+        const double rate = std::pow(2.0, (z.fixed ? 0 : (pitch - z.root) / 12.0) + (z.tune + inst.tune * 100 + cents) / 1200.0);
+        const bool loop = z.loopEnd > z.loopStart + 0.002;
+        const double loopStart = z.loopStart, loopEnd = std::min(bufDur, z.loopEnd);
+        const double peak = (z.gain ? z.gain : 1) * inst.gain * velG * 0.9;
+        const double a = std::max(0.001, (z.a ? z.a : 0.002) * inst.attack);
+        const double r = std::max(0.02, std::min(8.0, (z.r ? z.r : 0.25) * inst.release));
+        const double sus = z.s, dec = std::max(0.01, z.d ? z.d : 1);
+        ParamTimeline g(1);
+        g.setValueAtTime(0, t0);
+        g.linearRampToValueAtTime(peak, t0 + a);
+        if (sus < 0.999) g.setTargetAtTime(std::max(1e-4, peak * sus), t0 + a + std::min(20.0, z.h), dec / 4);
+        const double tOff = t0 + std::max(0.03, dur);
+        double stopAt;
+        if (!loop && !inst.drums && bufDur / rate < std::max(0.03, dur)) {
+            stopAt = t0 + bufDur / rate + 0.02;
+        } else if (inst.drums && !loop) {
+            stopAt = t0 + std::min(bufDur / rate, 12.0) + 0.05;
+        } else {
+            if (tOff < t0 + a) {
+                g.cancelScheduledValues(t0 + 1e-6);
+                g.linearRampToValueAtTime(peak * (tOff - t0) / a, tOff);
+            } else {
+                g.cancelScheduledValues(tOff);
+            }
+            g.setTargetAtTime(0, tOff, r / 4);
+            stopAt = tOff + r * 1.6 + 0.05;
+        }
+        const size_t s0 = frameAt(t0, sr);
+        const size_t s1 = std::min(c.frames, frameAt(stopAt, sr));
+        if (s1 <= s0) continue;
+        const size_t n = s1 - s0;
+        std::vector<float> gb(n), l(n, 0.0f), rr(n, 0.0f);
+        g.render(static_cast<double>(s0) / sr, sr, n, gb.data());
+        const bool srcStereo = buf->channels.size() > 1;
+        const auto& L = buf->channels[0];
+        const auto& R = srcStereo ? buf->channels[1] : buf->channels[0];
+        const double step = rate * buf->sampleRate / sr;
+        const double lsF = loopStart * buf->sampleRate, leF = loopEnd * buf->sampleRate;
+        const double total = static_cast<double>(buf->frames());
+        double pos = 0;
+        for (size_t i = 0; i < n; ++i) {
+            if (loop && pos >= leF && leF > lsF) pos = lsF + std::fmod(pos - lsF, leF - lsF);
+            if (pos >= total - 1) {
+                if (!loop) break;
+            }
+            const size_t k = static_cast<size_t>(pos);
+            const double fr = pos - static_cast<double>(k);
+            const size_t k2 = std::min(k + 1, buf->frames() - 1);
+            l[i] = static_cast<float>((L[k] * (1 - fr) + L[k2] * fr) * gb[i]);
+            rr[i] = static_cast<float>((R[k] * (1 - fr) + R[k2] * fr) * gb[i]);
+            pos += step;
+        }
+        if (z.pan) {
+            const StereoGains pg = stereoPanner(z.pan, !srcStereo);
+            for (size_t i = 0; i < n; ++i) {
+                const float x = l[i], y = rr[i];
+                l[i] = x * pg.ll + y * pg.lr;
+                rr[i] = x * pg.rl + y * pg.rr;
+            }
+            out.addStereo(s0, l.data(), rr.data(), n);
+        } else if (srcStereo) {
+            out.addStereo(s0, l.data(), rr.data(), n);
+        } else {
+            out.addMono(s0, l.data(), n);
+        }
+    }
+}
+
+double autoValueAt(const std::vector<AutoPoint>& pts, double b, double def) {
+    if (pts.empty()) return def;
+    if (b <= pts[0].beat) return pts[0].value;
+    for (size_t i = 1; i < pts.size(); ++i)
+        if (b <= pts[i].beat) {
+            const auto& p0 = pts[i - 1];
+            const auto& p1 = pts[i];
+            return p0.value + (p1.value - p0.value) * (b - p0.beat) / std::max(1e-6, p1.beat - p0.beat);
+        }
+    return pts.back().value;
+}
+
+template <class Conv>
+ParamTimeline automation(const std::vector<AutoPoint>& pts, double def, double from, double period, Conv conv) {
+    ParamTimeline p(conv(def));
+    p.setValueAtTime(conv(autoValueAt(pts, from, def)), 0);
+    for (const auto& q : pts)
+        if (q.beat > from) p.linearRampToValueAtTime(conv(q.value), (q.beat - from) * period);
+    return p;
+}
+
+void applyStrip(const Context& c, Bus2& in, double pan, double faderGain, const ParamTimeline* autoVol, const ParamTimeline* autoPan, const ParamTimeline* autoCut, Bus2& dest, std::vector<std::pair<Bus2*, float>>* sends) {
+    const double sr = c.sr;
+    const size_t n = in.size();
+    const StereoGains mono = stereoPanner(pan, true), st = stereoPanner(pan, false);
+    const double cutDefault = std::min(20000.0, sr / 2 - 200);
+    Biquad cl, cr;
+    cl.set(FilterType::Lowpass, cutDefault, 0.5, 0, sr);
+    cr.set(FilterType::Lowpass, cutDefault, 0.5, 0, sr);
+    float lastCut = static_cast<float>(cutDefault);
+    std::vector<float> vb(kQuantum), pb(kQuantum), cb(kQuantum);
+    for (size_t q0 = 0; q0 < n; q0 += kQuantum) {
+        const size_t m = std::min(kQuantum, n - q0);
+        const double t = static_cast<double>(q0) / sr;
+        if (autoVol) autoVol->render(t, sr, m, vb.data()); else std::fill(vb.begin(), vb.begin() + m, 1.0f);
+        if (autoPan) autoPan->render(t, sr, m, pb.data()); else std::fill(pb.begin(), pb.begin() + m, 0.0f);
+        if (autoCut) autoCut->render(t, sr, m, cb.data()); else std::fill(cb.begin(), cb.begin() + m, static_cast<float>(cutDefault));
+        const bool isStereo = in.stereo[q0 / kQuantum] != 0;
+        const StereoGains& g = isStereo ? st : mono;
+        for (size_t j = 0; j < m; ++j) {
+            const size_t i = q0 + j;
+            const float x = in.l[i], y = in.r[i];
+            float l = isStereo ? x * g.ll + y * g.lr : x * g.ll;
+            float r = isStereo ? x * g.rl + y * g.rr : x * g.rr;
+            const float k = static_cast<float>(faderGain) * vb[j];
+            l *= k;
+            r *= k;
+            if (pb[j] != 0.0f) {
+                const StereoGains ap = stereoPanner(pb[j], false);
+                const float a = l, b = r;
+                l = a * ap.ll + b * ap.lr;
+                r = a * ap.rl + b * ap.rr;
+            }
+            if (cb[j] != lastCut) {
+                lastCut = cb[j];
+                cl.set(FilterType::Lowpass, lastCut, 0.5, 0, sr);
+                cr.set(FilterType::Lowpass, lastCut, 0.5, 0, sr);
+            }
+            l = sanitize(cl.process(l));
+            r = sanitize(cr.process(r));
+            dest.l[i] += l;
+            dest.r[i] += r;
+            if (sends)
+                for (auto& [bus, lvl] : *sends) {
+                    bus->l[i] += l * lvl;
+                    bus->r[i] += r * lvl;
+                }
+        }
+        if (dest.stereo.size() > q0 / kQuantum) dest.stereo[q0 / kQuantum] = 1;
+        if (sends)
+            for (auto& [bus, lvl] : *sends) bus->stereo[q0 / kQuantum] = 1;
+    }
+}
+
+}
+
+AudioData renderProject(const Project& pr, const RenderOptions& opt, RenderReport& report) {
+    report.warnings.insert(report.warnings.end(), pr.warnings.begin(), pr.warnings.end());
+    const double sr = opt.sampleRate;
+    const double from = opt.fromBeat ? opt.fromBeat : pr.fromBeat;
+    const double end = opt.toBeat ? *opt.toBeat : pr.endBeat;
+    const double P = pr.period;
+    const size_t frames = static_cast<size_t>(std::ceil(((end - from) * P + 1) * sr));
+    NoiseTable noise(sr, mixHash(opt.seed, 0x6E6F697365ull));
+    Context c{sr, from, P, frames, opt.seed, &noise, &report};
+
+    Bus2 master;
+    master.init(frames);
+    std::map<std::string, std::unique_ptr<Bus2>> busIn;
+    std::map<std::string, const Bus*> busSpec;
+    for (const auto& b : pr.buses) {
+        if (b.mute) continue;
+        auto bus = std::make_unique<Bus2>();
+        bus->init(frames);
+        busIn[b.id] = std::move(bus);
+        busSpec[b.id] = &b;
+    }
+    const bool anySolo = std::any_of(pr.tracks.begin(), pr.tracks.end(), [](const Track& t) { return t.solo; });
+    std::set<std::string> only(opt.onlyTracks.begin(), opt.onlyTracks.end());
+    SampleCache samples(pr.dir, opt.libraryDir);
+    Bus2 trk;
+    trk.init(frames);
+    size_t done = 0;
+    for (const Track& t : pr.tracks) {
+        if (opt.progress && !opt.progress(static_cast<double>(done++) / std::max<size_t>(1, pr.tracks.size()))) {
+            report.cancelled = true;
+            return {};
+        }
+        if (t.mute || (anySolo && !t.solo)) continue;
+        if (!only.empty() && !only.count(t.id)) continue;
+        if (t.inst.kind == InstrumentKind::Unsupported) continue;
+        trk.clear();
+        const uint64_t tseed = mixHash(opt.seed, strHash(t.id));
+        size_t idx = 0;
+        for (const Note& nt : t.notes) {
+            ++idx;
+            if (!(nt.beat >= from && nt.beat < end)) continue;
+            const double vel = nt.velocity / 127.0;
+            const double t0 = (nt.beat - from) * P, dur = nt.length * P;
+            const uint64_t ns = mixHash(tseed, idx);
+            switch (t.inst.kind) {
+            case InstrumentKind::Synth: renderSynth(c, t.inst.synth, nt.pitch, vel, t0, dur, trk, ns); break;
+            case InstrumentKind::SynthDrums: renderDrum(c, t.inst, nt.pitch, vel, t0, trk, ns); break;
+            case InstrumentKind::Multi: renderMulti(c, t.inst.multi, samples, nt.pitch, vel, t0, dur, trk); break;
+            default: break;
+            }
+            ++report.notes;
+        }
+        if (t.modeGain != 1.0)
+            for (size_t i = 0; i < frames; ++i) {
+                trk.l[i] *= static_cast<float>(t.modeGain);
+                trk.r[i] *= static_cast<float>(t.modeGain);
+            }
+        Bus2* dest = &master;
+        if (!t.out.empty())
+            if (auto it = busIn.find(t.out); it != busIn.end()) dest = it->second.get();
+        std::vector<std::pair<Bus2*, float>> sends;
+        for (const auto& [bid, lvl] : t.sends)
+            if (auto it = busIn.find(bid); it != busIn.end() && lvl > -60 && t.out != bid) sends.push_back({it->second.get(), static_cast<float>(dbToGain(lvl))});
+        const auto av = automation(t.autoVol, 0, from, P, [](double v) { return dbToGain(v); });
+        const auto ap = automation(t.autoPan, 0, from, P, [](double v) { return v; });
+        const auto ac = automation(t.autoCut, 20000, from, P, [sr](double v) { return std::min(v, sr / 2 - 200); });
+        applyStrip(c, trk, t.pan, dbToGain(t.vol), &av, &ap, &ac, *dest, &sends);
+        ++report.tracks;
+    }
+    for (auto& [id, bus] : busIn) {
+        const Bus* b = busSpec[id];
+        applyStrip(c, *bus, b->pan, dbToGain(b->vol), nullptr, nullptr, nullptr, master, nullptr);
+    }
+    AudioData out;
+    out.sampleRate = sr;
+    out.channels.assign(2, std::vector<float>(frames));
+    Bus2 fin;
+    fin.init(frames);
+    applyStrip(c, master, 0, dbToGain(pr.masterVol), nullptr, nullptr, nullptr, fin, nullptr);
+    for (size_t i = 0; i < frames; ++i) {
+        for (int ch = 0; ch < 2; ++ch) {
+            const float x = ch ? fin.r[i] : fin.l[i];
+            if (!std::isfinite(x)) ++report.nonFinite;
+            const float y = sanitize(x);
+            out.channels[ch][i] = y;
+            report.peak = std::max(report.peak, static_cast<double>(std::fabs(y)));
+        }
+    }
+    if (opt.progress) opt.progress(1.0);
+    return out;
+}
+
+}

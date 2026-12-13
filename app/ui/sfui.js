@@ -44,7 +44,10 @@ function multiNote(ctx, out, inst, pitch, vel, t0, dur, buffers) {
       continue;
     }
     if (inst.drums && !s.loop) { s.stop(t0 + Math.min(buf.duration / s.playbackRate.value, 12) + 0.05); continue; }
-    g.gain.cancelScheduledValues(tOff);
+    if (tOff < t0 + a) {
+      g.gain.cancelScheduledValues(t0 + 1e-6);
+      g.gain.linearRampToValueAtTime(peak * (tOff - t0) / a, tOff);
+    } else g.gain.cancelScheduledValues(tOff);
     g.gain.setTargetAtTime(0, tOff, r / 4);
     s.stop(tOff + r * 1.6 + 0.05);
   }

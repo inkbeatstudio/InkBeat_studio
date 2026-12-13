@@ -1,0 +1,155 @@
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+os.environ["HOME"] = os.environ.get("INKBEAT_TEST_HOME") or tempfile.mkdtemp(prefix="inkbeat_native_")
+os.environ["USERPROFILE"] = os.environ["HOME"]
+
+import numpy as np
+import pytest
+
+HOST = {"Host": "127.0.0.1:47800"}
+OWN = {**HOST, "Origin": "http://127.0.0.1:47800", "Sec-Fetch-Site": "same-origin"}
+_BIN = {}
+
+
+def _binary():
+    if "path" in _BIN:
+        return _BIN["path"]
+    env = os.environ.get("INKBEAT_NATIVE_BIN")
+    path = Path(env) if env and Path(env).is_file() else None
+    if not path and sys.platform != "win32" and shutil.which("cmake") and shutil.which("ninja") and (shutil.which("c++") or shutil.which("g++")):
+        build = Path(tempfile.mkdtemp(prefix="inkbeat_native_build_"))
+        ok = subprocess.run(["cmake", "-S", str(ROOT / "native"), "-B", str(build), "-G", "Ninja", "-DBUILD_TESTING=ON"], capture_output=True).returncode == 0
+        ok = ok and subprocess.run(["ninja", "-C", str(build)], capture_output=True).returncode == 0
+        if ok:
+            path = build / "inkbeat-render"
+            tests = subprocess.run([str(build / "inkbeat-core-tests")], capture_output=True, text=True)
+            _BIN["core"] = tests
+    _BIN["path"] = path
+    return path
+
+
+def _synth():
+    return {"type": "synth", "params": {"osc": [{"type": "sawtooth", "oct": 0, "detune": 0, "gain": 0.6}], "unison": 1, "spread": 0, "sub": 0, "noise": 0, "fm": {"ratio": 1, "index": 0, "decay": 0.3, "sustain": 0}, "filter": {"type": "lowpass", "cutoff": 4000, "q": 0.8, "env": 0, "keytrack": 0.3}, "amp": {"a": 0.005, "d": 0.3, "s": 0.7, "r": 0.2}, "fenv": {"a": 0.005, "d": 0.3, "s": 0.3, "r": 0.2}, "pitchEnv": {"semi": 0, "decay": 0.05}, "drive": 0, "gain": 0.3}}
+
+
+def _plan(**track):
+    t = {"id": "lead", "name": "Лід", "inst": _synth(), "vol": 0, "pan": 0, "notes": [[0, 1, 60, 100], [1, 1, 64, 100], [2, 2, 67, 110]]}
+    t.update(track)
+    return {"format": "inkbeat-render-plan", "version": 1, "period": 0.5, "bpb": 4, "from": 0, "end": 4, "master": {"vol": 0, "fx": []}, "buses": [], "tracks": [t]}
+
+
+def test_humanize_names_and_dedup():
+    from app.engine import native_render as NR
+
+    w = NR.humanize(["lead: pitch bend and modulation are not rendered natively yet", "track effects are bypassed by the native renderer", "track effects are bypassed by the native renderer", "x: instrument type 'sampler' is not supported by the native renderer yet"], {"lead": "Лід"})
+    assert w == ["«Лід»: зсув висоти й модуляцію поки не враховано", "Ефекти доріжок поки пропущено", "«x»: тип інструмента «sampler» нативне ядро ще не підтримує"]
+
+
+def test_compare_metrics():
+    from app.engine import native_render as NR
+
+    t = np.arange(44100) / 44100
+    x = np.stack([np.sin(2 * np.pi * 220 * t), np.sin(2 * np.pi * 220 * t)]).astype(np.float32) * 0.3
+    same = NR.compare(x, x.copy(), 44100)
+    assert same["pass"] and same["level_diff_db"] == 0 and same["correlation"] == 1.0
+    louder = NR.compare(x, x * 2, 44100)
+    assert not louder["pass"] and abs(louder["level_diff_db"] - 6.02) < 0.05
+    silent = NR.compare(x * 0, x * 0, 44100)
+    assert silent["silent"] and not silent["pass"]
+
+
+def test_prepare_resolves_project_samples_only(tmp_path):
+    from app.engine import native_render as NR
+
+    (tmp_path / "samples").mkdir()
+    (tmp_path / "samples" / "a.wav").write_bytes(b"RIFF")
+    (tmp_path / "samples" / "_gs" / "p1").mkdir(parents=True)
+    (tmp_path / "samples" / "_gs" / "p1" / "s1.wav").write_bytes(b"RIFF")
+    plan = _plan(inst={"type": "multi", "zones": [{"file": "a.wav"}, {"file": "../../etc/passwd"}, {"file": "nope.wav"}, {"file": "_gs/p1/s1.wav"}]})
+    p = NR.prepare(plan, tmp_path)
+    zones = p["tracks"][0]["inst"]["zones"]
+    assert zones[0]["path"].endswith("a.wav") and zones[1]["path"] == "" and zones[2]["path"] == "" and zones[3]["path"].endswith("s1.wav")
+    assert p["format"] == "inkbeat-render-plan" and p["project_dir"] == str(tmp_path)
+
+
+def test_ui_wiring():
+    ui = ROOT / "app" / "ui"
+    idx = (ui / "index.html").read_text(encoding="utf-8")
+    assert '<script src="/ui/native.js"></script>' in idx
+    assert idx.index("/ui/editor.js") < idx.index("/ui/native.js")
+    js = (ui / "native.js").read_text(encoding="utf-8")
+    assert "//" not in js.replace("://", "") and "/*" not in js
+    for f in ["dsp.js", "sfui.js", "native.js"]:
+        if shutil.which("node"):
+            assert subprocess.run(["node", "--check", str(ui / f)]).returncode == 0
+
+
+def test_native_sources_have_no_comments():
+    for f in list((ROOT / "native" / "src").glob("*.cpp")) + list((ROOT / "native" / "include" / "inkbeat").glob("*.hpp")) + list((ROOT / "native" / "tools").glob("*.cpp")) + list((ROOT / "native" / "tests").glob("*.cpp")):
+        text = f.read_text(encoding="utf-8")
+        for line in text.splitlines():
+            s = line.strip()
+            assert not s.startswith("//") and not s.startswith("/*"), f"{f.name}: {line}"
+
+
+def test_status_endpoint_without_binary(monkeypatch):
+    monkeypatch.setenv("INKBEAT_NATIVE_BIN", str(Path(tempfile.gettempdir()) / "definitely-missing-binary"))
+    from app.engine import native_render as NR
+
+    monkeypatch.setattr(NR, "APP", Path(tempfile.mkdtemp()))
+    from app.server import app
+
+    c = app.test_client()
+    j = c.get("/api/native/status", headers=OWN).get_json()
+    assert j["available"] is False and "synth" in j["supported"]
+
+
+def test_core_and_render_with_binary(tmp_path):
+    b = _binary()
+    if not b:
+        pytest.skip("native renderer is not built")
+    core = _BIN.get("core")
+    if core is not None:
+        assert core.returncode == 0, core.stdout + core.stderr
+    os.environ["INKBEAT_NATIVE_BIN"] = str(b)
+    from app.engine import native_render as NR
+    import soundfile as sf
+
+    out = tmp_path / "n.wav"
+    rep = NR.render(_plan(), tmp_path, out)
+    assert rep["ok"] and rep["notes"] == 3 and rep["non_finite"] == 0 and 0.05 < rep["peak"] < 1
+    x, sr = sf.read(str(out), always_2d=True)
+    assert sr == 44100 and abs(x.shape[0] / sr - 3.0) < 0.01
+    rep2 = NR.render(_plan(), tmp_path, tmp_path / "m.wav")
+    y, _ = sf.read(str(tmp_path / "m.wav"), always_2d=True)
+    assert np.array_equal(x, y)
+    with pytest.raises(InterruptedError):
+        NR.render(_plan(), tmp_path, tmp_path / "c.wav", cancel=lambda: True)
+
+    from app.engine import extras as X
+    from app.server import app
+
+    pid = X.create_empty("Нативна перевірка", 120, 4, 0, "major", 4)
+    c = app.test_client()
+    c.get("/", headers=HOST)
+    assert c.get("/api/native/status", headers=OWN).get_json()["available"] is True
+    buf = io.BytesIO()
+    sf.write(buf, x, sr, format="WAV", subtype="PCM_24")
+    buf.seek(0)
+    plan = _plan(fx=[{"type": "eq", "on": True}])
+    r = c.post(f"/api/project/{pid}/native/check", data={"plan": json.dumps(plan), "file": (buf, "web.wav")}, headers=OWN, content_type="multipart/form-data")
+    j = r.get_json()
+    assert r.status_code == 200, j
+    assert j["pass"] and abs(j["level_diff_db"]) < 0.01 and j["correlation"] > 0.999
+    assert "Ефекти доріжок поки пропущено" in j["warnings"]
+    bad = c.post(f"/api/project/{pid}/native/check", data={"plan": "{"}, headers=OWN, content_type="multipart/form-data")
+    assert bad.status_code == 400

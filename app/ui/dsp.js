@@ -794,10 +794,15 @@ const DSP = (() => {
     const A = P.amp, F = P.filter, FE = P.fenv;
     const peak = (P.gain || 0.3) * (0.3 + 0.7 * vel);
     const tOff = t0 + Math.max(0.02, dur);
+    const aEnd = t0 + Math.max(1e-3, A.a);
     g.gain.setValueAtTime(0, t0);
-    g.gain.linearRampToValueAtTime(peak, t0 + Math.max(1e-3, A.a));
-    g.gain.setTargetAtTime(peak * A.s, t0 + A.a, Math.max(5e-3, A.d / 3));
-    g.gain.cancelScheduledValues(tOff);
+    if (tOff < aEnd) {
+      g.gain.linearRampToValueAtTime(peak * (tOff - t0) / (aEnd - t0), tOff);
+    } else {
+      g.gain.linearRampToValueAtTime(peak, aEnd);
+      g.gain.setTargetAtTime(peak * A.s, t0 + A.a, Math.max(5e-3, A.d / 3));
+      g.gain.cancelScheduledValues(tOff);
+    }
     g.gain.setTargetAtTime(0, tOff, Math.max(5e-3, A.r / 4));
     const base = Math.min(18e3, F.cutoff * Math.pow(2, (F.keytrack || 0) * (pitch - 60) / 12));
     const top = Math.min(19e3, base * Math.pow(2, F.env || 0));

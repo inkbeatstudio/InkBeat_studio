@@ -30,9 +30,10 @@
 - `python3 -m pytest tests -q` — усі тести мають проходити.
 - `for f in app/ui/*.js; do node --check $f; done`
 - `python3 tools/music_benchmark.py --seeds 100` — порівняти з `docs/benchmark/` і не допустити регресій різноманітності чи помилок валідації.
+- Якщо змінено `native/`, `dsp.js`, `sfui.js` або `native.js`: `cmake -S native -B /tmp/ibn_build -G Ninja && ninja -C /tmp/ibn_build && /tmp/ibn_build/inkbeat-core-tests`, потім `python3 tools/native_parity.py --bin /tmp/ibn_build/inkbeat-render` — усі випадки мають проходити.
 - Пошук коментарів і заборонених назв у змінених файлах.
 
 ## Архітектура коротко
 - Python (Flask на loopback) + вікно pywebview + аудіорушій WebAudio у `app/ui`. Деталі: `docs/ARCHITECTURE.md`.
 - Рушій аранжувань: `app/engine/arranger` (контракт SongSpec, PPQ 960, версія `ENGINE_VERSION` у `contracts.py`). Будь-яка зміна, що змінює результат за тим самим seed, підвищує `ENGINE_VERSION`.
-- Нативна міграція (C++): план і блокери — `docs/NATIVE_MIGRATION.md`. Поки нативне ядро не пройшло тести паритету, поточна реалізація лишається основною.
+- Нативна міграція (C++): код у `native/`, план, стан зрізів і блокери — `docs/NATIVE_MIGRATION.md`. Будь-яка зміна звуку в WebAudio має повторюватися в нативному ядрі (і навпаки) з тестом паритету. Поки нативне ядро не має повного паритету, поточна реалізація лишається основною.

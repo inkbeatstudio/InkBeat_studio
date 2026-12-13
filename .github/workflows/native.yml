@@ -1,0 +1,62 @@
+name: Native core
+
+on:
+  push:
+    branches: ["dev/**", main, master]
+    paths: ["native/**", "app/engine/native_render.py", "app/ui/native.js", "app/ui/dsp.js", "app/ui/sfui.js", "tests/test_native.py", "tools/native_parity.py", ".github/workflows/native.yml"]
+  pull_request:
+    paths: ["native/**", "app/engine/native_render.py", "app/ui/native.js", "app/ui/dsp.js", "app/ui/sfui.js", "tests/test_native.py", "tools/native_parity.py", ".github/workflows/native.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        shell: bash
+        run: cmake -S native -B native/build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+
+      - name: Build
+        shell: bash
+        run: cmake --build native/build --config Release --parallel
+
+      - name: Core tests
+        shell: bash
+        run: ctest --test-dir native/build -C Release --output-on-failure
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Python tests
+        shell: bash
+        run: |
+          grep -v -i "pywebview" requirements.txt > req-ci.txt
+          python -m pip install --upgrade pip
+          pip install -r req-ci.txt pytest
+          BIN=$(ls native/build/inkbeat-render native/build/Release/inkbeat-render.exe 2>/dev/null | head -n 1)
+          INKBEAT_NATIVE_BIN="$PWD/$BIN" python -m pytest tests/test_native.py -q
+
+      - name: Parity with the browser engine
+        if: runner.os == 'Linux'
+        run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+          python tools/native_parity.py --bin native/build/inkbeat-render --out native-parity.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: inkbeat-render-${{ runner.os }}
+          path: |
+            native/build/inkbeat-render
+            native/build/Release/inkbeat-render.exe
+            native-parity.json
+          if-no-files-found: ignore
+          retention-days: 14

@@ -1896,6 +1896,49 @@ def arrange_history_clear():
     return jsonify({"ok": True, "removed": NV.clear()})
 
 
+@app.get("/api/native/status")
+def native_status():
+    from .engine import native_render as NR
+
+    return jsonify(NR.status())
+
+
+@app.post("/api/project/<pid>/native/check")
+def native_check(pid):
+    import json as _json
+    import tempfile
+
+    import numpy as np
+    import soundfile as sf
+
+    from .engine import native_render as NR
+
+    d = _pdir(pid)
+    if not NR.binary():
+        return jsonify({"error": "Нативне ядро не встановлено."}), 400
+    try:
+        plan = _json.loads(request.form.get("plan") or "{}")
+    except ValueError:
+        return jsonify({"error": "Неправильний план рендеру."}), 400
+    f = request.files.get("file")
+    if not f or not isinstance(plan.get("tracks"), list):
+        return jsonify({"error": "Немає даних для перевірки."}), 400
+    web, sr = sf.read(f.stream, dtype="float32", always_2d=True)
+    with tempfile.TemporaryDirectory(prefix="inkbeat_check_") as tmp:
+        out = Path(tmp) / "native.wav"
+        try:
+            rep = NR.render(plan, d, out, sr=sr)
+        except Exception as e:
+            return jsonify({"error": str(e)}), 500
+        nat, _ = sf.read(str(out), dtype="float32", always_2d=True)
+    res = NR.compare(web.T, nat.T, sr)
+    res["native_seconds"] = rep.get("seconds")
+    res["warnings"] = list(dict.fromkeys(rep.get("warnings") or [])) if request.form.get("lang") == "en" else NR.humanize(rep.get("warnings") or [], {str(t.get("id")): str(t.get("name") or t.get("id")) for t in plan["tracks"] if isinstance(t, dict)})
+    res["notes"] = rep.get("notes")
+    res["tracks"] = rep.get("tracks")
+    return jsonify(res)
+
+
 @app.post("/api/project/<pid>/arrange/regen")
 def arrange_regen(pid):
     from .engine.arranger import contracts as AK, engine as AE

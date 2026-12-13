@@ -1,0 +1,311 @@
+#include "inkbeat/project.hpp"
+
+#include <fstream>
+#include <set>
+#include <stdexcept>
+
+#include "nlohmann/json.hpp"
+
+namespace inkbeat {
+
+using json = nlohmann::json;
+
+static json readJson(const std::filesystem::path& p) {
+    std::ifstream f(p, std::ios::binary);
+    if (!f) throw std::runtime_error("cannot open " + p.string());
+    return json::parse(f);
+}
+
+static double num(const json& j, const char* key, double def) {
+    if (!j.is_object()) return def;
+    auto it = j.find(key);
+    if (it == j.end() || it->is_null() || !it->is_number()) return def;
+    return it->get<double>();
+}
+
+static std::string str(const json& j, const char* key, const std::string& def = "") {
+    if (!j.is_object()) return def;
+    auto it = j.find(key);
+    if (it == j.end() || !it->is_string()) return def;
+    return it->get<std::string>();
+}
+
+static Envelope envelope(const json& j, const Envelope& def) {
+    Envelope e = def;
+    e.a = num(j, "a", def.a);
+    e.d = num(j, "d", def.d);
+    e.s = num(j, "s", def.s);
+    e.r = num(j, "r", def.r);
+    return e;
+}
+
+static SynthSpec synthSpec(const json& p) {
+    SynthSpec s;
+    if (p.contains("osc") && p["osc"].is_array()) {
+        for (const auto& o : p["osc"]) {
+            OscSpec os;
+            os.type = str(o, "type", "sawtooth");
+            os.oct = num(o, "oct", 0);
+            os.detune = num(o, "detune", 0);
+            os.gain = num(o, "gain", 0);
+            s.osc.push_back(os);
+        }
+    }
+    s.unison = static_cast<int>(num(p, "unison", 1));
+    s.spread = num(p, "spread", 0);
+    s.hd = p.value("hd", false);
+    s.sub = num(p, "sub", 0);
+    s.noise = num(p, "noise", 0);
+    if (p.contains("fm")) {
+        s.fmRatio = num(p["fm"], "ratio", 1);
+        s.fmIndex = num(p["fm"], "index", 0);
+        s.fmDecay = num(p["fm"], "decay", 0.3);
+        s.fmSustain = num(p["fm"], "sustain", 0);
+    }
+    if (p.contains("filter")) {
+        const auto& f = p["filter"];
+        s.filterType = str(f, "type", "lowpass");
+        s.cutoff = num(f, "cutoff", 4000);
+        s.q = num(f, "q", 0.8);
+        s.filterEnv = num(f, "env", 0);
+        s.keytrack = num(f, "keytrack", 0);
+    }
+    if (p.contains("amp")) s.amp = envelope(p["amp"], s.amp);
+    if (p.contains("fenv")) s.fenv = envelope(p["fenv"], s.fenv);
+    if (p.contains("pitchEnv")) {
+        s.pitchSemi = num(p["pitchEnv"], "semi", 0);
+        s.pitchDecay = num(p["pitchEnv"], "decay", 0.05);
+    }
+    s.drive = num(p, "drive", 0);
+    s.gain = num(p, "gain", 0.3);
+    if (s.gain == 0) s.gain = 0.3;
+    return s;
+}
+
+static Instrument instrument(const json& inst, std::vector<std::string>& warnings, const std::string& trackId) {
+    Instrument out;
+    if (!inst.is_object()) {
+        warnings.push_back(trackId + ": no instrument");
+        return out;
+    }
+    const std::string type = str(inst, "type");
+    if (type == "synth") {
+        if (!inst.contains("params") || !inst["params"].is_object()) {
+            warnings.push_back(trackId + ": synth preset without parameters");
+            return out;
+        }
+        out.kind = InstrumentKind::Synth;
+        out.label = str(inst, "preset", "synth");
+        out.synth = synthSpec(inst["params"]);
+    } else if (type == "multi") {
+        out.kind = InstrumentKind::Multi;
+        out.label = str(inst, "name", "multi");
+        out.multi.drums = inst.value("drums", false);
+        const json p = inst.value("params", json::object());
+        out.multi.gain = num(p, "gain", 1);
+        out.multi.attack = num(p, "attack", 1);
+        out.multi.release = num(p, "release", 1);
+        out.multi.vel = num(p, "vel", 0.7);
+        out.multi.tune = num(p, "tune", 0);
+        for (const auto& z : inst.value("zones", json::array())) {
+            Zone zz;
+            zz.file = str(z, "file");
+            zz.path = str(z, "path");
+            zz.lo = static_cast<int>(num(z, "lo", 0));
+            zz.hi = static_cast<int>(num(z, "hi", 127));
+            zz.vlo = static_cast<int>(num(z, "vlo", 0));
+            zz.vhi = static_cast<int>(num(z, "vhi", 127));
+            zz.root = num(z, "root", 60);
+            zz.tune = num(z, "tune", 0);
+            zz.fixed = z.value("fixed", false);
+            zz.gain = num(z, "gain", 1);
+            zz.pan = num(z, "pan", 0);
+            zz.a = num(z, "a", 0.002);
+            zz.d = num(z, "d", 1);
+            zz.s = num(z, "s", 1);
+            zz.r = num(z, "r", 0.25);
+            zz.h = num(z, "h", 0);
+            if (z.contains("loop") && z["loop"].is_array() && z["loop"].size() == 2) {
+                zz.loopStart = z["loop"][0].get<double>();
+                zz.loopEnd = z["loop"][1].get<double>();
+            }
+            out.multi.zones.push_back(zz);
+        }
+    } else if (type == "drums") {
+        out.kind = InstrumentKind::SynthDrums;
+        out.kit = str(inst, "kit", "acoustic");
+        out.label = "drums:" + out.kit;
+        if (inst.contains("pads") && inst["pads"].is_object())
+            for (auto it = inst["pads"].begin(); it != inst["pads"].end(); ++it) {
+                DrumPad pad;
+                pad.vol = num(*it, "vol", 1);
+                pad.tune = num(*it, "tune", 0);
+                pad.decay = num(*it, "decay", 1);
+                pad.mute = it->value("mute", false);
+                if (it->contains("sample") && (*it)["sample"].is_string() && !(*it)["sample"].get<std::string>().empty())
+                    warnings.push_back(trackId + ": custom drum pad samples are rendered with the synthesized kit");
+                out.pads[it.key()] = pad;
+            }
+        if (out.kit == "song") warnings.push_back(trackId + ": song drum kit is rendered with the synthesized acoustic kit");
+    } else {
+        warnings.push_back(trackId + ": instrument type '" + type + "' is not supported by the native renderer yet");
+    }
+    return out;
+}
+
+static std::vector<AutoPoint> points(const json& m, const char* key) {
+    std::vector<AutoPoint> out;
+    if (!m.contains("auto") || !m["auto"].is_object()) return out;
+    const auto& a = m["auto"];
+    if (!a.contains(key) || !a[key].is_array()) return out;
+    for (const auto& p : a[key])
+        if (p.is_array() && p.size() >= 2) out.push_back({p[0].get<double>(), p[1].get<double>()});
+    return out;
+}
+
+static size_t countEffects(const json& j) {
+    size_t n = 0;
+    if (j.contains("fx") && j["fx"].is_array())
+        for (const auto& f : j["fx"])
+            if (f.value("on", true)) ++n;
+    return n;
+}
+
+static Track trackFromJson(const json& m, const std::string& id, std::vector<std::string>& warnings) {
+    Track t;
+    t.id = id;
+    t.name = str(m, "name", id);
+    for (const auto& n : m.value("notes", json::array()))
+        if (n.is_array() && n.size() >= 4)
+            t.notes.push_back({n[0].get<double>(), n[1].get<double>(), n[2].get<int>(), n[3].get<double>()});
+    t.inst = instrument(m.value("inst", json()), warnings, id);
+    t.vol = num(m, "vol", 0);
+    t.pan = num(m, "pan", 0);
+    t.mute = m.value("mute", false);
+    t.solo = m.value("solo", false);
+    t.out = str(m, "out");
+    if (m.contains("sends") && m["sends"].is_object())
+        for (auto it = m["sends"].begin(); it != m["sends"].end(); ++it)
+            if (it->is_number()) t.sends[it.key()] = it->get<double>();
+    t.autoVol = points(m, "vol");
+    t.autoPan = points(m, "pan");
+    t.autoCut = points(m, "cut");
+    t.effects = countEffects(m);
+    t.modeGain = str(m, "mode", "midi") == "both" ? 0.7 : 1.0;
+    if (m.value("has_mods", false)) warnings.push_back(id + ": pitch bend and modulation are not rendered natively yet");
+    return t;
+}
+
+Project loadPlan(const std::filesystem::path& planFile) {
+    Project pr;
+    const json plan = readJson(planFile);
+    if (plan.value("format", "") != "inkbeat-render-plan") throw std::runtime_error("not an InkBeat render plan");
+    pr.dir = plan.contains("project_dir") && plan["project_dir"].is_string() ? std::filesystem::path(plan["project_dir"].get<std::string>()) : planFile.parent_path();
+    pr.period = num(plan, "period", 0.5);
+    pr.beatsPerBar = static_cast<int>(num(plan, "bpb", 4));
+    pr.fromBeat = num(plan, "from", 0);
+    if (plan.contains("end") && plan["end"].is_number()) {
+        pr.endBeat = plan["end"].get<double>();
+        pr.hasEnd = true;
+    }
+    const json master = plan.value("master", json::object());
+    pr.masterVol = num(master, "vol", 0);
+    pr.masterEffects = countEffects(master);
+    for (const auto& b : plan.value("buses", json::array())) {
+        Bus bus;
+        bus.id = str(b, "id");
+        bus.vol = num(b, "vol", 0);
+        bus.pan = num(b, "pan", 0);
+        bus.mute = b.value("mute", false);
+        bus.effects = countEffects(b);
+        pr.buses.push_back(bus);
+    }
+    for (const auto& m : plan.value("tracks", json::array())) {
+        Track t = trackFromJson(m, str(m, "id"), pr.warnings);
+        if (!pr.hasEnd)
+            for (const auto& n : t.notes) pr.endBeat = std::max(pr.endBeat, n.beat + n.length);
+        pr.tracks.push_back(std::move(t));
+    }
+    if (pr.masterEffects) pr.warnings.push_back("master effects are bypassed by the native renderer");
+    for (const auto& b : pr.buses)
+        if (b.effects) {
+            pr.warnings.push_back("bus effects are bypassed by the native renderer");
+            break;
+        }
+    for (const auto& t : pr.tracks)
+        if (t.effects) {
+            pr.warnings.push_back("track effects are bypassed by the native renderer");
+            break;
+        }
+    return pr;
+}
+
+Project loadProject(const std::filesystem::path& dir, const std::optional<std::filesystem::path>& mixOverride) {
+    Project pr;
+    pr.dir = dir;
+    const json build = readJson(dir / "build.json");
+    const json mix = readJson(mixOverride ? *mixOverride : dir / "mix.json");
+    const json timing = build.value("timing", json::object());
+    pr.period = num(timing, "period", 60.0 / num(timing, "bpm", 120));
+    pr.beatsPerBar = static_cast<int>(num(timing, "bpb", 4));
+    pr.endBeat = num(build, "end_beat", 0);
+    const json master = mix.value("master", json::object());
+    pr.masterVol = num(master, "vol", 0);
+    pr.masterEffects = countEffects(master);
+    for (const auto& b : mix.value("buses", json::array())) {
+        Bus bus;
+        bus.id = str(b, "id");
+        bus.vol = num(b, "vol", 0);
+        bus.pan = num(b, "pan", 0);
+        bus.mute = b.value("mute", false);
+        bus.effects = countEffects(b);
+        pr.buses.push_back(bus);
+    }
+    const json tracksMix = mix.value("tracks", json::object());
+    auto addTrack = [&](const std::string& id, const std::string& name, const json& notes) {
+        const json m = tracksMix.contains(id) ? tracksMix[id] : json::object();
+        Track t;
+        t.id = id;
+        t.name = name;
+        const json src = m.contains("notes") && m["notes"].is_array() ? m["notes"] : notes;
+        for (const auto& n : src)
+            if (n.is_array() && n.size() >= 4)
+                t.notes.push_back({n[0].get<double>(), n[1].get<double>(), n[2].get<int>(), n[3].get<double>()});
+        t.inst = instrument(m.value("inst", json()), pr.warnings, id);
+        t.vol = num(m, "vol", 0);
+        t.pan = num(m, "pan", 0);
+        t.mute = m.value("mute", false);
+        t.solo = m.value("solo", false);
+        t.out = str(m, "out");
+        if (m.contains("sends") && m["sends"].is_object())
+            for (auto it = m["sends"].begin(); it != m["sends"].end(); ++it)
+                if (it->is_number()) t.sends[it.key()] = it->get<double>();
+        t.autoVol = points(m, "vol");
+        t.autoPan = points(m, "pan");
+        t.autoCut = points(m, "cut");
+        t.effects = countEffects(m);
+        const std::string mode = str(m, "mode", "midi");
+        t.modeGain = mode == "both" ? 0.7 : 1.0;
+        for (const auto& n : t.notes) pr.endBeat = std::max(pr.endBeat, n.beat + n.length);
+        pr.tracks.push_back(std::move(t));
+    };
+    for (const auto& t : build.value("tracks", json::array())) {
+        const std::string id = str(t, "id");
+        const json m = tracksMix.contains(id) ? tracksMix[id] : json::object();
+        if (str(m, "mode", "audio") == "audio") {
+            if (t.value("has_audio", false)) pr.warnings.push_back(id + ": audio clips are not rendered natively yet");
+            continue;
+        }
+        addTrack(id, str(t, "name", id), t.value("notes", json::array()));
+    }
+    for (const auto& g : mix.value("gens", json::array())) addTrack(str(g, "id"), str(g, "name", str(g, "id")), g.value("notes", json::array()));
+    if (pr.masterEffects) pr.warnings.push_back("master effects are bypassed by the native renderer");
+    for (const auto& t : pr.tracks)
+        if (t.effects) {
+            pr.warnings.push_back("track effects are bypassed by the native renderer");
+            break;
+        }
+    return pr;
+}
+
+}

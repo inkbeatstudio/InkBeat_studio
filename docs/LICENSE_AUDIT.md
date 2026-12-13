@@ -11,6 +11,11 @@
 | Шрифти відеостудії | OFL 1.1 | низький |
 | Signalsmith Stretch | MIT | низький |
 
+## Нативне ядро (`native/`, поки не поставляється)
+| Компонент | Ліцензія | Ризик |
+|---|---|---|
+| nlohmann/json 3.11.3 (`native/third_party/include/nlohmann`, SHA-256 `9bea4c80…103ea6` перевірено з офіційним релізом) | MIT | низький; при постачанні бінарника додати атрибуцію в `THIRD_PARTY_NOTICES.txt` |
+
 ## Встановлюється з PyPI на комп'ютері користувача
 NumPy, SciPy, librosa, scikit-learn, Flask, mido, soundfile, ONNX Runtime, pywebview, Pillow — BSD/MIT/ISC/HPND: низький ризик.
 - **Pedalboard (GPL-3.0)** — окремий процес для VST і розтягування часу. Ризик середній: для закритого продукту потрібна чітка межа «окрема програма + обмін файлами». Альтернатива для нативної версії — власний хост VST3 (SDK тепер MIT).
