@@ -118,7 +118,7 @@ def test_profiles_cover_all_presets_and_reference_real_sounds():
 global.window=global;global.document={createElement:()=>({getContext:()=>null}),querySelector:()=>null};
 const fs=require('fs');const Plugins=eval(fs.readFileSync(process.argv[1],'utf8')+'\n;Plugins');
 const o={fx:{},synth:[]};for(const [k,v] of Object.entries(Plugins.FX))o.fx[k]=Object.keys(v.presets||{});
-for(const g of Object.values(Plugins.SYNTH_PRESETS))o.synth.push(...Object.keys(g));console.log(JSON.stringify(o));""", str(ROOT / "app" / "ui" / "plugins.js")], capture_output=True, text=True)
+for(const g of Object.values(Plugins.SYNTH_PRESETS))o.synth.push(...Object.keys(g));console.log(JSON.stringify(o));""", str(ROOT / "app" / "ui" / "plugins.js")], capture_output=True, text=True, encoding="utf-8", errors="replace")
     if out.returncode != 0:
         pytest.skip("node недоступний")
     have = json.loads(out.stdout)
@@ -282,7 +282,7 @@ def test_ui_wiring():
     assert "include: pick" in mx
     assert "arrHydrate" in (ui / "editor.js").read_text(encoding="utf-8")
     for f in ("arranger.js", "create.js", "mixing.js", "editor.js", "sgpresets.js"):
-        r = subprocess.run(["node", "--check", str(ui / f)], capture_output=True, text=True)
+        r = subprocess.run(["node", "--check", str(ui / f)], capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r.returncode not in (0,) and "not found" not in r.stderr:
             raise AssertionError(r.stderr)
 

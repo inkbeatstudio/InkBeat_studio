@@ -41,7 +41,9 @@ jobs:
           grep -v -i "pywebview" requirements.txt > req-ci.txt
           python -m pip install --upgrade pip
           pip install -r req-ci.txt pytest
-          BIN=$(ls native/build/inkbeat-render native/build/Release/inkbeat-render.exe 2>/dev/null | head -n 1)
+          BIN=""
+          for f in native/build/inkbeat-render native/build/Release/inkbeat-render.exe; do if [ -f "$f" ]; then BIN="$f"; fi; done
+          test -n "$BIN"
           INKBEAT_NATIVE_BIN="$PWD/$BIN" python -m pytest tests/test_native.py -q
 
       - name: Parity with the browser engine

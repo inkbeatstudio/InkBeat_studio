@@ -31,7 +31,7 @@ def _binary():
         ok = ok and subprocess.run(["ninja", "-C", str(build)], capture_output=True).returncode == 0
         if ok:
             path = build / "inkbeat-render"
-            tests = subprocess.run([str(build / "inkbeat-core-tests")], capture_output=True, text=True)
+            tests = subprocess.run([str(build / "inkbeat-core-tests")], capture_output=True, text=True, encoding="utf-8", errors="replace")
             _BIN["core"] = tests
     _BIN["path"] = path
     return path
