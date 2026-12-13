@@ -98,6 +98,7 @@ function grainNote(ctx, out, inst, pitch, vel, t0, dur, buffers) {
     const prog = (t - t0) * (G.scan || 0);
     const pos = clamp(((G.pos || 0.3) + prog + (Math.random() * 2 - 1) * spray) % 1, 0, 0.999) * Math.max(0.01, len - size);
     const s = ctx.createBufferSource(), g = ctx.createGain(), pn = ctx.createStereoPanner();
+    g.gain.value = 0;
     s.buffer = buf;
     s.playbackRate.value = rate * Math.pow(2, (Math.random() * 2 - 1) * (G.pitchRand || 0) / 12);
     pn.pan.value = (Math.random() * 2 - 1) * (G.width ?? 0.5);

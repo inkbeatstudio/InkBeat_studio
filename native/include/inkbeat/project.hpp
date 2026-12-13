@@ -33,7 +33,8 @@ struct VoiceParam {
 
 struct VoiceNode {
     std::string type, wave, filter;
-    VoiceParam f, d, q, g, p, rate;
+    VoiceParam f, d, q, g, p, o, rate;
+    int pw = -1;
     double start = 0, stop = 1e9, off = 0, dur = -1, loopStart = 0, loopEnd = 0;
     bool loop = false;
     int curve = -1;
@@ -44,9 +45,20 @@ struct VoiceNode {
     bool noise = true;
 };
 
+struct VoiceEdge {
+    int from = 0, to = -1;
+    std::string param;
+};
+
 struct Voice {
     std::vector<VoiceNode> nodes;
-    std::vector<std::pair<int, int>> edges;
+    std::vector<VoiceEdge> edges;
+};
+
+struct WaveSpec {
+    bool valid = false;
+    std::vector<double> re, im;
+    bool normalize = true;
 };
 
 struct Envelope {
@@ -138,6 +150,7 @@ struct Track {
     std::vector<Clip> clips;
     std::vector<Voice> voices;
     std::vector<std::vector<float>> curves;
+    std::vector<WaveSpec> waves;
 };
 
 struct Bus {

@@ -33,9 +33,12 @@ void ParamTimeline::render(double start, double sampleRate, size_t count, float*
             targetActive = false;
         }
     };
+    const double base = std::round(start * sampleRate);
+    const bool aligned = std::fabs(base - start * sampleRate) < 1e-6;
     for (size_t i = 0; i < count; ++i) {
         const double t = start + static_cast<double>(i) / sampleRate;
-        while (idx < n && events_[idx].time <= t) {
+        const double fr = base + static_cast<double>(i);
+        while (idx < n && (aligned ? events_[idx].time * sampleRate <= fr : events_[idx].time <= t)) {
             const Event& e = events_[idx];
             settle(e.time);
             const bool replaced = e.kind == Kind::Target && idx + 1 < n && (events_[idx + 1].kind == Kind::Linear || events_[idx + 1].kind == Kind::Exponential);
@@ -274,6 +277,66 @@ std::vector<float> resampleSinc(const std::vector<float>& x, double fromRate, do
         y[j] = static_cast<float>(a0 + (a1 - a0) * t);
     }
     return y;
+}
+
+PeriodicTables::PeriodicTables(const std::vector<double>& re, const std::vector<double>& im, bool normalize, double sampleRate) {
+    size_ = sampleRate <= 24000 ? 2048 : sampleRate <= 88200 ? 4096 : 16384;
+    ranges_ = static_cast<int>(std::lround(3 * std::log2(static_cast<double>(size_))));
+    lowest_ = sampleRate / static_cast<double>(size_);
+    const size_t comps = std::max(re.size(), im.size());
+    constexpr double kTwoPi = 6.28318530717958647692;
+    std::vector<double> cs(size_), sn(size_);
+    for (size_t k = 0; k < size_; ++k) {
+        cs[k] = std::cos(kTwoPi * static_cast<double>(k) / static_cast<double>(size_));
+        sn[k] = std::sin(kTwoPi * static_cast<double>(k) / static_cast<double>(size_));
+    }
+    double scale = 1;
+    tables_.resize(static_cast<size_t>(ranges_));
+    for (int r = 0; r < ranges_; ++r) {
+        const double cull = std::pow(2.0, -r * 400.0 / 1200.0);
+        const size_t partials = static_cast<size_t>(cull * static_cast<double>(size_ / 2));
+        const size_t top = std::min(comps == 0 ? size_t(0) : comps - 1, partials);
+        std::vector<double> t(size_, 0.0);
+        for (size_t n = 1; n <= top; ++n) {
+            const double a = n < re.size() ? re[n] : 0.0, b = n < im.size() ? im[n] : 0.0;
+            if (a == 0 && b == 0) continue;
+            size_t idx = 0;
+            for (size_t k = 0; k < size_; ++k) {
+                t[k] += a * cs[idx] + b * sn[idx];
+                idx += n;
+                if (idx >= size_) idx -= size_;
+            }
+        }
+        if (r == 0 && normalize) {
+            double mx = 0;
+            for (double x : t) mx = std::max(mx, std::fabs(x));
+            if (mx > 0) scale = 1.0 / mx;
+        }
+        auto& out = tables_[static_cast<size_t>(r)];
+        out.resize(size_);
+        for (size_t k = 0; k < size_; ++k) out[k] = static_cast<float>(t[k] * scale);
+    }
+}
+
+float PeriodicTables::sample(double readIndex, double freq) const {
+    const double f = std::fabs(freq);
+    const double ratio = f > 0 ? f / lowest_ : 0.5;
+    double range = 1 + std::log2(ratio) * 1200.0 / 400.0;
+    range = std::clamp(range, 0.0, static_cast<double>(ranges_ - 1));
+    const int r1 = static_cast<int>(range);
+    const int r2 = r1 < ranges_ - 1 ? r1 + 1 : r1;
+    const double tf = range - r1;
+    const double n = static_cast<double>(size_);
+    double ri = std::fmod(readIndex, n);
+    if (ri < 0) ri += n;
+    const size_t i0 = static_cast<size_t>(ri) % size_;
+    const size_t i1 = (i0 + 1) % size_;
+    const double fr = ri - std::floor(ri);
+    const auto& hi = tables_[static_cast<size_t>(r1)];
+    const auto& lo = tables_[static_cast<size_t>(r2)];
+    const double sh = hi[i0] * (1 - fr) + hi[i1] * fr;
+    const double sl = lo[i0] * (1 - fr) + lo[i1] * fr;
+    return static_cast<float>((1 - tf) * sh + tf * sl);
 }
 
 }

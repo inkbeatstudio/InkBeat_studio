@@ -104,4 +104,17 @@ StereoGains stereoPanner(double pan, bool monoInput);
 
 std::vector<float> resampleSinc(const std::vector<float>& x, double fromRate, double toRate);
 
+class PeriodicTables {
+public:
+    PeriodicTables(const std::vector<double>& re, const std::vector<double>& im, bool normalize, double sampleRate);
+    size_t size() const { return size_; }
+    float sample(double readIndex, double freq) const;
+
+private:
+    size_t size_ = 4096;
+    int ranges_ = 36;
+    double lowest_ = 10;
+    std::vector<std::vector<float>> tables_;
+};
+
 }

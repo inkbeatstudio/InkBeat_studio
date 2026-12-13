@@ -98,6 +98,12 @@ static Instrument instrument(const json& inst, std::vector<std::string>& warning
         out.kind = InstrumentKind::Synth;
         out.label = str(inst, "preset", "synth");
         out.synth = synthSpec(inst["params"]);
+        const json& sp = inst["params"];
+        bool extra = sp.contains("wave") && sp["wave"].is_object() && sp["wave"].value("on", false);
+        if (sp.contains("lfo") && sp["lfo"].is_array())
+            for (const auto& l : sp["lfo"])
+                if (l.is_object() && l.value("on", false) && num(l, "depth", 0) > 0) extra = true;
+        if (extra) warnings.push_back(trackId + ": synth LFO and custom waveforms are not rendered natively yet");
     } else if (type == "multi") {
         out.kind = InstrumentKind::Multi;
         out.label = str(inst, "name", "multi");
@@ -219,6 +225,8 @@ static Voice voiceFromJson(const json& v) {
         vn.g = voiceParam(n.value("g", json()), vn.type == "bq" ? 0 : 1);
         vn.p = voiceParam(n.value("p", json()), 0);
         vn.rate = voiceParam(n.value("rate", json()), 1);
+        vn.o = voiceParam(n.value("o", json()), 1);
+        vn.pw = static_cast<int>(num(n, "pw", 0)) - 1;
         vn.start = num(n, "start", 0);
         vn.stop = num(n, "stop", 1e9);
         vn.off = num(n, "off", 0);
@@ -238,7 +246,8 @@ static Voice voiceFromJson(const json& v) {
         out.nodes.push_back(vn);
     }
     for (const auto& e : v.value("edges", json::array()))
-        if (e.is_array() && e.size() >= 2) out.edges.push_back({e[0].get<int>(), e[1].get<int>()});
+        if (e.is_array() && e.size() >= 2 && e[0].is_number() && e[1].is_number())
+            out.edges.push_back({e[0].get<int>(), e[1].get<int>(), e.size() >= 3 && e[2].is_string() ? e[2].get<std::string>() : std::string()});
     return out;
 }
 
@@ -280,6 +289,16 @@ static Track trackFromJson(const json& m, const std::string& id, std::vector<std
     t.effects = countEffects(m);
     t.fx = fxList(m);
     for (const auto& v : m.value("voices", json::array())) t.voices.push_back(voiceFromJson(v));
+    for (const auto& w : m.value("waves", json::array())) {
+        WaveSpec ws;
+        if (w.is_array() && w.size() >= 2 && w[0].is_array() && w[1].is_array()) {
+            ws.valid = true;
+            for (const auto& x : w[0]) ws.re.push_back(x.is_number() ? x.get<double>() : 0.0);
+            for (const auto& x : w[1]) ws.im.push_back(x.is_number() ? x.get<double>() : 0.0);
+            ws.normalize = w.size() < 3 || !w[2].is_boolean() || w[2].get<bool>();
+        }
+        t.waves.push_back(std::move(ws));
+    }
     for (const auto& c : m.value("curves", json::array())) {
         std::vector<float> cv;
         for (const auto& x : c) cv.push_back(x.get<float>());
@@ -287,8 +306,16 @@ static Track trackFromJson(const json& m, const std::string& id, std::vector<std
     }
     if (t.voices.empty() && t.inst.kind == InstrumentKind::SynthDrums && t.inst.kit != "808" && t.inst.kit != "acoustic" && t.inst.kit != "song")
         warnings.push_back(id + ": drum kit '" + t.inst.kit + "' is rendered with the synthesized acoustic kit");
-    if (!t.voices.empty())
-        warnings.erase(std::remove_if(warnings.begin(), warnings.end(), [&](const std::string& w) { return w == id + ": custom drum pad samples are rendered with the synthesized kit" || w == id + ": song drum kit is rendered with the synthesized acoustic kit"; }), warnings.end());
+    if (!t.voices.empty()) {
+        const std::string pre = id + ": ";
+        warnings.erase(std::remove_if(warnings.begin(), warnings.end(), [&](const std::string& w) {
+                           return w == pre + "custom drum pad samples are rendered with the synthesized kit" || w == pre + "song drum kit is rendered with the synthesized acoustic kit" ||
+                                  w == pre + "synth LFO and custom waveforms are not rendered natively yet" || w == pre + "no instrument" ||
+                                  (w.rfind(pre + "instrument type '", 0) == 0 && w.find("is not supported by the native renderer yet") != std::string::npos);
+                       }),
+                       warnings.end());
+    }
+    if (m.value("voice_failed", 0) > 0) warnings.push_back(id + ": some notes use sound nodes the native renderer cannot reproduce yet");
     if (m.contains("audio") && m["audio"].is_object()) {
         const json& a = m["audio"];
         t.audioPath = str(a, "path");

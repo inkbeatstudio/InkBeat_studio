@@ -180,6 +180,8 @@ _UA = [
     (r"^(.+): drum kit '(.*)' is rendered with the synthesized acoustic kit$", "«{n}»: набір ударних «{1}» поки замінено синтезованим акустичним"),
     (r"^(.+): song drum kit is rendered with the synthesized acoustic kit$", "«{n}»: ударні з пісні поки замінено синтезованим акустичним набором"),
     (r"^(.+): instrument type '(.*)' is not supported by the native renderer yet$", "«{n}»: тип інструмента «{1}» нативне ядро ще не підтримує"),
+    (r"^(.+): synth LFO and custom waveforms are not rendered natively yet$", "«{n}»: LFO і власну форму хвилі синтезатора поки не враховано"),
+    (r"^(.+): some notes use sound nodes the native renderer cannot reproduce yet$", "«{n}»: частину нот нове ядро поки не вміє відтворити"),
     (r"^(.+): pitch bend and modulation are not rendered natively yet$", "«{n}»: зсув висоти й модуляцію поки не враховано"),
     (r"^(.+): audio clips without a source file$", "«{n}»: не знайдено аудіофайл кліпів"),
     (r"^audio clip source unreadable: (.*)$", "Не вдалося прочитати аудіо кліпу: {0}"),

@@ -32,7 +32,7 @@ window.__renderPlan = async (plan, samples, audio) => {
     s.channels.forEach((d, c) => b.copyToChannel(Float32Array.from(d), c));
     ibuf.set(name.includes(":") ? name : "multi:" + name, b);
   }
-  if (typeof nativeDrumVoices === "function") nativeDrumVoices(plan, ibuf, plan.sr);
+  nativeVoices(plan, ibuf, plan.sr);
   const buf = await renderPlanWeb(plan, ibuf, plan.sr, abuf);
   const enc = (a) => { const u = new Uint8Array(a.buffer); let s = ""; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s); };
   return [enc(buf.getChannelData(0)), enc(buf.getChannelData(1)), JSON.stringify(plan)];
@@ -143,7 +143,7 @@ def main():
         httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
         _th.Thread(target=httpd.serve_forever, daemon=True).start()
         page.goto(f"http://127.0.0.1:{httpd.server_address[1]}/blank.html")
-        page.add_script_tag(content="var rebuildStrips = () => {}, applyGains = () => {}, dockTarget = () => null, liveStrip = () => null, renderPlugin = () => {}, renderMixQuick = null, renderAll = null, renderDock = () => {}; var MENUS = {}; var S = {}; var period = () => window.__P; var LAYOUTS = new Proxy({}, { get: (o, k) => o[k] || (o[k] = {}) }); var arranged = (t) => t.notes || []; var renderInstTab = () => {}; var hmRebuild = () => {}; var renderSynth = () => {}; var renderDrums = () => {}; var renderSampler = () => {};")
+        page.add_script_tag(content="var rebuildStrips = () => {}, applyGains = () => {}, dockTarget = () => null, liveStrip = () => null, renderPlugin = () => {}, renderMixQuick = null, renderAll = null, renderDock = () => {}; var MENUS = {}; var S = {}; var period = () => window.__P; var LAYOUTS = new Proxy({}, { get: (o, k) => o[k] || (o[k] = {}) }); var arranged = (t) => t.notes || []; var renderInstTab = () => {}; var hmRebuild = () => {}; var renderSynth = () => {}; var renderDrums = () => {}; var renderSampler = () => {}; var clamp = (x, a, b) => Math.min(b, Math.max(a, x));")
         for f in ["dsp.js", "plugins.js", "sfui.js", "mixing.js", "beats.js", "sound3.js", "sounds4.js", "arrange.js", "library.js", "native.js"]:
             page.add_script_tag(content=(UI / f).read_text(encoding="utf-8"))
         ed = (UI / "editor.js").read_text(encoding="utf-8")
@@ -234,6 +234,26 @@ def main():
         snr_s = write_wav(tmp / "samples" / "snr1.wav", snr)
         pads = {"kick": {"sample": "kick1.wav", "vol": 0.9}, "snare": {"sample": "snr1.wav", "pan": -0.4, "decay": 0.5, "tune": -2}}
         cases.append(("kit: song kit with own samples", {"id": "ks", "inst": {"type": "drums", "kit": "song", "pads": pads}, "vol": -3, "pan": 0, "notes": drum_notes() + [[0.37, 0.25, 36, 90]]}, {"drum:kick:kick1.wav": kick_s, "drum:snare:snr1.wav": snr_s, "drum:kick": kick_s, "drum:snare": snr_s}, False))
+        waves = page.evaluate("Object.entries(WAVES).map(([k, v]) => [k, v[1]])")
+        lfo_sets = [("pitch", [{"on": True, "dest": "pitch", "depth": 0.4, "rate": 5.5, "shape": "sine"}]), ("filter", [{"on": True, "dest": "filter", "depth": 0.5, "rate": 3, "shape": "triangle"}]),
+                    ("amp", [{"on": True, "dest": "amp", "depth": 0.7, "rate": 6, "shape": "square"}]), ("pan", [{"on": True, "dest": "pan", "depth": 0.8, "rate": 1.5, "shape": "sine"}]),
+                    ("all four", [{"on": True, "dest": "pitch", "depth": 0.2, "rate": 6, "shape": "sine"}, {"on": True, "dest": "filter", "depth": 0.4, "rate": 2, "shape": "sawtooth"}, {"on": True, "dest": "amp", "depth": 0.3, "rate": 4, "shape": "triangle"}, {"on": True, "dest": "pan", "depth": 0.5, "rate": 1, "shape": "sine"}])]
+        for nm, lf in lfo_sets:
+            cases.append((f"voice: synth lfo {nm}", {"id": "vl", "inst": {"type": "synth", "params": dict(keys, lfo=lf)}, "vol": -4, "pan": 0, "notes": phrase(48)}, None, nm != "pan"))
+        for wn, h in waves:
+            cases.append((f"voice: synth wave {wn}", {"id": "vw", "inst": {"type": "synth", "params": dict(lead, wave={"on": True, "h": h})}, "vol": -4, "pan": 0, "notes": phrase(48) + [[8, 1, 84, 100], [9, 1, 96, 100]]}, None, not lead.get("noise")))
+        cases.append(("voice: synth wave + lfo + bend", {"id": "vx", "inst": {"type": "synth", "params": dict(fm_p, wave={"on": True, "h": waves[0][1]}, lfo=lfo_sets[0][1])}, "vol": -4, "pan": 0, "notes": with_mods(phrase(48))}, None, not fm_p.get("noise")))
+        cases.append(("voice: fm synth wave", {"id": "vx1", "inst": {"type": "synth", "params": dict(fm_p, wave={"on": True, "h": waves[0][1]})}, "vol": -4, "pan": 0, "notes": phrase(48)}, None, not fm_p.get("noise")))
+        cases.append(("voice: fm synth lfo", {"id": "vx2", "inst": {"type": "synth", "params": dict(fm_p, lfo=lfo_sets[0][1])}, "vol": -4, "pan": 0, "notes": phrase(48)}, None, not fm_p.get("noise")))
+        cases.append(("voice: lead lfo + bend", {"id": "vx3", "inst": {"type": "synth", "params": dict(lead, lfo=lfo_sets[0][1])}, "vol": -4, "pan": 0, "notes": with_mods(phrase(48))}, None, not lead.get("noise")))
+        smp = {"type": "sampler", "sample": "pluck.wav", "params": {"root": 60, "tune": 0, "gain": 0.8, "amp": {"a": 0.01, "d": 0.2, "s": 0.8, "r": 0.2}}}
+        cases.append(("voice: sampler", {"id": "vs", "inst": smp, "vol": 0, "pan": 0, "notes": phrase(48) + [[8.13, 0.4, 67, 90]]}, {"sample:pluck.wav": sample}, True))
+        cases.append(("voice: sampler one-shot", {"id": "vo", "inst": dict(smp, params=dict(smp["params"], oneshot=True)), "vol": 0, "pan": 0, "notes": phrase(48)}, {"sample:pluck.wav": sample}, True))
+        grain = dict(smp, params=dict(smp["params"], grain={"on": True, "pos": 0.3, "scan": 0.1, "spray": 0.05, "size": 0.08, "density": 25, "pitchRand": 0, "width": 0.5}))
+        cases.append(("voice: granular sampler", {"id": "vg", "inst": grain, "vol": 0, "pan": 0, "notes": phrase(48)}, {"sample:pluck.wav": sample}, False))
+        grain0 = dict(smp, params=dict(smp["params"], grain={"on": True, "pos": 0.3, "scan": 0.1, "spray": 0, "size": 0.08, "density": 25, "pitchRand": 0, "width": 0}))
+        cases.append(("voice: granular sampler without randomness", {"id": "vg0", "inst": grain0, "vol": 0, "pan": 0, "notes": phrase(48)}, {"sample:pluck.wav": sample}, True))
+        cases.append(("voice: transition fx", {"id": "vt", "inst": {"type": "trfx", "gain": 0.8}, "vol": -3, "pan": 0, "notes": [[0, 2, 37, 100], [2, 1, 38, 100], [3, 1, 39, 100], [4, 2, 40, 100], [6, 1, 41, 100], [7, 1, 42, 100]]}, None, False))
         if args.only:
             cases = [c for c in cases if args.only in c[0]]
         if args.limit:

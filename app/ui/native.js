@@ -23,7 +23,7 @@ function nativeBufferSpecs(ibuf) {
   }
   return m;
 }
-function nativeRecordVoice(inst, pitch, vel, dur, ibuf, specs, SR, curves) {
+function nativeRecordVoice(inst, pitch, vel, dur, ibuf, specs, SR, tables, mods) {
   const nodes = [], edges = [];
   const param = (v) => {
     const p = { v, ev: [] };
@@ -35,47 +35,73 @@ function nativeRecordVoice(inst, pitch, vel, dur, ibuf, specs, SR, curves) {
       exponentialRampToValueAtTime(x, t) { p.ev.push(["e", t, x]); return api; },
       setTargetAtTime(x, t, tau) { p.ev.push(["t", t, x, tau]); return api; },
       cancelScheduledValues(t) { p.ev.push(["c", t]); return api; },
+      cancelAndHoldAtTime() { throw new Error("hold"); },
+      setValueCurveAtTime() { throw new Error("curve"); },
       _p: p,
     };
     return api;
   };
   const OUT = { _id: -1 };
-  const mk = (rec, extra) => {
+  const mk = (rec, extra, params) => {
     const id = nodes.length;
     nodes.push(rec);
-    const n = { _id: id, connect(dst) { if (dst && dst._id !== undefined) edges.push([id, dst._id]); return dst; }, disconnect() {} };
+    const n = {
+      _id: id,
+      connect(dst) {
+        if (dst && dst._id !== undefined) edges.push([id, dst._id]);
+        else if (dst && dst._p && dst._p.owner !== undefined) edges.push([id, dst._p.owner, dst._p.name]);
+        else throw new Error("connect");
+        return dst;
+      },
+      disconnect() {},
+    };
+    for (const [k, pa] of Object.entries(params || {})) { pa._p.owner = id; pa._p.name = k; rec[k] = pa._p; }
     if (extra) Object.defineProperties(n, Object.getOwnPropertyDescriptors(extra));
     return n;
   };
-  const P = (x) => x._p;
+  const table = (kind, data) => {
+    const key = kind + ":" + data;
+    let i = tables.findIndex((x) => x.key === key);
+    if (i < 0) { tables.push({ key, kind, data }); i = tables.length - 1; }
+    return i;
+  };
+  const round = (x) => Math.round(x * 1e7) / 1e7;
   const ctx = {
     sampleRate: SR * (1 + 1e-12),
     currentTime: 0,
     createOscillator() {
-      const f = param(440), d = param(0), rec = { t: "osc", wave: "sine", f: P(f), d: P(d), start: 0, stop: 1e9 };
-      return mk(rec, { frequency: f, detune: d, set type(w) { rec.wave = w; }, get type() { return rec.wave; }, start(t) { rec.start = t || 0; }, stop(t) { rec.stop = t; } });
+      const f = param(440), d = param(0), rec = { t: "osc", wave: "sine", pw: -1, start: 0, stop: 1e9 };
+      return mk(rec, {
+        frequency: f, detune: d,
+        set type(w) { rec.wave = w; }, get type() { return rec.wave; },
+        setPeriodicWave(w) { if (!w || !w._pw) throw new Error("wave"); rec.wave = "custom"; rec.pw = w._pw; },
+        start(t) { rec.start = t || 0; }, stop(t) { rec.stop = t; },
+      }, { f, d });
+    },
+    createPeriodicWave(re, im, opt) {
+      const data = JSON.stringify([Array.from(re, round), Array.from(im, round), !(opt && opt.disableNormalization)]);
+      return { _pw: table("wave", data) + 1 };
+    },
+    createConstantSource() {
+      const o = param(1), rec = { t: "const", start: 0, stop: 1e9 };
+      return mk(rec, { offset: o, start(t) { rec.start = t || 0; }, stop(t) { rec.stop = t; } }, { o });
     },
     createGain() {
       const g = param(1);
-      return mk({ t: "g", g: P(g) }, { gain: g });
+      return mk({ t: "g" }, { gain: g }, { g });
     },
     createBiquadFilter() {
-      const f = param(350), q = param(1), g = param(0), d = param(0), rec = { t: "bq", type: "lowpass", f: P(f), q: P(q), g: P(g), d: P(d) };
-      return mk(rec, { frequency: f, Q: q, gain: g, detune: d, set type(x) { rec.type = x; }, get type() { return rec.type; } });
+      const f = param(350), q = param(1), g = param(0), d = param(0), rec = { t: "bq", type: "lowpass" };
+      return mk(rec, { frequency: f, Q: q, gain: g, detune: d, set type(x) { rec.type = x; }, get type() { return rec.type; } }, { f, q, g, d });
     },
     createStereoPanner() {
       const pn = param(0);
-      return mk({ t: "pan", p: P(pn) }, { pan: pn });
+      return mk({ t: "pan" }, { pan: pn }, { p: pn });
     },
     createWaveShaper() {
       const rec = { t: "ws", curve: -1, os: "none" };
       return mk(rec, {
-        set curve(c) {
-          const arr = Array.from(c || [], (x) => Math.round(x * 1e7) / 1e7), key = arr.join(",");
-          let i = curves.findIndex((x) => x.key === key);
-          if (i < 0) { curves.push({ key, data: arr }); i = curves.length - 1; }
-          rec.curve = i;
-        },
+        set curve(c) { rec.curve = table("curve", JSON.stringify(Array.from(c || [], round))); },
         get curve() { return null; },
         set oversample(v) { rec.os = v; },
         get oversample() { return rec.os; },
@@ -86,13 +112,13 @@ function nativeRecordVoice(inst, pitch, vel, dur, ibuf, specs, SR, curves) {
       return { _mock: true, numberOfChannels: ch, length: len, sampleRate: sr, duration: len / sr, getChannelData: (c) => data[c], copyToChannel() {} };
     },
     createBufferSource() {
-      const rate = param(1), d = param(0), rec = { t: "src", buf: null, rate: P(rate), d: P(d), loop: false, ls: 0, le: 0, start: 0, off: 0, dur: null, stop: 1e9 };
+      const rate = param(1), d = param(0), rec = { t: "src", buf: null, loop: false, ls: 0, le: 0, start: 0, off: 0, dur: null, stop: 1e9 };
       return mk(rec, {
         playbackRate: rate,
         detune: d,
         set buffer(b) {
           if (!b) return;
-          const spec = !b._mock && specs.get(b) || (!b._mock && NATIVE_SPEC.get(b)) || null;
+          const spec = !b._mock && (specs.get(b) || NATIVE_SPEC.get(b)) || null;
           rec.buf = { spec, sr: b.sampleRate, len: b.length, ch: b.numberOfChannels, noise: !spec };
         },
         get buffer() { return null; },
@@ -102,34 +128,58 @@ function nativeRecordVoice(inst, pitch, vel, dur, ibuf, specs, SR, curves) {
         set loopEnd(v) { rec.le = v; },
         start(t, off, du) { rec.start = t || 0; rec.off = off || 0; if (du !== undefined) rec.dur = du; },
         stop(t) { rec.stop = t; },
-      });
+      }, { rate, d });
     },
   };
   ctx.destination = OUT;
-  DSP.playNote(ctx, OUT, inst, pitch, vel, 0, dur, ibuf, null);
+  const guarded = new Proxy(ctx, { get(o, k) { if (k in o) return o[k]; if (typeof k === "string" && k.startsWith("create")) return () => { throw new Error(k); }; return o[k]; } });
+  try {
+    DSP.playNote(guarded, OUT, inst, pitch, vel, 0, dur, ibuf, mods || null);
+  } catch (e) {
+    return null;
+  }
   return { nodes, edges };
 }
-function nativeDrumVoices(plan, ibuf, SR) {
+function nativeNeedsVoice(inst) {
+  if (!inst) return false;
+  if (inst.type === "drums") return true;
+  if (inst.type === "multi") return false;
+  if (inst.type === "synth") {
+    const P = inst.params || {};
+    return (P.lfo || []).some((l) => l.on && l.depth > 0) || !!(P.wave && P.wave.on);
+  }
+  return true;
+}
+function nativeVoices(plan, ibuf, SR) {
   const specs = nativeBufferSpecs(ibuf);
   for (const t of plan.tracks) {
-    if (!t.inst || t.inst.type !== "drums") continue;
-    const plain = t.inst.kit === "808" || t.inst.kit === "acoustic" || !t.inst.kit;
-    const voices = [], curves = [], cache = new Map();
+    if (!nativeNeedsVoice(t.inst) || t.mode === "audio") continue;
+    const drums = t.inst.type === "drums";
+    const plain = drums && (t.inst.kit === "808" || t.inst.kit === "acoustic" || !t.inst.kit);
+    const voices = [], tables = [], cache = new Map();
+    let failed = 0;
     t.notes = t.notes.map((n) => {
-      const key = n[2] + "|" + n[3] + "|" + n[1];
+      const nt0 = (n[0] - plan.from) * plan.period, raw = drums ? null : n[4] || null;
+      const mods = raw && (raw.bend || raw.vib) ? Object.fromEntries(["bend", "vib"].filter((k) => raw[k]).map((k) => [k, raw[k].map(([t, c]) => [t - nt0, c])])) : null;
+      const key = n[2] + "|" + n[3] + "|" + n[1] + "|" + (mods ? JSON.stringify(mods) : "");
       let idx = cache.get(key);
       if (idx === undefined) {
-        const v = nativeRecordVoice(t.inst, n[2], n[3] / 127, n[1] * plan.period, ibuf, specs, SR, curves);
-        const usesSample = v.nodes.some((x) => x.t === "src" && x.buf && !x.buf.noise);
-        idx = !plain || usesSample ? voices.push(v) - 1 : -1;
+        const v = nativeRecordVoice(t.inst, n[2], n[3] / 127, n[1] * plan.period, ibuf, specs, SR, tables, mods);
+        if (!v) { failed++; idx = -1; }
+        else {
+          const usesSample = v.nodes.some((x) => x.t === "src" && x.buf && !x.buf.noise);
+          idx = !plain || usesSample ? voices.push(v) - 1 : -1;
+        }
         cache.set(key, idx);
       }
-      return idx >= 0 ? [n[0], n[1], n[2], n[3], { voice: idx }] : n.slice(0, 4);
+      return idx >= 0 ? [n[0], n[1], n[2], n[3], Object.assign({}, raw || {}, { voice: idx })] : n.slice(0, raw ? 5 : 4);
     });
     if (voices.length) {
       t.voices = voices;
-      t.curves = curves.map((c) => c.data);
+      t.curves = tables.map((x) => x.kind === "curve" ? JSON.parse(x.data) : []);
+      t.waves = tables.map((x) => x.kind === "wave" ? JSON.parse(x.data) : null);
     }
+    if (failed) t.voice_failed = failed;
   }
   return plan;
 }
@@ -207,7 +257,7 @@ async function renderPlanWeb(plan, ibuf, SR, abuf) {
   for (const m of plan.tracks) {
     if (m.mute || anySolo && !m.solo) continue;
     const clipBuf = m.audio && m.audio.clips.length && abuf ? abuf[m.audio.key] : null;
-    const hasInst = m.mode !== "audio" && m.inst && ["synth", "multi", "drums"].includes(m.inst.type);
+    const hasInst = m.mode !== "audio" && m.inst && (["synth", "multi", "drums"].includes(m.inst.type) || !!m.voices);
     if (!hasInst && !clipBuf) continue;
     const dest = m.out && busSt[m.out] ? busSt[m.out].input : master.input;
     const st = new DSP.Strip(ctx, dest, env);
@@ -265,7 +315,7 @@ async function nativeCheck(box) {
     const end = arrEnd(), plan = nativePlan(0, end);
     if (!plan.tracks.some((t) => t.notes.length || t.audio && t.audio.clips.length)) throw new Error("У проєкті немає MIDI-партій чи аудіокліпів для перевірки.");
     const SR = S.audio && S.audio.ctx ? S.audio.ctx.sampleRate : 44100;
-    nativeDrumVoices(plan, S.audio.ibuf, SR);
+    nativeVoices(plan, S.audio.ibuf, SR);
     const t0 = performance.now();
     const buf = await renderPlanWeb(plan, S.audio.ibuf, SR, S.audio.buffers);
     const webSec = (performance.now() - t0) / 1000;
