@@ -838,7 +838,7 @@ function sgTrackItems(t) {
 (function sgMenus() {
   const tools = MENUS["Інструменти"];
   MENUS["Інструменти"] = () => tools().concat([null, ["Студія пісень: створити пісню, кавер, фрагмент…", () => openSongStudio()],
-    ["Акомпанемент до мелодії…", needProject(openAccomp)], ["Відшліфована версія…", needProject(openPolish)], ["Автозведення вокалу", needProject(vocalAutoMix)], ["Жанр, настрій та інструменти…", needProject(openTagger)], ["Пошук звуків за описом…", () => openSoundSearch()]]);
+    ["Акомпанемент до мелодії…", needProject(openAccomp)], ["Відшліфована версія…", needProject(openPolish)], ["Автозведення вокалу", needProject(vocalAutoMix)], ["Порадник продюсера…", needProject(openProducer)], ["Жанр, настрій та інструменти…", needProject(openTagger)], ["Пошук звуків за описом…", () => openSoundSearch()]]);
   const file = MENUS["Файл"];
   MENUS["Файл"] = () => { const a = file(); a.splice(1, 0, ["Нова пісня в Студії пісень…", () => openSongStudio({ task: "text2music" })]); return a; };
   const b = document.getElementById("mode-song");
