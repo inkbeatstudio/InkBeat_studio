@@ -2430,3 +2430,13 @@ button.ld-wait::after,.btn.ld-wait::after{content:"";position:absolute;right:9px
 .acc-mod { margin-top: 12px; }
 .acc-mod summary { cursor: pointer; font-size: 13px; }
 @media (max-width: 760px) { .acc-vars { grid-template-columns: 1fr; } }
+
+.hub-path { font-size: 11.5px; word-break: break-all; }
+.hub-g { border-bottom: 1px solid var(--line); padding: 8px 0; }
+.hub-g summary { cursor: pointer; }
+.hub-it { display: flex; align-items: center; gap: 10px; padding: 6px 0 6px 6px; }
+.hub-it > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.hub-it > i { width: 8px; height: 8px; border-radius: 50%; background: var(--line2); flex: none; }
+.hub-it.on > i { background: #22c55e; }
+.hub-it.part > i { background: var(--amber); }
+.hub-drives { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }

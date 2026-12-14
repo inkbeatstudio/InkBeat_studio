@@ -28,9 +28,9 @@ GM_FAMILIES = [
 
 
 def library_root() -> Path:
-    from .project import workspace
+    from .storage import library_base
 
-    d = workspace() / "_library" / "packs"
+    d = library_base() / "packs"
     d.mkdir(parents=True, exist_ok=True)
     return d
 

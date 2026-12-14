@@ -370,10 +370,12 @@ async function setSounds(box) {
     + line("Бібліотека", "Ваші семпли та пресети", st.library, `<button class="btn ghost sm" data-open="library">Папка</button>`)
     + line("Тимчасові файли", "Копії файлів, відкритих для розбору. Їх можна безпечно видалити", st.uploads, `<button class="btn ghost sm" id="ss-clean" ${st.uploads ? "" : "disabled"}>Очистити</button>`)
     + line("Модель розбору", "Нейромережа для розділення пісень", st.models, "")
+    + `<div id="ss-hub"><p class="muted small">Збираю перелік пакетів…</p></div>`
     + setHead("Бібліотека звуків", "")
     + setRow("Браузер звуків", "Тисячі інструментів і семплів. Перетягніть звук мишкою на доріжку, на порожнє місце під доріжками або на пад.", `<button class="btn ghost sm" id="ss-br" ${S.B ? "" : "disabled"}>Відкрити…</button>`, "browser")
     + setRow("Свої семпли", "Імпорт цілої папки: програма сама розкладе звуки по категоріях (кік, снейр, хет, 808, луп…) і визначить темп і тональність.", `<button class="btn ghost sm" id="ss-imp" ${S.B ? "" : "disabled"}>Імпорт папки…</button>`, "import");
   $$("[data-open]", box).forEach((b) => b.onclick = () => api.post("/api/storage/open", { what: b.dataset.open }));
+  hubRender($("#ss-hub", box), box);
   $("#ss-store", box).onclick = () => { if (!S.B) return toast("Спочатку відкрийте проєкт.", true); setClose(); openSoundBrowser({ tab: "store" }); };
   $("#ss-br", box).onclick = () => { setClose(); openSoundBrowser({}); };
   $("#ss-imp", box).onclick = () => { setClose(); openSoundBrowser({ tab: "samples" }); };
@@ -386,6 +388,55 @@ async function setSounds(box) {
     }
     setSounds(box);
   };
+}
+const HUB_KIND = { library: ["Звуки й пакети", "Вбудовані й завантажені звуки, пакети інструментів, ваші семпли та пресети"], models: ["Модулі", "Файли модулів розбору, розпізнавання та генерації — найбільша частина"] };
+async function hubRender(el, box) {
+  const h = await api.get("/api/soundhub").catch(() => null);
+  if (!h || !el.isConnected) return;
+  const st = h.storage;
+  const place = Object.entries(HUB_KIND).map(([k, [t, d]]) => setRow(t, `${d}.<br><code class="hub-path">${escapeHtml(st[k].path)}</code> · ${tr("вільно")} ${setFmt(st[k].free)}`,
+    `<button class="btn ghost sm" data-hmove="${k}" ${h.busy ? "disabled" : ""}>Перенести…</button>${st[k].custom ? `<button class="btn ghost sm" data-hreset="${k}" ${h.busy ? "disabled" : ""} data-hint="Перенести назад у звичну папку програми">Повернути</button>` : ""}`)).join("");
+  const groups = h.groups.map(([g, title]) => {
+    const items = h.items.filter((x) => x.group === g);
+    if (!items.length) return "";
+    const on = items.filter((x) => x.installed || x.partial).length;
+    return `<details class="hub-g"><summary><b>${escapeHtml(tr(title))}</b> <span class="muted small">${on} ${tr("з")} ${items.length} · ${setFmt(items.reduce((a, x) => a + (x.bytes || 0), 0))}</span></summary>
+      ${items.map((x) => `<div class="hub-it ${x.installed ? "on" : x.partial ? "part" : ""}"><i></i><div><b>${escapeHtml(tr(x.name))}</b><span class="muted small">${escapeHtml(tr(x.about || ""))}${x.license ? ` · ${escapeHtml(x.license)}` : ""}</span></div>
+        <span class="small">${x.installed ? (x.bytes ? setFmt(x.bytes) : tr("є")) : x.partial ? `${x.count}/${x.total}` : x.approx ? `~${setFmt(x.approx)}` : tr("немає")}</span></div>`).join("")}</details>`;
+  }).join("");
+  el.innerHTML = setHead("Де зберігати бібліотеки", "Звуки й модулі можна перенести на інший диск, щоб звільнити системний. Програма спершу копіює все, перевіряє копію і лише тоді видаляє старі файли.") + place
+    + setHead("Пакети й модулі", "Усе, що встановлено або доступно для встановлення, в одному списку.") + groups;
+  $$("[data-hmove]", el).forEach((b) => b.onclick = () => hubMove(b.dataset.hmove, h, () => setSounds(box)));
+  $$("[data-hreset]", el).forEach((b) => b.onclick = async () => {
+    if (!(await inkConfirm(tr("Повернути у звичну папку?"), `<p>${escapeHtml(tr("Файли буде скопійовано назад, перевірено й лише тоді видалено з поточної папки."))}</p>`, tr("Повернути")))) return;
+    hubJob({ kind: b.dataset.hreset, reset: true }, null, () => setSounds(box));
+  });
+}
+function hubMove(kind, h, done) {
+  const m = sgModal("hub-move", tr("Перенести") + ": " + tr(HUB_KIND[kind][0]), `<p>${tr("Виберіть диск або вкажіть папку. Усередині неї буде створено папку")} <b>${kind === "library" ? "InkBeat Library" : "InkBeat Models"}</b>.</p>
+    <div class="hub-drives">${h.drives.map((d) => `<button class="chip" data-d="${escapeHtml(d.path)}">${escapeHtml(d.path)} · ${tr("вільно")} ${setFmt(d.free)}</button>`).join("")}</div>
+    <label>${tr("Папка")} <input type="text" id="hub-dest" placeholder="D:\\Музика" value="${escapeHtml(h.drives[1] ? h.drives[1].path : "")}"></label>
+    <div id="hub-info" class="muted small"></div><div id="hub-bar" hidden></div>
+    <div class="row-end"><button class="btn" id="hub-check">${tr("Перевірити")}</button><button class="btn primary" id="hub-go" disabled>${tr("Перенести")}</button></div>`);
+  const inp = $("#hub-dest", m), info = $("#hub-info", m), go = $("#hub-go", m);
+  $$("[data-d]", m).forEach((b) => b.onclick = () => { inp.value = b.dataset.d; go.disabled = true; info.textContent = ""; });
+  inp.oninput = () => { go.disabled = true; info.textContent = ""; };
+  $("#hub-check", m).onclick = async () => {
+    const r = await api.post("/api/soundhub/check", { kind, dest: inp.value }).catch((e) => ({ error: e.message }));
+    if (r.error) { info.innerHTML = `<span class="warn">${escapeHtml(r.error)}</span>`; go.disabled = true; return; }
+    info.innerHTML = `${tr("Буде перенесено")} ${r.files} ${tr("файлів")}, ${setFmt(r.bytes)} → <code>${escapeHtml(r.to)}</code>. ${tr("Вільно")} ${setFmt(r.free)}.`;
+    go.disabled = false;
+  };
+  go.onclick = () => { go.disabled = true; hubJob({ kind, dest: inp.value }, m, done); };
+}
+async function hubJob(body, m, done) {
+  const bar = m ? $("#hub-bar", m) : null;
+  try {
+    const r = await sgJob("/api/soundhub/move", body, (f, st) => { if (bar) sgBar(bar, f, tr("Переношу…")); });
+    if (m) m.hidden = true;
+    toast(`${tr("Перенесено")}: ${r.files} ${tr("файлів")} → ${r.path}. ${r.left ? tr("Деякі старі файли були зайняті — їх можна видалити вручну після перезапуску.") + " " : ""}${tr("Перезапустіть InkBeat, щоб усі звуки підхопилися з нової папки.")}`);
+  } catch (e) { toast(e.message, true); if (bar) bar.hidden = true; }
+  if (done) done();
 }
 async function setVst(box) {
   const v = await api.get("/api/vst").catch(() => null);

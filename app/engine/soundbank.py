@@ -27,9 +27,9 @@ SP_CATS = [("loop_", "Лупи: брейки й ритми"), ("arovane_beat", "
 
 
 def root() -> Path:
-    from .project import workspace
+    from .storage import library_base
 
-    d = workspace() / "_library" / "soundbank"
+    d = library_base() / "soundbank"
     d.mkdir(parents=True, exist_ok=True)
     return d
 

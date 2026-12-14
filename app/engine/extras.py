@@ -15,7 +15,9 @@ from .jsonio import read_json, write_json
 
 
 def libdir() -> Path:
-    d = P.workspace() / "_library"
+    from .storage import library_base
+
+    d = library_base()
     (d / "samples").mkdir(parents=True, exist_ok=True)
     return d
 

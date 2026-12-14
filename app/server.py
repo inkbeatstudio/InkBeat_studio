@@ -13,7 +13,10 @@ from pathlib import Path
 
 from flask import Flask, abort, jsonify, request, send_file, send_from_directory
 
+from .engine import storage as STO
 from .engine import winfs as WFS
+
+STO.apply()
 
 WFS.install()
 from .engine import care as CARE
@@ -255,9 +258,10 @@ def _dir_size(p: Path) -> int:
 
 def _storage_dirs() -> dict:
     ws = P.workspace()
-    home = Path(os.environ.get("TORCH_HOME") or (Path.home() / ".cache" / "torch"))
-    return {"uploads": ws / "_uploads", "soundbank": ws / "_library" / "soundbank", "packs": ws / "_library" / "packs",
-            "library": ws / "_library", "models": home, "workspace": ws, "config": Path.home() / ".inkbeat"}
+    home = STO.models_base()
+    lib = STO.library_base()
+    return {"uploads": ws / "_uploads", "soundbank": lib / "soundbank", "packs": lib / "packs",
+            "library": lib, "models": home, "workspace": ws, "config": Path.home() / ".inkbeat"}
 
 
 @app.get("/api/storage")
@@ -307,6 +311,85 @@ def storage_open():
     d[what].mkdir(parents=True, exist_ok=True)
     _open_folder(d[what])
     return jsonify({"ok": True, "path": str(d[what])})
+
+
+def _soundhub_index() -> list:
+    from .engine import content as CT
+    from .engine import extra_models as XM
+    from .engine import genrebank as GB
+    from .engine import soundbank as SB
+
+    out = []
+    sbr = SB.root()
+    ess = SB._read_index("essentials")
+    out.append({"id": "sb:essentials", "group": "sounds", "name": "Базові звуки InkBeat", "about": "Ударні, басові й мелодичні семпли та лупи, створені самою програмою.",
+                "installed": bool(ess), "count": len(ess), "bytes": _dir_size(sbr / "essentials") if ess else 0, "license": "InkBeat"})
+    sp = SB.sonicpi_status()
+    out.append({"id": "sb:sonicpi", "group": "sounds", "name": "Семпли Sonic Pi", "about": "Бочки, малі, хети, лупи, атмосфери й ефекти з відкритої бібліотеки Sonic Pi.",
+                "installed": sp["installed"], "count": sp["count"], "bytes": _dir_size(sbr / "sonicpi") if sp["installed"] else 0, "license": "CC0 / MIT"})
+    for g in GB.status():
+        out.append({"id": f"gb:{g['id']}", "group": "genres", "name": g["name"], "about": f"Жанровий набір: {g['bpm']} BPM, {g['key']}.", "installed": g["built"],
+                    "count": g["count"], "bytes": _dir_size(sbr / GB.pack_id(g["id"])) if g["built"] else 0, "license": "InkBeat"})
+    us = SB._read_index("user")
+    out.append({"id": "sb:user", "group": "mine", "name": "Мої імпортовані семпли", "about": "Звуки, які ви імпортували з папок.",
+                "installed": bool(us), "count": len(us), "bytes": _dir_size(sbr / "user") if us else 0, "license": ""})
+    lib = X.library()
+    out.append({"id": "lib:samples", "group": "mine", "name": "Мої семпли й пресети", "about": "Семпли, збережені з проєктів, і ваші пресети синтезаторів та ефектів.",
+                "installed": bool(lib["samples"]), "count": len(lib["samples"]), "bytes": _dir_size(STO.library_base() / "samples"), "license": ""})
+    for pk in CT.packs_status():
+        on = [i for i in pk["instruments"] if i["installed"]]
+        out.append({"id": f"pack:{pk['id']}", "group": "packs", "name": pk["name"], "about": pk.get("desc", ""), "installed": pk["installed"], "partial": pk["partial"],
+                    "count": len(on), "total": len(pk["instruments"]), "bytes": _dir_size(CT.pack_dir(pk["id"])) if pk["partial"] else 0,
+                    "approx": pk.get("size", 0), "license": pk.get("license", ""), "author": pk.get("author", "")})
+    st = XM.status()
+    for k in st["order"]:
+        m = st["models"][k]
+        size = 0
+        if m["ready"] and XM.CATALOG[k]["file"]:
+            mp = XM.path(k)
+            try:
+                size = _dir_size(mp) if mp and mp.is_dir() else (mp.stat().st_size if mp else 0)
+            except OSError:
+                size = 0
+        out.append({"id": f"mod:{k}", "group": "modules", "name": m["title"], "about": m["about"], "installed": m["ready"], "approx": m["size"],
+                    "bytes": size, "gpu": m["gpu"], "license": ""})
+    return out
+
+
+@app.get("/api/soundhub")
+def soundhub():
+    groups = [["sounds", "Вбудовані звуки"], ["genres", "Жанрові набори"], ["packs", "Пакети інструментів"], ["mine", "Мої звуки"], ["modules", "Модулі"]]
+    return jsonify({"items": _soundhub_index(), "groups": groups, "storage": STO.status(), "drives": STO.drives(),
+                    "busy": any(j.status in ("queued", "running") for j in JOBS.values())})
+
+
+@app.post("/api/soundhub/check")
+def soundhub_check():
+    data = request.get_json(silent=True) or {}
+    try:
+        return jsonify(STO.check(str(data.get("kind")), str(data.get("dest") or "")))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+
+
+@app.post("/api/soundhub/move")
+def soundhub_move():
+    data = request.get_json(silent=True) or {}
+    kind, dest = str(data.get("kind")), str(data.get("dest") or "")
+    if any(j.status in ("queued", "running") for j in JOBS.values()):
+        return jsonify({"error": "Зараз триває обробка. Дочекайтеся її завершення і спробуйте ще раз."}), 400
+    try:
+        if not data.get("reset"):
+            STO.check(kind, dest)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+
+    def run(progress):
+        if data.get("reset"):
+            return STO.reset(kind, progress)
+        return STO.move(kind, dest, progress)
+
+    return _bg(run)
 
 
 @app.get("/api/modules/separation")
