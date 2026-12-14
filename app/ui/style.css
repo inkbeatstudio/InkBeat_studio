@@ -2417,3 +2417,16 @@ button.ld-wait::after,.btn.ld-wait::after{content:"";position:absolute;right:9px
 .sb-sec { margin: 8px 0; }
 .sb-line { font-size: 13px; padding: 2px 0 2px 12px; }
 .sb-line b { color: var(--amber); }
+
+.acc-out { margin-top: 10px; }
+.acc-key { font-size: 13px; margin-bottom: 6px; }
+.acc-chords { display: flex; gap: 3px; margin-bottom: 10px; }
+.acc-ch { min-width: 0; padding: 4px 6px; border-radius: 6px; background: var(--panel2); font-weight: 600; font-size: 12px; text-align: center; overflow: hidden; white-space: nowrap; }
+.acc-vars { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.acc-var { border: 1px solid var(--line2); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+.acc-var.on { border-color: var(--amber); }
+.acc-var p { margin: 0; }
+.acc-vh b { display: inline-block; min-width: 18px; color: var(--amber); }
+.acc-mod { margin-top: 12px; }
+.acc-mod summary { cursor: pointer; font-size: 13px; }
+@media (max-width: 760px) { .acc-vars { grid-template-columns: 1fr; } }

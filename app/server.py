@@ -1524,6 +1524,24 @@ def project_accomp(pid):
     return _bg(run)
 
 
+@app.post("/api/project/<pid>/accomp_abc")
+def project_accomp_abc(pid):
+    from .engine.arranger import accomp as AC
+    from .engine.arranger import contracts as AK
+
+    _pdir(pid)
+    data = request.get_json(force=True) or {}
+    p = P.load_project(pid)
+    tm = P.timing(p)
+    try:
+        res = AC.accompany(data.get("notes") or [], float(tm["bpm"]), int(tm["bpb"]), str(data.get("preset") or ""), int(data.get("seed") or 1),
+                           str(data.get("key") or "") or None, int(data["per_bar"]) if data.get("per_bar") in (1, 2, "1", "2") else None,
+                           (int(data["hint"]["tonic"]), str(data["hint"].get("mode") or "major")) if isinstance(data.get("hint"), dict) and data["hint"].get("tonic") is not None else None)
+    except AK.SpecError as e:
+        return jsonify({"error": str(e)}), 400
+    return jsonify(res)
+
+
 @app.post("/api/project/<pid>/tags")
 def project_tags(pid):
     from .engine import compose as CM

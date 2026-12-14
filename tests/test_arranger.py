@@ -747,3 +747,56 @@ def test_midi_model_eval_roundtrip(tmp_path):
     agg = ME.eval_dir(tmp_path)
     assert agg["files"] == 3 and agg["files_with_drums"] == 3
     assert agg["scale_fit"] > 0.8 and agg["same_pitch_overlaps_total"] == 0
+
+
+def _tune(shift=0, start=4.0):
+    seq = [(60, 1), (62, 1), (64, 1), (65, 1), (67, 2), (67, 2), (69, 1), (69, 1), (69, 1), (69, 1), (67, 4),
+           (65, 1), (65, 1), (65, 1), (65, 1), (64, 2), (64, 2), (62, 1), (62, 1), (62, 1), (62, 1), (60, 4)]
+    out, t = [], start
+    for p, d in seq:
+        out.append([t, d * 0.95, p + shift, 90])
+        t += d
+    return out
+
+
+def test_accomp_key_and_harmony():
+    from app.engine.arranger import accomp as AC
+
+    assert AC.detect_key(_tune()) == (0, "major")
+    assert AC.detect_key(_tune(-3)) == (9, "major")
+    minor = [[i, 0.9, p, 90] for i, p in enumerate([57, 59, 60, 62, 64, 62, 60, 59, 57, 64, 57, 56, 57])]
+    assert AC.detect_key(minor) == (9, "minor")
+    amb = [[i, 0.9, p, 90] for i, p in enumerate([60, 64, 67, 69, 72, 69, 67, 64])]
+    base = AC.detect_key(amb)
+    other = (9, "minor") if base == (0, "major") else (0, "major")
+    assert AC.detect_key(amb, hint=other) == other
+    assert AC.detect_key(_tune(), hint=(2, "major")) == (0, "major")
+    r = AC.accompany(_tune(), 110, 4, "Світовий поп-хіт", seed=3)
+    labels = [c["label"] for c in r["chords"]]
+    assert r["key"] == "C major" and r["origin"] == 4 and r["bars"] == 8
+    assert labels[0] == "C" and labels[-1] == "C" and "F" in labels and "G" in labels
+    assert sum(c["len"] for c in r["chords"]) == 32
+
+
+def test_accomp_variants_fit_melody():
+    from app.engine.arranger import accomp as AC
+    from app.engine.arranger import theory as T
+
+    for pre, bpb in (("Світовий поп-хіт", 4), ("Трап", 4), ("Ліричний R&B", 3)):
+        mel = _tune(2, start=bpb * 2)
+        r = AC.accompany(mel, 100, bpb, pre, seed=11)
+        assert [v["id"] for v in r["variants"]] == ["A", "B", "C"]
+        end = r["origin"] + r["bars"] * bpb
+        assert not any(p["drums"] for p in r["variants"][0]["parts"])
+        assert any(p["drums"] for p in r["variants"][2]["parts"])
+        scale = set(T.scale_pcs(r["tonic"], r["mode"]))
+        for v in r["variants"]:
+            assert v["parts"], (pre, v["id"])
+            for p in v["parts"]:
+                assert all(r["origin"] - 0.05 <= n[0] < end + 0.01 for n in p["notes"]), (pre, v["id"], p["name"])
+                if not p["drums"]:
+                    inside = sum(1 for n in p["notes"] if n[2] % 12 in scale)
+                    assert inside / len(p["notes"]) >= 0.9, (pre, v["id"], p["name"])
+    again = AC.accompany(_tune(), 110, 4, "Трап", seed=3)
+    assert again == AC.accompany(_tune(), 110, 4, "Трап", seed=3)
+    assert again["variants"][1]["parts"] != AC.accompany(_tune(), 110, 4, "Трап", seed=4)["variants"][1]["parts"]

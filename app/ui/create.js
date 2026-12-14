@@ -141,21 +141,96 @@ async function sgPianoNotes(t) {
   };
 }
 function sgMelodyTracks() { return tracksAll().filter((t) => !t.is_drums && trackNotes(t).length); }
+const ACC = { ids: [], pick: null, seed: 1, res: null };
+function accDrop() {
+  if (!ACC.ids.length) return;
+  stopPlay();
+  S.mix.gens = S.mix.gens.filter((g) => !ACC.ids.includes(g.id));
+  for (const id of ACC.ids) delete S.mix.tracks[id];
+  if (ACC.ids.includes(S.sel)) S.sel = null;
+  ACC.ids = [];
+  _tracksKey = "";
+  afterEdit(true);
+}
+function accKeys() {
+  const names = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
+  return `<option value="auto">Визначити за мелодією</option>` + ["major", "minor"].flatMap((md) => names.map((n) => `<option value="${n} ${md}">${n} ${tr(md === "major" ? "мажор" : "мінор")}</option>`)).join("");
+}
+function accRender(m) {
+  const r = ACC.res, out = $("#sga-out", m);
+  if (!r) { out.innerHTML = ""; return; }
+  out.innerHTML = `<div class="acc-key">${tr("Тональність")}: <b>${escapeHtml(r.key.replace(" major", " " + tr("мажор")).replace(" minor", " " + tr("мінор")))}</b> · ${r.bars} ${tr(r.bars === 1 ? "такт" : "тактів")}</div>
+    <div class="acc-chords">${r.chords.map((c) => `<span class="acc-ch" style="flex:${c.len}">${escapeHtml(c.label)}</span>`).join("")}</div>
+    <div class="acc-vars">${r.variants.map((v) => `<div class="acc-var ${ACC.pick === v.id ? "on" : ""}" data-v="${v.id}"><div class="acc-vh"><b>${v.id}</b> ${escapeHtml(tr(v.name))}</div><p class="muted small">${escapeHtml(tr(v.about))}</p><p class="small">${v.parts.map((x) => escapeHtml(tr(x.name))).join(" · ") || tr("порожньо")}</p><button class="btn sm ${ACC.pick === v.id ? "primary" : ""}" data-play="${v.id}">▶ ${ACC.pick === v.id ? tr("Звучить") : tr("Слухати")}</button></div>`).join("")}</div>
+    <div class="row-end"><button class="btn ghost sm" id="sga-more" data-hint="Ті самі акорди, інший малюнок партій">Інші варіанти</button><button class="btn ghost sm" id="sga-drop" ${ACC.ids.length ? "" : "disabled"}>Прибрати супровід</button><button class="btn primary sm" id="sga-keep" ${ACC.ids.length ? "" : "disabled"}>${tr("Залишити")} ${ACC.pick || ""}</button></div>`;
+  $$("[data-play]", out).forEach((b) => b.onclick = () => {
+    const v = r.variants.find((x) => x.id === b.dataset.play);
+    if (!v || !v.parts.length) return toast(tr("Цей варіант порожній для вибраного стилю."), true);
+    accDrop();
+    const made = sgAddTracks(v.parts, `${tr("Супровід")} ${v.id}`);
+    ACC.ids = made.map((g) => g.id);
+    ACC.pick = v.id;
+    accRender(m);
+    seek(r.origin);
+    if (!S.playing) play();
+  });
+  $("#sga-more", out).onclick = () => { ACC.seed += 1; accMake(m); };
+  $("#sga-drop", out).onclick = () => { accDrop(); ACC.pick = null; accRender(m); };
+  $("#sga-keep", out).onclick = () => {
+    const n = ACC.ids.length;
+    ACC.ids = [];
+    ACC.pick = null;
+    m.hidden = true;
+    toast(`${tr("Супровід залишено")}: ${n} ${tr("доріжок")}.`);
+  };
+}
+function accNotes(m) {
+  const t = findT($("#sga-t", m).value);
+  let notes = arranged(t).map((n) => [n[0], n[1], n[2], n[3] || 90]);
+  let a = 0, b = 0;
+  if ($("#sga-r", m).value === "loop" && S.loop && S.loop.on) { a = S.loop.a; b = S.loop.b; notes = notes.filter((n) => n[0] >= a && n[0] < b); }
+  return { t, notes, a, b };
+}
+async function accMake(m) {
+  const { notes } = accNotes(m);
+  if (!notes.length) return toast(tr("У вибраному фрагменті немає нот."), true);
+  const hr = $("#sga-hr", m).value;
+  try {
+    const r = await api.post(`/api/project/${S.pid}/accomp_abc`, { notes, preset: $("#sga-st", m).value, key: $("#sga-k", m).value, seed: ACC.seed, per_bar: hr === "auto" ? null : Number(hr), hint: S.B.key && S.B.key.tonic != null ? { tonic: S.B.key.tonic, mode: S.B.key.mode } : null });
+    if (r.error) throw new Error(r.error);
+    const was = ACC.pick;
+    ACC.res = r;
+    if (was && ACC.ids.length) {
+      accDrop();
+      ACC.pick = null;
+      accRender(m);
+      const b = $(`[data-play="${was}"]`, m);
+      if (b) b.click();
+    } else accRender(m);
+  } catch (e) { toast(e.message, true); }
+}
 function openAccomp() {
   const list = sgMelodyTracks();
   if (!list.length) return toast("Потрібна доріжка з нотами мелодії. Розпізнайте ноти вокалу чи створіть мелодію.", true);
   const pre = list.find((t) => t.id === S.sel) || list.find((t) => t.role === "lead" || t.kind === "vocals") || list[0];
   const loop = S.loop && S.loop.on;
-  const m = sgModal("sg-acc", "Акомпанемент до мелодії", `<p>Виберіть мелодію — InkBeat допише до неї супровід: бас, акорди та підголоски, кожен окремою MIDI-доріжкою.</p>
+  ACC.ids = []; ACC.pick = null; ACC.res = null; ACC.seed = 1 + Math.floor(Math.random() * 1000);
+  const styles = (typeof SG_PRESETS !== "undefined" ? SG_PRESETS : []).map((p) => p.n);
+  const m = sgModal("sg-acc", "Акомпанемент до мелодії", `<p>Виберіть мелодію — InkBeat підбере до неї акорди й складе три варіанти супроводу. Слухайте A, B і C прямо в пісні й залиште той, що подобається.</p>
     <label>Мелодія <select id="sga-t" data-hint="Доріжка, під яку пишеться супровід. Сама мелодія не змінюється">${list.map((t) => `<option value="${escapeHtml(t.id)}" ${t.id === pre.id ? "selected" : ""}>${escapeHtml(t.name)}</option>`).join("")}</select></label>
-    <label>Фрагмент <select id="sga-r" data-hint="Довгі фрагменти обробляються довше: приблизно хвилина роботи на 10–20 секунд музики без відеокарти"><option value="loop" ${loop ? "selected" : ""} ${loop ? "" : "disabled"}>Виділений цикл${loop ? "" : " (не виділено)"}</option><option value="all" ${loop ? "" : "selected"}>Уся мелодія (до 2 хвилин)</option></select></label>
-    <p class="muted small">Щоразу виходить новий варіант — якщо не сподобався, просто запустіть ще раз і видаліть зайве.</p>
-    <div id="sga-bar" hidden></div><div class="row-end"><button class="btn primary" id="sga-go">Дописати супровід</button></div>`);
+    <label>Фрагмент <select id="sga-r" data-hint="Супровід пишеться від першого такту з нотами до останнього"><option value="loop" ${loop ? "selected" : ""} ${loop ? "" : "disabled"}>Виділений цикл${loop ? "" : " (не виділено)"}</option><option value="all" ${loop ? "" : "selected"}>Уся мелодія</option></select></label>
+    <label>Стиль <select id="sga-st" data-hint="Від стилю залежать ритм барабанів, басу й акордів">${styles.map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(tr(n))}</option>`).join("")}</select></label>
+    <label>Тональність <select id="sga-k" data-hint="Зазвичай визначається правильно. Якщо акорди звучать чужо — виберіть тональність вручну">${accKeys()}</select></label>
+    <label>Акорди <select id="sga-hr" data-hint="Як часто змінюються акорди"><option value="auto">Як підказує мелодія</option><option value="1">Один на такт</option><option value="2">Два на такт</option></select></label>
+    <div class="row-end"><button class="btn primary" id="sga-abc">Скласти три варіанти</button></div>
+    <div id="sga-out" class="acc-out"></div>
+    <details class="acc-mod"><summary>Супровід модулем «Акомпанемент до мелодії»</summary><p class="muted small">Окремий модуль пише супровід повільніше, зате щоразу зовсім по-іншому: бас, акорди й підголоски окремими MIDI-доріжками. Приблизно хвилина роботи на 10–20 секунд музики без відеокарти.</p>
+    <div id="sga-bar" hidden></div><div class="row-end"><button class="btn" id="sga-go">Дописати супровід модулем</button></div></details>`);
+  $("#sga-abc", m).onclick = () => accMake(m);
+  const closeX = $("[data-close]", m);
+  if (closeX) closeX.addEventListener("click", () => { if (ACC.ids.length) { accDrop(); ACC.pick = null; } });
   $("#sga-go", m).onclick = async () => {
-    const t = findT($("#sga-t", m).value), bar = $("#sga-bar", m), btn = $("#sga-go", m);
-    let notes = arranged(t).map((n) => [n[0], n[1], n[2], n[3] || 90]);
-    let a = 0, b = 0;
-    if ($("#sga-r", m).value === "loop" && S.loop && S.loop.on) { a = S.loop.a; b = S.loop.b; notes = notes.filter((n) => n[0] >= a && n[0] < b); }
+    const { t, notes, a, b } = accNotes(m), bar = $("#sga-bar", m), btn = $("#sga-go", m);
     if (!notes.length) return toast("У вибраному фрагменті немає нот.", true);
     btn.disabled = true;
     try {
