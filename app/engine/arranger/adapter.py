@@ -6,6 +6,7 @@ import shutil
 from pathlib import Path
 
 from . import contracts as K
+from .engine import shifted_chords
 from .. import project as P
 from ..jsonio import read_json, write_json
 
@@ -214,7 +215,7 @@ def analysis_from_spec(spec: dict) -> tuple[list, list]:
     ppq = K.beat_ticks(spec)
     bar = K.bar_ticks(spec)
     chords = [{"start_beat": _beats(c["start_tick"], ppq), "end_beat": _beats(c["end_tick"], ppq), "label": c["label"], "root": c["root"], "kind": c["kind"]}
-              for c in spec["chords"]]
+              for c in shifted_chords(spec)]
     groups, sections = {}, []
     for s in spec["sections"]:
         g = groups.setdefault(s["kind"], chr(ord("A") + len(groups)))

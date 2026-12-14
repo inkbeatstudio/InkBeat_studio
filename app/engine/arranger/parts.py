@@ -456,7 +456,19 @@ RHYTHMS = {
 }
 
 
+def fit_rhythm(rhythm, steps: int):
+    if steps == 16:
+        return rhythm
+    if steps < 16:
+        out = [(st, max(1, min(ln, steps - st))) for st, ln in rhythm if st < steps]
+        return out or [(0, steps)]
+    extra = steps - 16
+    tail = [(st + 16, max(1, min(ln, extra - st))) for st, ln in rhythm if st < extra]
+    return list(rhythm) + tail
+
+
 def _melody_bar(C: Ctx, t0: int, rhythm, prev: int, center: int, lo: int, hi: int, contour: int, cadence: bool, energy: float):
+    rhythm = fit_rhythm(rhythm, C.steps())
     notes = []
     st16 = C.s16
     scale = C.scale
@@ -508,6 +520,9 @@ def melody(C: Ctx, s: dict, style: str, lo: int, hi: int, memory: dict, register
         center -= 4
     if key == "verse":
         rh_bank = [[x for x in r if x[1] >= 2] or r for r in rh_bank]
+    if key == "postchorus":
+        rh_bank = RHYTHMS["hook"] if style not in ("ballad", "theme") else rh_bank
+        center += 2
     best = None
     cached = memory.get(key)
     for attempt in range(3 if cached is None else 1):

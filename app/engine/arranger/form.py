@@ -3,13 +3,13 @@ from __future__ import annotations
 from .profiles import FORMS
 
 LABEL = {"intro": ("Intro", "Інтро", "intro"), "verse": ("Verse", "Куплет", "verse"), "prechorus": ("Pre-Chorus", "Пре-приспів", "prechorus"),
-         "chorus": ("Chorus", "Приспів", "chorus"), "build": ("Build", "Наростання", "prechorus"), "drop": ("Drop", "Дроп", "chorus"),
+         "chorus": ("Chorus", "Приспів", "chorus"), "postchorus": ("Post-Chorus", "Після приспіву", "chorus"), "build": ("Build", "Наростання", "prechorus"), "drop": ("Drop", "Дроп", "chorus"),
          "breakdown": ("Breakdown", "Брейкдаун", "bridge"), "bridge": ("Bridge", "Брідж", "bridge"), "outro": ("Outro", "Кінцівка", "outro")}
-COLORS = {"intro": "#6b7280", "verse": "#3b82f6", "prechorus": "#a855f7", "chorus": "#f43f5e", "build": "#a855f7", "drop": "#f43f5e",
+COLORS = {"intro": "#6b7280", "verse": "#3b82f6", "prechorus": "#a855f7", "chorus": "#f43f5e", "postchorus": "#fb7185", "build": "#a855f7", "drop": "#f43f5e",
           "breakdown": "#14b8a6", "bridge": "#f59e0b", "outro": "#6b7280"}
-BASE_BARS = {"intro": 8, "verse": 16, "prechorus": 8, "chorus": 16, "build": 8, "drop": 16, "breakdown": 8, "bridge": 8, "outro": 8}
-MIN_BARS = {"intro": 4, "verse": 8, "prechorus": 4, "chorus": 8, "build": 4, "drop": 8, "breakdown": 4, "bridge": 4, "outro": 4}
-PRIORITY = ["drop", "chorus", "verse", "build", "prechorus", "intro", "breakdown", "bridge", "outro"]
+BASE_BARS = {"intro": 8, "verse": 16, "prechorus": 8, "chorus": 16, "postchorus": 8, "build": 8, "drop": 16, "breakdown": 8, "bridge": 8, "outro": 8}
+MIN_BARS = {"intro": 4, "verse": 8, "prechorus": 4, "chorus": 8, "postchorus": 4, "build": 4, "drop": 8, "breakdown": 4, "bridge": 4, "outro": 4}
+PRIORITY = ["drop", "chorus", "verse", "build", "prechorus", "intro", "breakdown", "bridge", "postchorus", "outro"]
 
 
 def bars_for(seconds: float, bpm: float, bpb: int) -> int:
@@ -17,7 +17,7 @@ def bars_for(seconds: float, bpm: float, bpb: int) -> int:
     return max(4, int(round(seconds / bar_s)))
 
 
-DROP_ORDER = ["bridge", "breakdown", "prechorus", "build", "verse", "chorus", "drop", "intro", "outro"]
+DROP_ORDER = ["postchorus", "bridge", "breakdown", "prechorus", "build", "verse", "chorus", "drop", "intro", "outro"]
 
 
 def _trim(seq: list[tuple[str, float]], total: int) -> list[list]:
@@ -80,7 +80,7 @@ def _trim(seq: list[tuple[str, float]], total: int) -> list[list]:
     return [x for x in items if x[2] > 0]
 
 
-PRIORITY_W = {"drop": 9, "chorus": 9, "verse": 7, "build": 5, "prechorus": 5, "breakdown": 4, "bridge": 4, "intro": 3, "outro": 2}
+PRIORITY_W = {"drop": 9, "chorus": 9, "postchorus": 3, "verse": 7, "build": 5, "prechorus": 5, "breakdown": 4, "bridge": 4, "intro": 3, "outro": 2}
 
 
 def plan_form(form_key: str, total_bars: int, energy: float = 0.7, custom: list | None = None) -> list[dict]:

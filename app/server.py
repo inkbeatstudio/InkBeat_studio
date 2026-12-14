@@ -1816,7 +1816,7 @@ ARR_LOCK = threading.Semaphore(1)
 
 
 def _arr_req(data: dict) -> dict:
-    keys = ("prompt", "preset", "title", "bpm", "key", "meter", "seconds", "energy", "complexity", "humanize", "seed", "exclude", "pump", "sound", "surprise", "quality", "form_variant")
+    keys = ("prompt", "preset", "title", "bpm", "key", "meter", "seconds", "energy", "complexity", "humanize", "seed", "exclude", "pump", "sound", "surprise", "quality", "form_variant", "modulate", "postchorus")
     req = {k: data.get(k) for k in keys if data.get(k) not in (None, "")}
     if isinstance(req.get("exclude"), list):
         req["exclude"] = [str(x) for x in req["exclude"]][:9]
@@ -1856,7 +1856,7 @@ def arrange_plan():
                     "seconds": spec["actual_seconds"], "target": spec["target_seconds"], "seed": spec["seed"],
                     "sections": [{"name": s["name_ua"], "kind": s["kind"], "bars": (s["end_tick"] - s["start_tick"]) // bar, "energy": s["energy"], "color": s["color"],
                                   "roles": act[s["id"]]} for s in spec["sections"]],
-                    "chords": [c["label"] for c in spec["chords"][:16]], "roles": [{"role": r, "name": AK.ROLE_NAMES[r], "inst": inst[r]} for r in roles], "sounds": sounds, "sound": spec.get("sound")})
+                    "chords": [c["label"] for c in spec["chords"][:16]], "modulation": spec.get("modulation"), "roles": [{"role": r, "name": AK.ROLE_NAMES[r], "inst": inst[r]} for r in roles], "sounds": sounds, "sound": spec.get("sound")})
 
 
 @app.post("/api/arrange/generate")

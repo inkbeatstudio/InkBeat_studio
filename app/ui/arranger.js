@@ -44,7 +44,8 @@ function arrPanelHtml(st) {
     <div class="sg-chips sga-roles"><span class="muted small">Партії</span>${ARG.roles.map(([k, n]) => `<button class="chip ${off.has(k) ? "" : "on"}" data-arole="${k}" data-hint="${escapeHtml(tr("Натисніть, щоб увімкнути або вимкнути цю партію"))}">${escapeHtml(n)}</button>`).join("")}</div>
     <label class="sga-voc" data-hint="Гібрид: після створення проєкту відкриється вікно, де можна написати текст і вибрати голос. Модуль «Генерація пісень» заспіває його поверх вашого аранжування, а вокал стане окремою аудіодоріжкою — усі інші партії залишаться MIDI"><input type="checkbox" id="sga-voc" ${a.vocal ? "checked" : ""}> Додати вокал аудіодоріжкою (гібрид)</label>
     <div class="sg-row sga-q">
-      <label data-hint="Скільки варіантів композиції скласти й порівняти перед вибором найкращого. Швидко — один варіант. Студія — 4. Максимум — 10, трохи довше">Якість <select id="sga-quality"><option value="fast">${tr("Швидко")}</option><option value="studio" ${(a.quality || "studio") === "studio" ? "selected" : ""}>${tr("Студія")}</option><option value="ultimate" ${a.quality === "ultimate" ? "selected" : ""}>${tr("Максимум")}</option></select></label>
+      <label data-hint="Скільки варіантів композиції скласти й порівняти перед вибором найкращого. Швидко — один варіант. Студія — 4, найкращі два ще й порівнюються за звучанням. Максимум — 10, за звучанням порівнюються три; це довше">Якість <select id="sga-quality"><option value="fast">${tr("Швидко")}</option><option value="studio" ${(a.quality || "studio") === "studio" ? "selected" : ""}>${tr("Студія")}</option><option value="ultimate" ${a.quality === "ultimate" ? "selected" : ""}>${tr("Максимум")}</option></select></label>
+      <label data-hint="Підняти тональність в останньому приспіві на пів тону або тон — класичний прийом поп-музики й балад, щоб фінал прозвучав яскравіше. «Авто» — інколи, для пісенних стилів, якщо приспівів кілька">Підйом у фіналі <select id="sga-mod"><option value="auto">${tr("Авто")}</option><option value="on" ${a.modulate === "on" ? "selected" : ""}>${tr("Так")}</option><option value="off" ${a.modulate === "off" ? "selected" : ""}>${tr("Ні")}</option></select></label>
       <label class="sga-voc" data-hint="InkBeat пам'ятає короткі описи ваших попередніх композицій (лише на цьому комп'ютері) і відкидає варіанти, надто схожі на них"><input type="checkbox" id="sga-hist" ${a.history === false ? "" : "checked"}> ${tr("Не повторювати попередні ідеї")}</label>
       <button class="btn ghost sm" id="sga-hclear" data-hint="Забути описи попередніх композицій. Самі проєкти не видаляються">${tr("Очистити історію ідей")}</button>
     </div>
@@ -56,12 +57,12 @@ function arrPanelHtml(st) {
 function arrRequest(st, m) {
   const a = st.arr || (st.arr = {});
   Object.assign(a, { meter: $("#sga-meter", m).value, energy: +$("#sga-energy", m).value, complexity: +$("#sga-complex", m).value, humanize: +$("#sga-human", m).value,
-    variants: +$("#sga-var", m).value, sound: $("#sga-sound", m).value, quality: $("#sga-quality", m).value, history: $("#sga-hist", m).checked, vocal: $("#sga-voc", m).checked, exclude: ARG.roles.map(([k]) => k).filter((k) => !$(`[data-arole="${k}"]`, m).classList.contains("on")) });
+    variants: +$("#sga-var", m).value, sound: $("#sga-sound", m).value, quality: $("#sga-quality", m).value, modulate: $("#sga-mod", m).value, history: $("#sga-hist", m).checked, vocal: $("#sga-voc", m).checked, exclude: ARG.roles.map(([k]) => k).filter((k) => !$(`[data-arole="${k}"]`, m).classList.contains("on")) });
   const preset = st.preset != null && typeof SG_PRESETS !== "undefined" ? SG_PRESETS[st.preset].n : null;
   const seedV = $("#sgg-seed", m).value;
   return { prompt: $("#sgg-prompt", m).value.trim(), preset, title: $("#sgg-title", m).value.trim(), bpm: +$("#sgg-bpm", m).value || null, key: $("#sgg-key", m).value || null,
     seconds: +$("#sgg-dur", m).value, meter: arrMeterVal(a.meter).split("/").map(Number), energy: a.energy, complexity: a.complexity, humanize: a.humanize, variants: a.variants, sound: a.sound, exclude: a.exclude,
-    quality: a.quality, history: a.history, seed: seedV === "" ? null : +seedV, exact: seedV !== "" };
+    quality: a.quality, modulate: a.modulate === "on" ? true : a.modulate === "off" ? false : null, history: a.history, seed: seedV === "" ? null : +seedV, exact: seedV !== "" };
 }
 
 function arrBind(st, m) {
@@ -82,7 +83,7 @@ async function arrPreview(st, m) {
   if (r.error) return toast(r.error, true);
   const total = r.sections.reduce((s, x) => s + x.bars, 0) || 1;
   const mm = Math.floor(r.seconds / 60), ss = String(Math.round(r.seconds % 60)).padStart(2, "0");
-  box.innerHTML = `<div class="sga-meta"><b>${escapeHtml(tr(r.genre_name))}</b> · ${r.bpm} BPM${r.pulse ? ` (${tr("пульс")} ${Math.round(r.pulse)})` : ""} · ${escapeHtml(r.key)} · ${r.meter.numerator}/${r.meter.denominator} · ${mm}:${ss} · ${tr("варіант")} №${r.seed}</div>
+  box.innerHTML = `<div class="sga-meta"><b>${escapeHtml(tr(r.genre_name))}</b> · ${r.bpm} BPM${r.pulse ? ` (${tr("пульс")} ${Math.round(r.pulse)})` : ""} · ${escapeHtml(r.key)} · ${r.meter.numerator}/${r.meter.denominator} · ${mm}:${ss} · ${tr("варіант")} №${r.seed}${r.modulation ? ` · ${tr("останній приспів вище на")} ${r.modulation.semitones === 1 ? tr("пів тону") : tr("тон")}` : ""}</div>
     <div class="sga-tl">${r.sections.map((s) => `<div class="sga-sec" style="flex:${s.bars};background:${s.color}" title="${escapeHtml(`${tr(s.name)}: ${s.bars} ${tr("тактів")} · ${s.roles.map((x) => tr((ARG.roles.find((y) => y[0] === x) || [x, x])[1])).join(", ")}`)}"><span>${escapeHtml(tr(s.name))}</span><i>${s.bars}</i><u style="height:${Math.round(s.energy * 100)}%"></u></div>`).join("")}</div>
     <div class="muted small">${tr("Акорди")}: ${r.chords.map(escapeHtml).join(" · ")}${r.chords.length >= 16 ? " …" : ""}</div>
     <div class="sga-insts">${r.roles.map((x) => `<span><b>${escapeHtml(tr(x.name))}</b> ${escapeHtml(tr(x.inst || ""))}</span>`).join("")}</div>

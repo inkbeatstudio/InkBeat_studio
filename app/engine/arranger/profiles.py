@@ -95,14 +95,14 @@ HOOK_FIRST = {"song": 3, "beat": 1, "chill": 2}
 
 ACTIVE = {
     "song": {"intro": ["chords", "pad", "lead"], "verse": ["drums", "bass", "chords", "lead"], "prechorus": ["drums", "bass", "chords", "pad", "arp", "fx"],
-             "chorus": ["drums", "perc", "bass", "chords", "pad", "lead", "arp", "counter", "fx"], "bridge": ["chords", "pad", "bass", "lead"],
+             "chorus": ["drums", "perc", "bass", "chords", "pad", "lead", "arp", "counter", "fx"], "postchorus": ["drums", "perc", "bass", "chords", "pad", "lead", "arp"], "bridge": ["chords", "pad", "bass", "lead"],
              "outro": ["chords", "pad", "lead"]},
     "club": {"intro": ["drums", "perc", "fx"], "build": ["drums", "perc", "chords", "pad", "arp", "fx"],
              "drop": ["drums", "perc", "bass", "chords", "lead", "arp", "fx"], "breakdown": ["pad", "chords", "lead", "fx"], "outro": ["drums", "perc", "bass"]},
     "bass": {"intro": ["pad", "arp", "fx"], "build": ["drums", "pad", "arp", "chords", "fx"], "drop": ["drums", "perc", "bass", "chords", "lead", "fx"],
              "breakdown": ["pad", "chords", "lead", "fx"], "outro": ["pad", "arp"]},
     "beat": {"intro": ["chords", "lead"], "verse": ["drums", "bass", "chords", "perc", "lead"], "chorus": ["drums", "perc", "bass", "chords", "lead", "pad", "counter", "fx"],
-             "breakdown": ["chords", "pad", "lead"], "outro": ["chords", "lead"]},
+             "postchorus": ["drums", "perc", "bass", "chords", "lead"], "breakdown": ["chords", "pad", "lead"], "outro": ["chords", "lead"]},
     "chill": {"intro": ["chords", "pad"], "verse": ["drums", "bass", "chords", "perc", "lead"], "chorus": ["drums", "perc", "bass", "chords", "pad", "lead", "counter"],
               "bridge": ["chords", "pad", "lead"], "outro": ["chords", "pad"]},
     "cine": {"intro": ["pad"], "verse": ["pad", "chords", "lead"], "build": ["pad", "chords", "bass", "drums", "arp", "fx"],

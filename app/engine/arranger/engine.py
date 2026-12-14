@@ -92,6 +92,14 @@ def plan(req: dict) -> dict:
         want = random.Random(r["seed"] ^ 0x666F726D).randrange(len(variants))
     want = int(want) % len(variants)
     custom = variants[want]
+    pc = req.get("postchorus")
+    if fk in ("song", "beat") and pc is not False and (pc is True or random.Random(r["seed"] ^ 0x706F7374).random() < 0.35):
+        out_ = []
+        for k, e in custom:
+            out_.append((k, e))
+            if k == "chorus":
+                out_.append(("postchorus", round(e * 0.9, 2)))
+        custom = out_
     if r["parsed"].get("drops") == 2 and fk not in ("club", "bass"):
         custom = PR.FORMS["bass"]
         want = -1
@@ -115,7 +123,42 @@ def plan(req: dict) -> dict:
             "humanize": r["humanize"], "exclude": r["exclude"], "pump": r["pump"], "sound": r["sound"], "sections": sections, "chords": chords, "tracks": [], "assets": [],
             "provenance": {"engine": "inkbeat-arranger", "version": K.ENGINE_VERSION, "seed": r["seed"], "profile": r["profile_id"], "created": time.strftime("%Y-%m-%d %H:%M:%S"),
                            "models": [], "fallbacks": []}}
-    return _to_real(spec, num) if den == 8 else spec
+    spec = _to_real(spec, num) if den == 8 else spec
+    mod = modulation(spec, prof, req, random.Random(r["seed"] ^ 0x4D4F44))
+    if mod:
+        spec["modulation"] = mod
+    return spec
+
+
+MOD_ARCH = {"pop", "ballad", "rock", "rnb", "folk", "cine", "latin"}
+
+
+def modulation(spec: dict, prof: dict, req: dict, rng: random.Random) -> dict | None:
+    want = req.get("modulate")
+    if want is False or str(want).lower() in ("0", "false", "no", "off"):
+        return None
+    forced = want is True or str(want).lower() in ("1", "true", "yes", "on")
+    choruses = [x for x in spec["sections"] if x["kind"] in ("chorus", "drop")]
+    if len(choruses) < 2:
+        return None
+    if not forced and (prof["arch"] not in MOD_ARCH or spec["actual_seconds"] < 90 or rng.random() >= 0.4):
+        return None
+    last = choruses[-1]
+    return {"start_tick": last["start_tick"], "semitones": rng.choice([1, 2, 2]), "section": last["id"]}
+
+
+def shifted_chords(spec: dict) -> list:
+    mod = spec.get("modulation") or {}
+    if not mod:
+        return spec["chords"]
+    out = []
+    for c in spec["chords"]:
+        if c["start_tick"] >= mod["start_tick"]:
+            root = (c["root"] + mod["semitones"]) % 12
+            out.append({**c, "root": root, "label": T.chord_label(root, c["kind"])[0] + c["label"][len(T.chord_label(c["root"], c["kind"])[0]):]})
+        else:
+            out.append(c)
+    return out
 
 
 def _to_real(v: dict, num: int) -> dict:
@@ -138,6 +181,8 @@ def _to_virtual(spec: dict) -> dict:
     v["total_ticks"] = k(spec["total_ticks"])
     v["sections"] = [{**x, "start_tick": k(x["start_tick"]), "end_tick": k(x["end_tick"])} for x in spec["sections"]]
     v["chords"] = [{**c, "start_tick": k(c["start_tick"]), "end_tick": k(c["end_tick"])} for c in spec["chords"]]
+    if spec.get("modulation"):
+        v["modulation"] = {**spec["modulation"], "start_tick": k(spec["modulation"]["start_tick"])}
     v["no_swing"] = True
     return v
 
@@ -225,7 +270,7 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
         here = act[s["id"]]
         inside = section_ids is None or s["id"] in section_ids
         C.rng, saved = drng, C.rng
-        drum_notes = PT.drums(C, s, nxt, groove, pick + (1 if s["kind"] in ("chorus", "drop") else 0))
+        drum_notes = PT.drums(C, s, nxt, groove, pick + (1 if s["kind"] in ("chorus", "drop", "postchorus") else 0))
         C.rng = saved
         if "drums" in here and "drums" in want and inside:
             notes["drums"] += drum_notes
@@ -257,8 +302,12 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
             notes["fx"] += PT.fx(C, s, nxt)
     _events(C, prof, secs, notes, want, section_ids)
     out = []
+    mod = spec.get("modulation") or {}
     for r in want:
-        ns = PT.humanize(C, notes[r], r)
+        ns = notes[r]
+        if mod and r not in ("drums", "perc"):
+            ns = [[a, b, p + mod["semitones"] if a >= mod["start_tick"] else p, v] for a, b, p, v in ns]
+        ns = PT.humanize(C, ns, r)
         ns = _clean(ns, r, spec["total_ticks"], spec["ppq"])
         out.append({"role": r, "notes": ns})
     return out

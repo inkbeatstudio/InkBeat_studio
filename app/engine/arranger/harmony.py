@@ -5,7 +5,7 @@ import random
 from . import theory as T
 from .profiles import PROG
 
-SECTION_PROG = {"intro": 0, "verse": 0, "prechorus": 2, "build": 2, "chorus": 1, "drop": 1, "breakdown": 2, "bridge": 3, "outro": 0}
+SECTION_PROG = {"intro": 0, "verse": 0, "prechorus": 2, "build": 2, "chorus": 1, "postchorus": 1, "drop": 1, "breakdown": 2, "bridge": 3, "outro": 0}
 
 
 SUBS = {

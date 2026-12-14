@@ -599,3 +599,75 @@ def test_api_generate_quality_and_history(monkeypatch, tmp_path):
     assert res["status"] == "done" and res["result"]["projects"][0]["candidates"] == 4
     assert len(NV.load()) == 2
     assert c.post("/api/arrange/history/clear", headers=OWN).get_json()["removed"] == 2
+
+
+def test_melody_fits_short_and_compound_bars():
+    from app.engine import arranger as A
+    from app.engine.arranger import contracts as AK
+    from app.engine.arranger.parts import fit_rhythm
+
+    assert fit_rhythm([(0, 4), (8, 4), (12, 4)], 12) == [(0, 4), (8, 4)]
+    assert fit_rhythm([(0, 4), (10, 8)], 12) == [(0, 4), (10, 2)]
+    assert fit_rhythm([(0, 4), (4, 4)], 20) == [(0, 4), (4, 4), (16, 4)]
+    for meter in ([3, 4], [2, 4], [6, 8], [5, 4]):
+        for sd in (1, 2, 3):
+            s = A.generate({"preset": "Поп", "seconds": 60, "seed": sd, "meter": meter})
+            lead = sorted((n for t in s["tracks"] if t["role"] == "lead" for n in t["notes"]), key=lambda n: n["start_tick"])
+            bad = [(a, b) for a, b in zip(lead, lead[1:]) if a["start_tick"] + a["duration_tick"] > b["start_tick"] + 5]
+            assert not bad, (meter, sd, bad[:2])
+            assert not s["warnings"]
+
+
+def test_final_chorus_modulation():
+    from app.engine import arranger as A
+    from app.engine.arranger.engine import shifted_chords
+    from app.engine.arranger import theory as AT
+
+    base = A.generate({"preset": "Поп", "seconds": 150, "seed": 3, "modulate": False})
+    up = A.generate({"preset": "Поп", "seconds": 150, "seed": 3, "modulate": True})
+    assert "modulation" not in base and up["modulation"]["semitones"] in (1, 2)
+    m = up["modulation"]
+    last = [x for x in up["sections"] if x["kind"] in ("chorus", "drop")][-1]
+    assert m["start_tick"] == last["start_tick"] and m["section"] == last["id"]
+    for role in ("bass", "lead", "chords"):
+        a = {(n["start_tick"], n["duration_tick"]): n["pitch"] for t in base["tracks"] if t["role"] == role for n in t["notes"] if n["start_tick"] >= m["start_tick"]}
+        b = {(n["start_tick"], n["duration_tick"]): n["pitch"] for t in up["tracks"] if t["role"] == role for n in t["notes"] if n["start_tick"] >= m["start_tick"]}
+        common = set(a) & set(b)
+        assert common and all(b[k] - a[k] == m["semitones"] for k in common)
+    drums_a = [n["pitch"] for t in base["tracks"] if t["role"] == "drums" for n in t["notes"]]
+    drums_b = [n["pitch"] for t in up["tracks"] if t["role"] == "drums" for n in t["notes"]]
+    assert drums_a == drums_b
+    ch = shifted_chords(up)
+    for c0, c1 in zip(up["chords"], ch):
+        if c0["start_tick"] >= m["start_tick"]:
+            assert c1["root"] == (c0["root"] + m["semitones"]) % 12 and c1["label"].startswith(AT.chord_label(c1["root"], c0["kind"])[0])
+        else:
+            assert c1 == c0
+    assert not up["warnings"]
+    regen = A.compose(up, roles=["bass"])
+    sc = set(AT.scale_pcs((up["key"]["tonic"] + m["semitones"]) % 12, up["key"]["mode"]))
+    pcs = set()
+    for c in ch:
+        if c["start_tick"] >= m["start_tick"]:
+            pcs |= set(AT.chord_pcs(c["root"], c["kind"]))
+    late = [n[2] % 12 for n in regen[0]["notes"] if n[0] >= m["start_tick"] + 200]
+    assert late and sum(1 for p in late if p in sc | pcs) / len(late) > 0.95
+
+
+def test_post_chorus_section():
+    from app.engine import arranger as A
+    found = None
+    for sd in range(1, 60):
+        s = A.generate({"preset": "Поп", "seconds": 180, "seed": sd})
+        if any(x["kind"] == "postchorus" for x in s["sections"]):
+            found = s
+            break
+    assert found is not None
+    kinds = [x["kind"] for x in found["sections"]]
+    for i, k in enumerate(kinds):
+        if k == "postchorus":
+            assert kinds[i - 1] == "chorus"
+    pc = next(x for x in found["sections"] if x["kind"] == "postchorus")
+    assert pc["name_ua"].startswith("Після приспіву") and pc["ui_kind"] == "chorus"
+    lead = [n for t in found["tracks"] if t["role"] == "lead" for n in t["notes"] if pc["start_tick"] <= n["start_tick"] < pc["end_tick"]]
+    assert lead and not found["warnings"]
