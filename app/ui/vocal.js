@@ -616,6 +616,7 @@ async function saveAllTakes() {
     setTool("comp");
     toast(`Збережено ${ids.length} дублів як збірку${best.acc != null ? `, звучить найточніший (дубль ${takes[best.i].n})` : ""}. Проведіть мишкою по кращому шматку будь-якого дубля.`);
     if (REC.open) renderRecorder();
+    return { ids, takes };
   } catch (e) {
     toast("Не вдалося зберегти дублі: " + e.message, true);
     if (btn) {

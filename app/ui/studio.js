@@ -458,7 +458,9 @@ function recAutoLatency() {
   return Math.round((out + inp) * 1e3);
 }
 function guideTrack() {
-  return tracksAll().find((t) => t.kind === "vocals" && !t.recorded && !t.clone && t.notes && t.notes.length) || null;
+  const syl = (S.mix && S.mix.syl) || {};
+  return tracksAll().find((t) => t.kind === "vocals" && !t.recorded && !t.clone && t.notes && t.notes.length)
+    || tracksAll().find((t) => syl[t.id] && syl[t.id].length && !t.recorded && !t.clone && arranged(t).length) || null;
 }
 function guideNoteAt(b) {
   const t = guideTrack();
@@ -519,7 +521,7 @@ function renderRecorder() {
   const o = recOpts(), pnl = $("#rec");
   if (o.latency == null) o.latency = recAutoLatency();
   if (REC.ctx && REC.ctx.state === "suspended") REC.ctx.resume();
-  const tabs = [["rec", "Запис"], ["voice", "Голос і ефекти"], ["lyr", "Текст"]];
+  const tabs = [["rec", "Запис"], ["phr", "По фразах"], ["voice", "Голос і ефекти"], ["lyr", "Текст"]];
   pnl.innerHTML = `<div class="ana-head" id="rec-drag"><b>Вокальна студія</b><div class="seg small rec-tabs">${tabs.map(([k, l]) => `<button data-rt="${k}" class="${REC.tab === k ? "active" : ""}">${l}</button>`).join("")}</div><span class="spacer"></span><button class="x" id="rec-x">&times;</button></div>
     <div class="rec-row"><select id="rec-dev" data-hint="Мікрофон або звукова карта">${REC.devices.map((d, i) => `<option value="${escapeHtml(d.deviceId)}" ${o.device === d.deviceId ? "selected" : ""}>${escapeHtml(d.label || "Мікрофон " + (i + 1))}</option>`).join("")}</select><canvas id="rec-meter" data-hint="Рівень входу. Співайте найгучнішу фразу: смужка має доходити до жовтої зони, але не до червоної"></canvas></div>
     <div class="rec-mon"><span class="muted small">Чути в навушниках:</span><div class="seg small" id="rec-mon">${[["off", "нічого"], ["dry", "чистий голос"], ["fx", "голос з ефектами"]].map(([k, l]) => `<button data-mon="${k}" class="${o.monitor === k ? "active" : ""}">${l}</button>`).join("")}</div>
@@ -553,6 +555,7 @@ function renderRecorder() {
   const box = $("#rec-tab");
   if (REC.tab === "voice") renderVoiceTab(box);
   else if (REC.tab === "lyr") renderLyricsTab(box);
+  else if (REC.tab === "phr" && typeof renderPhraseTab === "function") renderPhraseTab(box);
   else renderRecTab(box);
   if (!REC.loopOn) {
     REC.loopOn = true;
