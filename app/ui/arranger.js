@@ -47,6 +47,8 @@ function arrPanelHtml(st) {
       <label data-hint="Скільки варіантів композиції скласти й порівняти перед вибором найкращого. Швидко — один варіант. Студія — 4, найкращі два ще й порівнюються за звучанням. Максимум — 10, за звучанням порівнюються три; це довше">Якість <select id="sga-quality"><option value="fast">${tr("Швидко")}</option><option value="studio" ${(a.quality || "studio") === "studio" ? "selected" : ""}>${tr("Студія")}</option><option value="ultimate" ${a.quality === "ultimate" ? "selected" : ""}>${tr("Максимум")}</option></select></label>
       <label data-hint="Підняти тональність в останньому приспіві на пів тону або тон — класичний прийом поп-музики й балад, щоб фінал прозвучав яскравіше. «Авто» — інколи, для пісенних стилів, якщо приспівів кілька">Підйом у фіналі <select id="sga-mod"><option value="auto">${tr("Авто")}</option><option value="on" ${a.modulate === "on" ? "selected" : ""}>${tr("Так")}</option><option value="off" ${a.modulate === "off" ? "selected" : ""}>${tr("Ні")}</option></select></label>
       <label class="sga-voc" data-hint="InkBeat пам'ятає короткі описи ваших попередніх композицій (лише на цьому комп'ютері) і відкидає варіанти, надто схожі на них"><input type="checkbox" id="sga-hist" ${a.history === false ? "" : "checked"}> ${tr("Не повторювати попередні ідеї")}</label>
+      <label class="sga-voc" data-hint="Програма пам'ятає ваші оцінки 👍 і 👎 (лише на цьому комп'ютері) і серед кандидатів трохи частіше вибирає схожі на ті, що сподобалися"><input type="checkbox" id="sga-taste" ${a.taste === false ? "" : "checked"}> ${tr("Враховувати мій смак")} <span class="muted small" id="sga-taste-st"></span></label>
+      <button class="btn ghost sm" id="sga-tclear" data-hint="Забути всі оцінки 👍 і 👎. Самі проєкти не змінюються">${tr("Забути мої оцінки")}</button>
       <button class="btn ghost sm" id="sga-hclear" data-hint="Забути описи попередніх композицій. Самі проєкти не видаляються">${tr("Очистити історію ідей")}</button>
     </div>
     <div class="sga-actions"><button class="btn ghost sm" id="sga-plan" data-hint="Показати форму, акорди й інструменти до створення проєкту">Переглянути план</button><button class="btn sm" id="sga-surprise" data-hint="Один натиск: InkBeat сам вибере жанр, настрій, темп, тональність, форму й інструменти та створить редагований проєкт. Тривалість, якість і кількість варіантів беруться з налаштувань вище">Здивуй мене</button><span class="muted small" id="sga-planinfo"></span></div>
@@ -57,18 +59,33 @@ function arrPanelHtml(st) {
 function arrRequest(st, m) {
   const a = st.arr || (st.arr = {});
   Object.assign(a, { meter: $("#sga-meter", m).value, energy: +$("#sga-energy", m).value, complexity: +$("#sga-complex", m).value, humanize: +$("#sga-human", m).value,
-    variants: +$("#sga-var", m).value, sound: $("#sga-sound", m).value, quality: $("#sga-quality", m).value, modulate: $("#sga-mod", m).value, history: $("#sga-hist", m).checked, vocal: $("#sga-voc", m).checked, exclude: ARG.roles.map(([k]) => k).filter((k) => !$(`[data-arole="${k}"]`, m).classList.contains("on")) });
+    variants: +$("#sga-var", m).value, sound: $("#sga-sound", m).value, quality: $("#sga-quality", m).value, modulate: $("#sga-mod", m).value, history: $("#sga-hist", m).checked, taste: $("#sga-taste", m).checked, vocal: $("#sga-voc", m).checked, exclude: ARG.roles.map(([k]) => k).filter((k) => !$(`[data-arole="${k}"]`, m).classList.contains("on")) });
   const preset = st.preset != null && typeof SG_PRESETS !== "undefined" ? SG_PRESETS[st.preset].n : null;
   const seedV = $("#sgg-seed", m).value;
   return { prompt: $("#sgg-prompt", m).value.trim(), preset, title: $("#sgg-title", m).value.trim(), bpm: +$("#sgg-bpm", m).value || null, key: $("#sgg-key", m).value || null,
     seconds: +$("#sgg-dur", m).value, meter: arrMeterVal(a.meter).split("/").map(Number), energy: a.energy, complexity: a.complexity, humanize: a.humanize, variants: a.variants, sound: a.sound, exclude: a.exclude,
-    quality: a.quality, modulate: a.modulate === "on" ? true : a.modulate === "off" ? false : null, history: a.history, seed: seedV === "" ? null : +seedV, exact: seedV !== "" };
+    quality: a.quality, modulate: a.modulate === "on" ? true : a.modulate === "off" ? false : null, history: a.history, taste: a.taste !== false, seed: seedV === "" ? null : +seedV, exact: seedV !== "" };
 }
 
+function arrTasteStatus(m) {
+  const el = $("#sga-taste-st", m);
+  if (!el) return;
+  api.get("/api/taste").then((t) => {
+    el.textContent = t.ratings ? `(${t.likes} 👍 · ${t.dislikes} 👎${t.need ? ` · ${tr("ще")} ${t.need} ${tr("оцінки — і почне діяти")}` : ""})` : `(${tr("оцінок ще немає")})`;
+  }).catch(() => {});
+}
 function arrBind(st, m) {
+  arrTasteStatus(m);
   $$("[data-arole]", m).forEach((b) => b.onclick = () => { b.classList.toggle("on"); $("#sga-preview", m).hidden = true; });
   $("#sga-plan", m).onclick = () => arrPreview(st, m);
   $("#sga-surprise", m).onclick = () => arrGo(st, m, true);
+  $("#sga-tclear", m).onclick = async () => {
+    if (!(await inkConfirm(tr("Забути мої оцінки?"), `<p>${escapeHtml(tr("Програма перестане враховувати ваші 👍 і 👎, доки ви не оціните нові варіанти."))}</p>`, tr("Забути")))) return;
+    await api.post("/api/taste", { reset: true }).catch(() => null);
+    try { localStorage.removeItem("inkbeat.taste.rated"); } catch (e) {}
+    arrTasteStatus(m);
+    toast(tr("Оцінки забуто."));
+  };
   $("#sga-hclear", m).onclick = async () => {
     const r = await api.post("/api/arrange/history/clear", {}).catch((e) => ({ error: e.message }));
     toast(r.error ? r.error : `${tr("Історію ідей очищено")}: ${r.removed}.`, !!r.error);

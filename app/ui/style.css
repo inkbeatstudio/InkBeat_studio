@@ -2462,3 +2462,7 @@ button.ld-wait::after,.btn.ld-wait::after{content:"";position:absolute;right:9px
 .phr-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .phr-tk { display: flex; gap: 4px; flex-wrap: wrap; }
 .phr-tk .chip.best { border-color: #22c55e; }
+.taste-pill { position: fixed; left: 16px; bottom: 34px; z-index: 60; display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 12px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--line2); box-shadow: 0 6px 24px rgba(0,0,0,.35); font-size: 13px; }
+.taste-pill button { background: none; border: 1px solid var(--line2); border-radius: 999px; padding: 2px 8px; font-size: 15px; cursor: pointer; color: inherit; }
+.taste-pill button:hover { border-color: var(--amber); }
+.taste-pill .x { border: 0; font-size: 18px; color: var(--muted, #9aa0aa); }

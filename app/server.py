@@ -1917,8 +1917,10 @@ ARR_LOCK = threading.Semaphore(1)
 
 
 def _arr_req(data: dict) -> dict:
-    keys = ("prompt", "preset", "title", "bpm", "key", "meter", "seconds", "energy", "complexity", "humanize", "seed", "exclude", "pump", "sound", "surprise", "quality", "form_variant", "modulate", "postchorus")
+    keys = ("prompt", "preset", "title", "bpm", "key", "meter", "seconds", "energy", "complexity", "humanize", "seed", "exclude", "pump", "sound", "surprise", "quality", "form_variant", "modulate", "postchorus", "taste")
     req = {k: data.get(k) for k in keys if data.get(k) not in (None, "")}
+    if "taste" in req:
+        req["taste"] = bool(req["taste"])
     if isinstance(req.get("exclude"), list):
         req["exclude"] = [str(x) for x in req["exclude"]][:9]
     for k in ("prompt", "title", "preset", "key"):
@@ -2077,6 +2079,39 @@ def songbuilder_generate():
             ARR_LOCK.release()
 
     return _bg(run)
+
+
+@app.get("/api/taste")
+def taste_get():
+    from .engine.arranger import taste as TS
+
+    return jsonify(TS.summary())
+
+
+@app.post("/api/taste")
+def taste_set():
+    from .engine.arranger import taste as TS
+
+    data = request.get_json(silent=True) or {}
+    if data.get("reset"):
+        return jsonify(TS.reset())
+    if "on" in data:
+        return jsonify(TS.set_on(bool(data["on"])))
+    return jsonify(TS.summary())
+
+
+@app.post("/api/project/<pid>/taste")
+def taste_rate(pid):
+    from .engine.arranger import taste as TS
+    from .engine.jsonio import read_json as _rj
+
+    d = _pdir(pid)
+    spec = _rj(d / "arrange" / "spec_v1.json", None)
+    if not spec:
+        return jsonify({"error": "Оцінювати можна лише проєкти, створені програмою."}), 400
+    data = request.get_json(silent=True) or {}
+    r = int(data.get("rating") or 0)
+    return jsonify(dict(TS.rate(Path(pid).name, spec, max(-1, min(1, r))), rating=max(-1, min(1, r))))
 
 
 @app.post("/api/arrange/history/clear")

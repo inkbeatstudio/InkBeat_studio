@@ -404,15 +404,20 @@ AUDIO_WEIGHT = 0.5
 
 def generate_best(req: dict, pool: list | None = None, candidates: int | None = None, audio: bool = True, progress=None) -> dict:
     from . import novelty as NV
+    from . import taste as TS
 
     quality = str(req.get("quality") or "studio")
     n = max(1, min(16, int(candidates or CANDIDATES.get(quality, 4))))
     base = plan(req)["seed"]
     tried, all_ = [], []
+    prof = TS.load() if req.get("taste", True) else None
     for i in range(n):
         spec = generate(dict(req, seed=(base + i * 104729) & 0x7FFFFFFF))
         sc = NV.score(spec, pool or [])
-        tried.append({"seed": spec["seed"], "total": sc["total"], "hook": sc["hook"], "novelty": sc["novelty"]})
+        tv = TS.score(spec, prof) if prof is not None and n > 1 else None
+        if tv is not None:
+            sc = dict(sc, total=round(sc["total"] + TS.WEIGHT * tv, 4), taste=tv)
+        tried.append({"seed": spec["seed"], "total": sc["total"], "hook": sc["hook"], "novelty": sc["novelty"], **({"taste": tv} if tv is not None else {})})
         all_.append((spec, sc))
     best = max(all_, key=lambda x: x[1]["total"])
     heard = []
@@ -441,6 +446,8 @@ def generate_best(req: dict, pool: list | None = None, candidates: int | None = 
                 heard.append({"seed": sp["seed"], "final": round(f, 4), **{key: float(v) for key, v in r.items() if key in ("score", "clarity", "low_end", "tilt", "contrast", "headroom", "peak")}})
     spec, sc = best
     spec["selection"] = {"candidates": tried, "chosen": spec["seed"], "hook": sc["hook"], "novelty": sc["novelty"], "contour": sc["contour"]}
+    if "taste" in sc:
+        spec["selection"]["taste"] = sc["taste"]
     if heard:
         spec["selection"]["audio"] = heard
         pk = next((h["peak"] for h in heard if h["seed"] == spec["seed"]), 0.0)
