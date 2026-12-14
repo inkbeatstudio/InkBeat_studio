@@ -671,3 +671,61 @@ def test_post_chorus_section():
     assert pc["name_ua"].startswith("Після приспіву") and pc["ui_kind"] == "chorus"
     lead = [n for t in found["tracks"] if t["role"] == "lead" for n in t["notes"] if pc["start_tick"] <= n["start_tick"] < pc["end_tick"]]
     assert lead and not found["warnings"]
+
+
+SB_TEXT = """[Куплет 1]
+Я іду по місту вночі
+Ліхтарі мовчать, як завжди
+Твоє ім'я в моїй душі
+І я не знаю, де ти
+
+[Приспів]
+Лети, лети, моя весна
+Розбуди мене від сна
+Лети, лети, моя весна
+Ти одна, лише одна
+"""
+
+
+def test_songbuilder_parse_and_melody():
+    from app.engine import stress as ST
+    from app.engine.arranger import contracts as AK, songbuilder as SB
+
+    table = ST.lookup(SB.stress_words(SB_TEXT)) if ST.available() else {}
+    secs = SB.parse(SB_TEXT, table)
+    assert [s["kind"] for s in secs] == ["verse", "chorus"]
+    assert secs[0]["lines"][2]["syl"][:3] == ["Тво-", "є", "і-"] and "м'я" in secs[0]["lines"][2]["syl"]
+    plain = SB.parse("Перший рядок тут\nДругий рядок тут\n\nПриспів рядок\nПриспів рядок два\n\nТретій рядок тут\nЧетвертий рядок\n\nПриспів рядок\nПриспів рядок два")
+    assert [s["kind"] for s in plain] == ["verse", "chorus", "verse", "chorus"]
+    assert SB.parse("I walk the stre+ets at night")[0]["lines"][0]["stress"][3] == 2
+    for meter, voice in (([4, 4], "male"), ([3, 4], "female"), ([6, 8], "high_female")):
+        spec = SB.build(SB_TEXT, {"preset": "Поп", "seed": 7, "voice": voice, "meter": meter}, table)
+        assert not spec["warnings"]
+        kinds = [s["kind"] for s in spec["sections"]]
+        assert kinds[0] == "intro" and kinds[-1] == "outro" and "verse" in kinds and "chorus" in kinds
+        voc = next(t for t in spec["tracks"] if t["id"] == "arr_vocal")
+        assert not any(t["role"] == "lead" and t["id"] != "arr_vocal" for t in spec["tracks"])
+        syl = spec["syl"]["arr_vocal"]
+        n_syl = sum(len(l["syl"]) for s in secs for l in s["lines"])
+        assert len(voc["notes"]) == len(syl) == n_syl
+        lo, hi = SB.RANGES[voice]
+        mod = (spec.get("modulation") or {}).get("semitones", 0)
+        assert all(lo <= n["pitch"] <= hi + mod for n in voc["notes"])
+        beat = AK.beat_ticks(spec)
+        step = beat * (3 if meter[1] == 8 else 1)
+        stressed = [n for n, l in zip(voc["notes"], [x for s in secs for l in s["lines"] for x in l["stress"]]) if l == 2]
+        on_beat = sum(1 for n in stressed if n["start_tick"] % step == 0)
+        assert on_beat / len(stressed) >= 0.7, (meter, on_beat, len(stressed))
+        ordered = sorted(voc["notes"], key=lambda n: n["start_tick"])
+        assert all(a["start_tick"] + a["duration_tick"] <= b["start_tick"] for a, b in zip(ordered, ordered[1:]))
+
+
+def test_songbuilder_endpoints(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    from app.server import app
+
+    c = app.test_client()
+    r = c.post("/api/arrange/songbuilder/plan", json={"text": SB_TEXT})
+    j = r.get_json()
+    assert r.status_code == 200 and [s["kind"] for s in j["sections"]] == ["intro", "verse", "chorus", "outro"] and len(j["voices"]) == 4
+    assert c.post("/api/arrange/songbuilder/plan", json={"text": "   "}).status_code == 400

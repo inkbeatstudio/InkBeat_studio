@@ -140,7 +140,7 @@ function openLyricsLab() {
   const tl = tracksAll().filter((t) => !t.is_drums);
   m.innerHTML = `<div class="modal-card" style="width:min(1040px,96vw)"><div class="modal-head"><h3>Майстерня тексту</h3><button class="x" data-close>&times;</button></div>
     <div class="modal-body ly">
-      <div class="ly-top"><p class="muted small">Пишіть текст ліворуч — праворуч одразу видно склади в кожному рядку й схему рим (однакові літери римуються). Заголовки на зразок «Куплет 1» чи «[Приспів]» ділять текст на частини. Текст спільний з вокальною студією й караоке.</p><button class="btn ghost sm" id="ly-hear" data-hint="Розпізнати текст з вокалу пісні: слова, куплети й приспіви, синхронні субтитри й склади на нотах">🎤 Текст з голосу</button></div>
+      <div class="ly-top"><p class="muted small">Пишіть текст ліворуч — праворуч одразу видно склади в кожному рядку й схему рим (однакові літери римуються). Заголовки на зразок «Куплет 1» чи «[Приспів]» ділять текст на частини. Текст спільний з вокальною студією й караоке.</p><button class="btn ghost sm" id="ly-sb" data-hint="Скласти новий проєкт: форма й інструментал під цей текст і вокальна мелодія з підписаними складами">🎼 Скласти пісню з цього тексту</button><button class="btn ghost sm" id="ly-hear" data-hint="Розпізнати текст з вокалу пісні: слова, куплети й приспіви, синхронні субтитри й склади на нотах">🎤 Текст з голосу</button></div>
       <div class="ly-cols">
         <textarea id="ly-text" spellcheck="false" placeholder="Куплет 1&#10;Перший рядок пісні&#10;Другий рядок пісні&#10;&#10;Приспів&#10;…">${escapeHtml(S.mix.lyrics || "")}</textarea>
         <div class="ly-an" id="ly-an"></div>
@@ -177,6 +177,7 @@ function openLyricsLab() {
   ta.oninput = () => { S.mix.lyrics = ta.value; clearTimeout(st); st = setTimeout(() => { saveMix(); render(); lyLearn(ta.value); lyStressLoad(lyWordsOf(ta.value)).then((n) => { if (n && !m.hidden) render(); }); }, 250); };
   ta.ondblclick = () => { const s = ta.value.slice(0, ta.selectionEnd), w = (s.match(/[a-zа-яіїєґ']+$/i) || [""])[0] + (ta.value.slice(ta.selectionEnd).match(/^[a-zа-яіїєґ']+/i) || [""])[0]; if (w) { $("#ly-word", m).value = w; $("#ly-find", m).click(); } };
   $("[data-close]", m).onclick = () => { m.hidden = true; };
+  $("#ly-sb", m).onclick = () => openSongBuilder(ta.value);
   $("#ly-hear", m).onclick = () => openHear({ onDone: () => { ta.value = S.mix.lyrics || ""; render(); lyStressLoad(lyWordsOf(ta.value)).then((n) => { if (n && !m.hidden) render(); }); } });
   const find = async () => {
     const w = $("#ly-word", m).value.trim();
@@ -382,7 +383,7 @@ setInterval(() => {
 document.addEventListener("click", (e) => { if (e.target.closest && e.target.closest("#t-play,#t-stop")) AREC.dirty = false; });
 (function lyricsUI() {
   const tools = MENUS["Інструменти"];
-  MENUS["Інструменти"] = () => tools().concat([null, ["Майстерня тексту: склади, рими, текст на ноти…", needProject(openLyricsLab)], [AREC.on ? "Запис автоматизації: вимкнути" : "Запис автоматизації (рухи фейдерів)…", needProject(autoRecToggle)]]);
+  MENUS["Інструменти"] = () => tools().concat([null, ["Майстерня тексту: склади, рими, текст на ноти…", needProject(openLyricsLab)], ["Мелодія й мінус під мій текст…", () => openSongBuilder()], [AREC.on ? "Запис автоматизації: вимкнути" : "Запис автоматизації (рухи фейдерів)…", needProject(autoRecToggle)]]);
 })();
 const _hmRollBindL = hmRollBind;
 hmRollBind = function(t, api) {

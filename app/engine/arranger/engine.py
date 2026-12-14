@@ -111,6 +111,9 @@ def plan(req: dict) -> dict:
         secs[-1]["bars"] += bars - (secs[-1]["start_bar"] + secs[-1]["bars"])
     else:
         secs = F.plan_form(prof.get("form", "song"), bars, r["energy"], custom)
+    if isinstance(req.get("sections_exact"), list) and req["sections_exact"]:
+        secs = F.exact_form(req["sections_exact"][:40])
+        bars = sum(x["bars"] for x in secs)
     ppq = K.PPQ
     bar = bpb * ppq
     sections = [{**s, "start_tick": s["start_bar"] * bar, "end_tick": (s["start_bar"] + s["bars"]) * bar} for s in secs]

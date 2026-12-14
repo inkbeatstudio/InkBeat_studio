@@ -98,3 +98,27 @@ def plan_form(form_key: str, total_bars: int, energy: float = 0.7, custom: list 
                     "index": counts[k], "name": en + suf, "name_ua": ua + suf, "color": COLORS[k]})
         bar += int(n)
     return out
+
+
+DEFAULT_ENERGY = {"intro": 0.3, "verse": 0.55, "prechorus": 0.68, "chorus": 0.95, "postchorus": 0.85, "bridge": 0.55, "outro": 0.3, "build": 0.7, "drop": 1.0, "breakdown": 0.4}
+
+
+def exact_form(items: list) -> list[dict]:
+    out, bar, counts, totals = [], 0, {}, {}
+    clean = []
+    for it in items:
+        k = str(it.get("kind") or "verse")
+        if k not in LABEL:
+            k = "verse"
+        n = max(1, min(64, int(it.get("bars") or 4)))
+        e = float(it.get("energy") if it.get("energy") is not None else DEFAULT_ENERGY.get(k, 0.6))
+        clean.append((k, max(0.1, min(1.0, e)), n))
+        totals[k] = totals.get(k, 0) + 1
+    for i, (k, e, n) in enumerate(clean):
+        counts[k] = counts.get(k, 0) + 1
+        en, ua, ui_kind = LABEL[k]
+        suf = f" {counts[k]}" if totals[k] > 1 else ""
+        out.append({"id": f"s{i}", "kind": k, "ui_kind": ui_kind, "start_bar": bar, "bars": n, "energy": round(e, 3),
+                    "index": counts[k], "name": en + suf, "name_ua": ua + suf, "color": COLORS[k]})
+        bar += n
+    return out

@@ -1922,6 +1922,62 @@ def _arr_meta(d: Path) -> tuple[dict, dict]:
     return mix, meta
 
 
+def _sb_parse(text: str):
+    from .engine import stress as ST
+    from .engine.arranger import songbuilder as SB
+
+    table = ST.lookup(SB.stress_words(text)) if ST.available() else {}
+    return SB.parse(text, table), table
+
+
+@app.post("/api/arrange/songbuilder/plan")
+def songbuilder_plan():
+    from .engine.arranger import songbuilder as SB
+
+    data = request.get_json(force=True) or {}
+    text = str(data.get("text") or "")[:20000]
+    secs, _ = _sb_parse(text)
+    if not secs:
+        return jsonify({"error": "У тексті немає рядків, з яких можна скласти пісню."}), 400
+    items = SB.form(secs, 8)
+    return jsonify({"sections": [{"kind": x["kind"], "bars": x["bars"], "lines": [{"text": l["text"], "syl": l["syl"], "stress": l["stress"]} for l in x.get("lines") or []]} for x in items],
+                    "voices": [{"id": k, "name": v, "range": SB.RANGES[k]} for k, v in SB.RANGE_NAMES.items()]})
+
+
+@app.post("/api/arrange/songbuilder")
+def songbuilder_generate():
+    from .engine import arranger as AR
+    from .engine.arranger import adapter as AD, songbuilder as SB
+
+    data = request.get_json(force=True) or {}
+    text = str(data.get("text") or "")[:20000]
+    req = _arr_req(data)
+    req["voice"] = str(data.get("voice") or "male")
+    try:
+        AR.plan(dict(req, seconds=60))
+    except AR.SpecError as e:
+        return jsonify({"error": str(e)}), 400
+
+    def run(progress):
+        if not ARR_LOCK.acquire(timeout=1):
+            raise RuntimeError("Уже створюється інший проєкт. Дочекайтеся завершення.")
+        try:
+            progress(0.05, "Розбираю текст: секції, склади, наголоси…")
+            _, table = _sb_parse(text)
+            progress(0.15, "Складаю інструментал під форму тексту…")
+            spec = SB.build(text, req, table)
+            progress(0.4, "Мелодія для голосу готова, створюю проєкт…")
+            res = AD.commit(spec, lambda f, m=None: progress(0.4 + 0.6 * f, m or ""))
+            res.update(title=spec["title"], seed=spec["seed"], genre=spec["genre_name"], bpm=spec["bpm"], key=spec["key"]["name"], seconds=spec["actual_seconds"],
+                       syllables=len(next(iter(spec["syl"].values()))))
+            progress(1.0, "Готово")
+            return {"projects": [res]}
+        finally:
+            ARR_LOCK.release()
+
+    return _bg(run)
+
+
 @app.post("/api/arrange/history/clear")
 def arrange_history_clear():
     from .engine.arranger import novelty as NV

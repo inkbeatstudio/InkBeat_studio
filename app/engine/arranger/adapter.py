@@ -232,7 +232,7 @@ def gens_and_tracks(spec: dict, pdir: Path, reasons: list, period: float, end_be
         inst, program = resolve_instrument(pdir, t["instrument_ref"], t["role"], reasons, spec.get("sound") or "best")
         notes = [[_beats(n["start_tick"], ppq), _beats(n["duration_tick"], ppq), n["pitch"], n["velocity"]] for n in t["notes"]]
         gens.append({"id": t["id"], "name": t["name"], "color": t["color"], "role": t["role"], "is_drums": t["role"] in ("drums", "perc"),
-                     "program": program, "notes": notes, "arr": {"role": t["role"], "locked": False, "ref": t["instrument_ref"]},
+                     "program": program, "notes": notes, "arr": {"role": t["role"], "locked": t["id"] == "arr_vocal", "ref": t["instrument_ref"]},
                      "spec": {"type": "arr", "style": spec["genre"], "role": t["role"]}})
         tracks[t["id"]] = {"vol": t["mix"]["vol"], "pan": t["mix"]["pan"], "mute": False, "solo": False, "mode": "midi", "fx": _fx(t["fx"], ids), "inst": inst,
                            "mfx": [{"type": "glide", "on": True, "time": 0.07}] if t.get("glide") else None, "source": None, "notes": None,
@@ -286,6 +286,10 @@ def commit(spec: dict, progress=None) -> dict:
         mix = {"v": 1, "timingKey": f"{b['timing']['bpm']:.4f}|{b['timing']['pad']:.4f}", "tracks": tracks, "clones": [], "gens": gens,
                "buses": [{**bb, "fx": _fx(bb["fx"])} for bb in spec["buses"]], "master": {"vol": float(spec.get("master_vol") or 0), "fx": _fx(spec["master_fx"])},
                "arr": {"meta": spec_meta(spec), "fallbacks": reasons, "version": 1}}
+        if spec.get("syl"):
+            mix["syl"] = spec["syl"]
+        if spec.get("lyrics"):
+            mix["lyrics"] = spec["lyrics"]["text"]
         write_json(pdir / "mix.json", mix, None)
         adir = pdir / "arrange"
         adir.mkdir(exist_ok=True)

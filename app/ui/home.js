@@ -144,6 +144,7 @@ function homeBuild() {
       <button class="btn ghost" data-k="open">${escapeHtml(tr("Відкрити проєкт"))}</button>
       <button class="btn ghost" data-k="demo">${escapeHtml(tr("Спробувати демопроєкт"))}</button>
       <button class="btn ghost" data-k="song">${escapeHtml(tr("Пісня з тексту"))}</button>
+      <button class="btn ghost" data-k="sbuild" data-hint="${escapeHtml(tr("Текст пісні → форма, інструментал і вокальна мелодія під ваш голос з підписаними складами. Усе редагується нотами"))}">${escapeHtml(tr("Мелодія й мінус під мій текст"))}</button>
       <button class="btn ghost" data-k="pad">${escapeHtml(tr("Лончпад"))}</button>
       <button class="btn ghost" data-k="beatbox">${escapeHtml(tr("Бітбокс і лупи"))}</button>
       <button class="btn ghost lvl-pro-only" data-k="settings">${escapeHtml(tr("Налаштування"))}</button>
@@ -188,6 +189,7 @@ function homeBuild() {
     if (k === "open") return show("projects");
     if (k === "demo") return wizExplore();
     if (k === "song") return $("#mode-song").click();
+    if (k === "sbuild") return openSongBuilder();
     if (k === "pad") return $("#mode-pad").click();
     if (k === "beatbox") return $("#mode-beatbox").click();
     if (k === "settings") return openSettings("ui");
