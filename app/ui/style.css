@@ -2440,3 +2440,13 @@ button.ld-wait::after,.btn.ld-wait::after{content:"";position:absolute;right:9px
 .hub-it.on > i { background: #22c55e; }
 .hub-it.part > i { background: var(--amber); }
 .hub-drives { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+
+.pol-warn { border: 1px solid var(--line2); border-radius: 10px; padding: 8px 12px; margin: 8px 0; font-size: 13px; }
+.pol-warn ul { margin: 4px 0 8px 18px; padding: 0; }
+.pol-ab { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+.pol-ab > div { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.pol-ab b { color: var(--amber); }
+.pol-ab audio { width: 100%; }
+@media (max-width: 760px) { .pol-ab { grid-template-columns: 1fr; } }
+.pol-ok { display: flex !important; flex-direction: row !important; align-items: center; gap: 8px; font-size: 13px; margin: 8px 0; }
+.pol-ok input { width: auto !important; flex: none; margin: 0; }
