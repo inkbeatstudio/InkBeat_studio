@@ -10,6 +10,9 @@ SCALES = {
 }
 
 
+BASS_EARLY = 0.16
+
+
 def strength(n: Note) -> float:
     return n.amp * (0.6 + min(n.end - n.start, 1.0))
 
@@ -31,6 +34,10 @@ def monophonize(notes: list[Note], min_dur: float, prefer_low: bool = False) -> 
         last = out[-1]
         s_last, s_new = strength(last), strength(n)
         if prefer_low and abs(n.start - last.start) < 0.05:
+            if abs(n.pitch - last.pitch) == 12:
+                hi, lo = (n, last) if n.pitch > last.pitch else (last, n)
+                out[-1] = hi if hi.amp > lo.amp else lo
+                continue
             if n.pitch < last.pitch and s_new > 0.5 * s_last:
                 out[-1] = n
             continue
@@ -182,7 +189,7 @@ def process_track(notes: list[Note], role: str, mono: bool, min_dur: float, max_
                   onset_times: np.ndarray | None = None) -> list[Note]:
     notes = [Note(n.start, n.end, n.pitch, n.amp, n.bend) for n in notes]
     notes = remove_duplicates(drop_weak(notes, min_dur * 0.75, 0.12))
-    notes = refine_onsets(notes, onset_times)
+    notes = refine_onsets(notes, onset_times, BASS_EARLY if role == "bass" else 0.09)
     notes = remove_harmonic_ghosts(notes)
     if mono:
         notes = monophonize(notes, min_dur, prefer_low=(role == "bass"))

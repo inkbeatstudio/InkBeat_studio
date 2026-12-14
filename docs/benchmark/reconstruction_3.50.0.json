@@ -1,0 +1,165 @@
+{
+ "method": "tools/reconstruction_eval.py: solo stems rendered by the native core from arranger songs (20 s, humanize 0.4), transcribed by the app pipeline (notes.onnx + cleanup). Note match: same MIDI pitch, onset within 50 ms; offset within max(50 ms, 20% of duration).",
+ "sets": {
+  "tune": "seeds 1-2, 4 styles",
+  "holdout": "seeds 11-13, 4 styles"
+ },
+ "before": {
+  "tune": {
+   "bass": {
+    "onset_f1": 0.5069,
+    "onset_offset_f1": 0.2573
+   },
+   "chords": {
+    "onset_f1": 0.6208,
+    "onset_offset_f1": 0.2612
+   },
+   "lead": {
+    "onset_f1": 0.7919,
+    "onset_offset_f1": 0.5225
+   },
+   "all": {
+    "onset_f1": 0.6399,
+    "onset_offset_f1": 0.347
+   }
+  },
+  "holdout": {
+   "bass": {
+    "onset_f1": 0.38,
+    "onset_offset_f1": 0.169
+   },
+   "chords": {
+    "onset_f1": 0.627,
+    "onset_offset_f1": 0.253
+   },
+   "lead": {
+    "onset_f1": 0.748,
+    "onset_offset_f1": 0.398
+   }
+  }
+ },
+ "after": {
+  "tune": {
+   "bass": {
+    "files": 8,
+    "onset_f1": 0.8,
+    "onset_offset_f1": 0.3996,
+    "onset_precision": 0.8253,
+    "onset_recall": 0.7825
+   },
+   "chords": {
+    "files": 8,
+    "onset_f1": 0.6208,
+    "onset_offset_f1": 0.2612,
+    "onset_precision": 0.6134,
+    "onset_recall": 0.6559
+   },
+   "lead": {
+    "files": 8,
+    "onset_f1": 0.7919,
+    "onset_offset_f1": 0.5225,
+    "onset_precision": 0.8241,
+    "onset_recall": 0.7657
+   },
+   "all": {
+    "files": 24,
+    "onset_f1": 0.7376,
+    "onset_offset_f1": 0.3945,
+    "onset_precision": 0.7543,
+    "onset_recall": 0.7347
+   }
+  },
+  "holdout": {
+   "bass": {
+    "files": 12,
+    "onset_f1": 0.6793,
+    "onset_offset_f1": 0.2992,
+    "onset_precision": 0.7352,
+    "onset_recall": 0.637
+   },
+   "chords": {
+    "files": 12,
+    "onset_f1": 0.6272,
+    "onset_offset_f1": 0.2535,
+    "onset_precision": 0.616,
+    "onset_recall": 0.6692
+   },
+   "lead": {
+    "files": 12,
+    "onset_f1": 0.7481,
+    "onset_offset_f1": 0.398,
+    "onset_precision": 0.799,
+    "onset_recall": 0.7112
+   },
+   "all": {
+    "files": 36,
+    "onset_f1": 0.6849,
+    "onset_offset_f1": 0.3169,
+    "onset_precision": 0.7167,
+    "onset_recall": 0.6725
+   }
+  }
+ },
+ "raw_model_without_cleanup": {
+  "tune": {
+   "bass": {
+    "files": 8,
+    "onset_f1": 0.2837,
+    "onset_offset_f1": 0.0985,
+    "onset_precision": 0.2125,
+    "onset_recall": 0.5145
+   },
+   "chords": {
+    "files": 8,
+    "onset_f1": 0.6293,
+    "onset_offset_f1": 0.2583,
+    "onset_precision": 0.577,
+    "onset_recall": 0.7108
+   },
+   "lead": {
+    "files": 8,
+    "onset_f1": 0.7872,
+    "onset_offset_f1": 0.2583,
+    "onset_precision": 0.7411,
+    "onset_recall": 0.8553
+   },
+   "all": {
+    "files": 24,
+    "onset_f1": 0.5667,
+    "onset_offset_f1": 0.205,
+    "onset_precision": 0.5102,
+    "onset_recall": 0.6935
+   }
+  },
+  "holdout": {
+   "bass": {
+    "files": 12,
+    "onset_f1": 0.3256,
+    "onset_offset_f1": 0.0545,
+    "onset_precision": 0.2368,
+    "onset_recall": 0.6003
+   },
+   "chords": {
+    "files": 12,
+    "onset_f1": 0.6344,
+    "onset_offset_f1": 0.2453,
+    "onset_precision": 0.5723,
+    "onset_recall": 0.7343
+   },
+   "lead": {
+    "files": 12,
+    "onset_f1": 0.7904,
+    "onset_offset_f1": 0.229,
+    "onset_precision": 0.7466,
+    "onset_recall": 0.8535
+   },
+   "all": {
+    "files": 36,
+    "onset_f1": 0.5835,
+    "onset_offset_f1": 0.1763,
+    "onset_precision": 0.5186,
+    "onset_recall": 0.7294
+   }
+  }
+ }
+}
