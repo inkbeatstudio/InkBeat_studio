@@ -854,6 +854,12 @@ function mfApply(m, raise) {
     r.h = Math.min(r.h, vh() - 16);
     r.x = Math.max(-r.w + 120, Math.min(vw() - 120, r.x));
     r.y = Math.max(0, Math.min(vh() - 40, r.y));
+    if (m.hidden) m._mfFit = false;
+    else if (!m._mfFit) {
+      m._mfFit = true;
+      r.x = Math.max(8, Math.min(vw() - r.w - 8, r.x));
+      r.y = Math.max(0, Math.min(vh() - r.h - 8, r.y));
+    }
     Object.assign(card.style, { left: r.x + "px", top: r.y + "px", width: r.w + "px", height: r.h + "px" });
     const L = wmLayer();
     if (m.parentElement !== L) L.appendChild(m);
