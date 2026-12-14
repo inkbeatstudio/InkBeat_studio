@@ -1,0 +1,47 @@
+{
+ "inkbeat:modern_pop": {
+  "notes_per_second": 33.066,
+  "scale_fit": 0.914,
+  "pitch_class_entropy": 2.95,
+  "mean_polyphony": 7.566,
+  "seconds": 149.835,
+  "drum_groove_consistency": 0.925,
+  "files_with_drums": 20,
+  "same_pitch_overlaps_total": 0,
+  "melody_near_duplicate_rate": 0.047,
+  "unique_drum_patterns": 19,
+  "unique_keys": 9,
+  "files": 20,
+  "gen_seconds_median": 0.02
+ },
+ "inkbeat:trap": {
+  "notes_per_second": 23.835,
+  "scale_fit": 0.93,
+  "pitch_class_entropy": 2.844,
+  "mean_polyphony": 5.521,
+  "seconds": 150.06,
+  "drum_groove_consistency": 0.93,
+  "files_with_drums": 20,
+  "same_pitch_overlaps_total": 0,
+  "melody_near_duplicate_rate": 0.0,
+  "unique_drum_patterns": 17,
+  "unique_keys": 8,
+  "files": 20,
+  "gen_seconds_median": 0.02
+ },
+ "inkbeat:cinematic": {
+  "notes_per_second": 11.159,
+  "scale_fit": 0.881,
+  "pitch_class_entropy": 2.882,
+  "mean_polyphony": 8.511,
+  "seconds": 149.935,
+  "drum_groove_consistency": 0.916,
+  "files_with_drums": 20,
+  "same_pitch_overlaps_total": 0,
+  "melody_near_duplicate_rate": 0.0,
+  "unique_drum_patterns": 16,
+  "unique_keys": 7,
+  "files": 20,
+  "gen_seconds_median": 0.01
+ }
+}

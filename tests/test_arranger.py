@@ -729,3 +729,21 @@ def test_songbuilder_endpoints(tmp_path, monkeypatch):
     j = r.get_json()
     assert r.status_code == 200 and [s["kind"] for s in j["sections"]] == ["intro", "verse", "chorus", "outro"] and len(j["voices"]) == 4
     assert c.post("/api/arrange/songbuilder/plan", json={"text": "   "}).status_code == 400
+
+
+def test_midi_model_eval_roundtrip(tmp_path):
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+    import midi_model_eval as ME
+    from app.engine import arranger as A
+
+    for s in range(3):
+        spec = A.generate({"preset": "Трап", "seed": s, "seconds": 40})
+        ME.write_spec_midi(spec, tmp_path / f"t{s}.mid")
+        mid = ME.read_midi(tmp_path / f"t{s}.mid")
+        assert len(mid["notes"]) == sum(len(t["notes"]) for t in spec["tracks"])
+        assert abs(mid["bpm"] - spec["bpm"]) < 0.01
+    agg = ME.eval_dir(tmp_path)
+    assert agg["files"] == 3 and agg["files_with_drums"] == 3
+    assert agg["scale_fit"] > 0.8 and agg["same_pitch_overlaps_total"] == 0

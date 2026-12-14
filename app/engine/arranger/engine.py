@@ -383,6 +383,17 @@ def _clean(ns: list, role: str, total: int, ppq: int) -> list:
                 j += 1
             if j < len(ns) and ns[i][0] + ns[i][1] > ns[j][0]:
                 ns[i][1] = max(10, ns[j][0] - ns[i][0] - 4)
+    if role not in ("drums", "perc"):
+        nxt, keep = {}, []
+        for n in reversed(ns):
+            k = nxt.get(n[2])
+            if k is not None and k - n[0] < 60:
+                continue
+            if k is not None and n[0] + n[1] > k - 30:
+                n[1] = k - n[0] - 30
+            nxt[n[2]] = n[0]
+            keep.append(n)
+        ns = keep[::-1]
     return [[int(a), int(b), int(c), int(d)] for a, b, c, d in ns]
 
 
