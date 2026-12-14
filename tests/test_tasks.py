@@ -8,7 +8,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-os.environ["HOME"] = os.environ.get("INKBEAT_TEST_HOME") or tempfile.mkdtemp(prefix="inkbeat_tasks_")
+if not os.environ.get("INKBEAT_TEST_HOME"):
+    import atexit
+    import shutil
+
+    _TMP_HOME = tempfile.mkdtemp(prefix="inkbeat_tasks_")
+    atexit.register(shutil.rmtree, _TMP_HOME, True)
+os.environ["HOME"] = os.environ.get("INKBEAT_TEST_HOME") or _TMP_HOME
 os.environ["USERPROFILE"] = os.environ["HOME"]
 
 HOST = {"Host": "127.0.0.1:47800"}

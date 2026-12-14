@@ -2466,3 +2466,9 @@ button.ld-wait::after,.btn.ld-wait::after{content:"";position:absolute;right:9px
 .taste-pill button { background: none; border: 1px solid var(--line2); border-radius: 999px; padding: 2px 8px; font-size: 15px; cursor: pointer; color: inherit; }
 .taste-pill button:hover { border-color: var(--amber); }
 .taste-pill .x { border: 0; font-size: 18px; color: var(--muted, #9aa0aa); }
+
+.coach-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 6px 0 10px; }
+.coach-grid > div { border: 1px solid var(--line2); border-radius: 10px; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
+.coach-grid b { font-size: 20px; color: var(--amber); }
+.coach-tips { margin: 6px 0 8px 18px; padding: 0; font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+@media (max-width: 760px) { .coach-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

@@ -73,7 +73,7 @@ function renderPhraseTab(box) {
       const tks = phrTakes(k), best = phrBest(k);
       return `<div class="phr-row ${k === i ? "on" : ""}" data-pi="${k}"><b>${k + 1}</b><span class="phr-t">${escapeHtml(q.text || "♪")}</span><span class="phr-tk">${tks.map((tk) => `<button class="chip sm ${best && best.id === tk.id ? "best" : ""}" data-ptk="${tk.id}" data-hint="Клік — послухати з піснею, Shift+клік — вибрати для збірки">${tk.n}${tk.acc != null ? ` · ${tk.acc}%` : ""}${PHR.star[k] === tk.id ? " ★" : ""}</button>`).join("")}</span></div>`;
     }).join("")}</div>
-    <div class="row-end"><span class="muted small">${tr("Записано фраз")}: ${done} ${tr("з")} ${L.length}</span><button class="btn ghost sm" id="phr-re" data-hint="Заново знайти фрази, якщо мелодію змінено">${tr("Оновити фрази")}</button><button class="btn ghost sm" id="phr-mix" ${tracksAll().some((t) => t.recorded) ? "" : "disabled"} data-hint="Підібрати вокалу ефекти (еквалайзер, де-есер, компресор, ревер) і гучність відносно музики">${tr("Звести вокал")}</button><button class="btn primary sm" id="phr-comp" ${done ? "" : "disabled"} data-hint="Зберегти дублі в проєкт і зібрати з найкращого дубля кожної фрази одну партію">${tr("Зібрати найкращі дублі")}</button></div>`;
+    <div class="row-end"><span class="muted small">${tr("Записано фраз")}: ${done} ${tr("з")} ${L.length}</span><button class="btn ghost sm" id="phr-re" data-hint="Заново знайти фрази, якщо мелодію змінено">${tr("Оновити фрази")}</button><button class="btn ghost sm" id="phr-coach" ${phrBest(i) && phrBest(i).trace ? "" : "disabled"} data-hint="Вокальний тренер: розбір найкращого дубля цієї фрази">${tr("Розбір")}</button><button class="btn ghost sm" id="phr-mix" ${tracksAll().some((t) => t.recorded) ? "" : "disabled"} data-hint="Підібрати вокалу ефекти (еквалайзер, де-есер, компресор, ревер) і гучність відносно музики">${tr("Звести вокал")}</button><button class="btn primary sm" id="phr-comp" ${done ? "" : "disabled"} data-hint="Зберегти дублі в проєкт і зібрати з найкращого дубля кожної фрази одну партію">${tr("Зібрати найкращі дублі")}</button></div>`;
   const pick = (k) => {
     if (REC.cur) return;
     PHR.cur = k;
@@ -108,6 +108,7 @@ function renderPhraseTab(box) {
   $("#phr-re", box).onclick = () => { phrBuild(); renderPhraseTab(box); };
   $("#phr-comp", box).onclick = () => phrAssemble();
   $("#phr-mix", box).onclick = () => vocalAutoMix();
+  $("#phr-coach", box).onclick = () => { const tk = phrBest(PHR.cur); if (tk && typeof openCoach === "function") openCoach(tk); };
 }
 async function phrAssemble() {
   const use = PHR.list.map((q, k) => ({ q, tk: phrBest(k) })).filter((x) => x.tk);
