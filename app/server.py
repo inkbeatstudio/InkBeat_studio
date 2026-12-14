@@ -1892,13 +1892,13 @@ def arrange_generate():
                 cand = 1 if exact and i == 0 else None
                 k = cand or AR.engine.CANDIDATES.get(str(req.get("quality") or "studio"), 4)
                 progress(base + 0.02 / n, pre + (f"Складаю й порівнюю {k} варіанти композиції…" if k > 1 else "Складаю форму, гармонію й партії…"))
-                spec = AR.generate_best(r, pool + sigs, cand)
+                spec = AR.generate_best(r, pool + sigs, cand, progress=lambda f, m, b=base, p=pre: progress(b + (0.02 + 0.12 * f) / n, p + m))
                 sigs.append(spec["signature"])
                 progress(base + 0.15 / n, pre + "Партії готові, перевіряю ноти…")
                 res = AD.commit(spec, lambda f, m=None: progress(base + (0.15 + 0.85 * f) / n, pre + (m or "")))
                 sel = spec.get("selection") or {}
                 res.update(title=spec["title"], seed=spec["seed"], genre=spec["genre_name"], bpm=spec["bpm"], key=spec["key"]["name"], seconds=spec["actual_seconds"],
-                           candidates=len(sel.get("candidates") or []), hook=sel.get("hook"), novelty=sel.get("novelty"))
+                           candidates=len(sel.get("candidates") or []), hook=sel.get("hook"), novelty=sel.get("novelty"), heard=len(sel.get("audio") or []))
                 out.append(res)
             if use_hist:
                 NV.remember(sigs)

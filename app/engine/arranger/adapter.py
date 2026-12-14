@@ -283,7 +283,7 @@ def commit(spec: dict, progress=None) -> dict:
         gens, tracks = gens_and_tracks(spec, pdir, reasons, period, end_beats)
         say(0.85, "Записую мікс…")
         mix = {"v": 1, "timingKey": f"{b['timing']['bpm']:.4f}|{b['timing']['pad']:.4f}", "tracks": tracks, "clones": [], "gens": gens,
-               "buses": [{**bb, "fx": _fx(bb["fx"])} for bb in spec["buses"]], "master": {"vol": 0, "fx": _fx(spec["master_fx"])},
+               "buses": [{**bb, "fx": _fx(bb["fx"])} for bb in spec["buses"]], "master": {"vol": float(spec.get("master_vol") or 0), "fx": _fx(spec["master_fx"])},
                "arr": {"meta": spec_meta(spec), "fallbacks": reasons, "version": 1}}
         write_json(pdir / "mix.json", mix, None)
         adir = pdir / "arrange"

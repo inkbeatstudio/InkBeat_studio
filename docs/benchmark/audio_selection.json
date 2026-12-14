@@ -1,0 +1,323 @@
+{
+ "summary": {
+  "requests": 15,
+  "changed": 4,
+  "seconds": 139.0,
+  "symbolic_pick": {
+   "score": 0.7828,
+   "clarity": 0.9452,
+   "low_end": 0.8792,
+   "contrast": 0.9343
+  },
+  "audio_pick": {
+   "score": 0.7853,
+   "clarity": 0.9464,
+   "low_end": 0.8784,
+   "contrast": 0.9344
+  },
+  "over_full_scale": 15,
+  "master_lowered": 15
+ },
+ "rows": [
+  {
+   "genre": "Трап",
+   "seed": 1009,
+   "changed": false,
+   "symbolic_pick": {
+    "score": 0.7834,
+    "clarity": 0.9487,
+    "low_end": 0.821,
+    "contrast": 0.9865,
+    "peak": 1.256
+   },
+   "audio_pick": {
+    "score": 0.7834,
+    "clarity": 0.9487,
+    "low_end": 0.821,
+    "contrast": 0.9865,
+    "peak": 1.256
+   },
+   "master_vol": -3.0
+  },
+  {
+   "genre": "Трап",
+   "seed": 2018,
+   "changed": false,
+   "symbolic_pick": {
+    "score": 0.747,
+    "clarity": 0.9503,
+    "low_end": 0.8408,
+    "contrast": 0.9683,
+    "peak": 1.466
+   },
+   "audio_pick": {
+    "score": 0.747,
+    "clarity": 0.9503,
+    "low_end": 0.8408,
+    "contrast": 0.9683,
+    "peak": 1.466
+   },
+   "master_vol": -4.3
+  },
+  {
+   "genre": "Трап",
+   "seed": 3027,
+   "changed": false,
+   "symbolic_pick": {
+    "score": 0.7626,
+    "clarity": 0.9403,
+    "low_end": 0.8313,
+    "contrast": 0.977,
+    "peak": 1.354
+   },
+   "audio_pick": {
+    "score": 0.7626,
+    "clarity": 0.9403,
+    "low_end": 0.8313,
+    "contrast": 0.977,
+    "peak": 1.354
+   },
+   "master_vol": -3.6
+  },
+  {
+   "genre": "Поп",
+   "seed": 1009,
+   "changed": false,
+   "symbolic_pick": {
+    "score": 0.7698,
+    "clarity": 0.9486,
+    "low_end": 0.8907,
+    "contrast": 0.9203,
+    "peak": 1.353
+   },
+   "audio_pick": {
+    "score": 0.7698,
+    "clarity": 0.9486,
+    "low_end": 0.8907,
+    "contrast": 0.9203,
+    "peak": 1.353
+   },
+   "master_vol": -3.6
+  },
+  {
+   "genre": "Поп",
+   "seed": 2018,
+   "changed": false,
+   "symbolic_pick": {
+    "score": 0.7967,
+    "clarity": 0.9441,
+    "low_end": 0.8843,
+    "contrast": 0.9238,
+    "peak": 1.265
+   },
+   "audio_pick": {
+    "score": 0.7967,
+    "clarity": 0.9441,
+    "low_end": 0.8843,
+    "contrast": 0.9238,
+    "peak": 1.265
+   },
+   "master_vol": -3.1
+  },
+  {
+   "genre": "Поп",
+   "seed": 3027,
+   "changed": true,
+   "symbolic_pick": {
+    "score": 0.7958,
+    "clarity": 0.942,
+    "low_end": 0.8989,
+    "contrast": 0.9264,
+    "peak": 1.286
+   },
+   "audio_pick": {
+    "score": 0.8052,
+    "clarity": 0.9463,
+    "low_end": 0.8959,
+    "contrast": 0.9269,
+    "peak": 1.236
+   },
+   "master_vol": -2.9
+  },
+  {
+   "genre": "Лоу-фай",
+   "seed": 1009,
+   "changed": false,
+   "symbolic_pick": {
+    "score": 0.7698,
+    "clarity": 0.9486,
+    "low_end": 0.8907,
+    "contrast": 0.9203,
+    "peak": 1.353
+   },
+   "audio_pick": {
+    "score": 0.7698,
+    "clarity": 0.9486,
+    "low_end": 0.8907,
+    "contrast": 0.9203,
+    "peak": 1.353
+   },
+   "master_vol": -3.6
+  },
+  {
+   "genre": "Лоу-фай",
+   "seed": 2018,
+   "changed": false,
+   "symbolic_pick": {
+    "score": 0.7967,
+    "clarity": 0.9441,
+    "low_end": 0.8843,
+    "contrast": 0.9238,
+    "peak": 1.265
+   },
+   "audio_pick": {
+    "score": 0.7967,
+    "clarity": 0.9441,
+    "low_end": 0.8843,
+    "contrast": 0.9238,
+    "peak": 1.265
+   },
+   "master_vol": -3.1
+  },
+  {
+   "genre": "Лоу-фай",
+   "seed": 3027,
+   "changed": true,
+   "symbolic_pick": {
+    "score": 0.7958,
+    "clarity": 0.942,
+    "low_end": 0.8989,
+    "contrast": 0.9264,
+    "peak": 1.286
+   },
+   "audio_pick": {
+    "score": 0.8052,
+    "clarity": 0.9463,
+    "low_end": 0.8959,
+    "contrast": 0.9269,
+    "peak": 1.236
+   },
+   "master_vol": -2.9
+  },
+  {
+   "genre": "Рок",
+   "seed": 1009,
+   "changed": false,
+   "symbolic_pick": {
+    "score": 0.7698,
+    "clarity": 0.9486,
+    "low_end": 0.8907,
+    "contrast": 0.9203,
+    "peak": 1.353
+   },
+   "audio_pick": {
+    "score": 0.7698,
+    "clarity": 0.9486,
+    "low_end": 0.8907,
+    "contrast": 0.9203,
+    "peak": 1.353
+   },
+   "master_vol": -3.6
+  },
+  {
+   "genre": "Рок",
+   "seed": 2018,
+   "changed": false,
+   "symbolic_pick": {
+    "score": 0.7967,
+    "clarity": 0.9441,
+    "low_end": 0.8843,
+    "contrast": 0.9238,
+    "peak": 1.265
+   },
+   "audio_pick": {
+    "score": 0.7967,
+    "clarity": 0.9441,
+    "low_end": 0.8843,
+    "contrast": 0.9238,
+    "peak": 1.265
+   },
+   "master_vol": -3.1
+  },
+  {
+   "genre": "Рок",
+   "seed": 3027,
+   "changed": true,
+   "symbolic_pick": {
+    "score": 0.7958,
+    "clarity": 0.942,
+    "low_end": 0.8989,
+    "contrast": 0.9264,
+    "peak": 1.286
+   },
+   "audio_pick": {
+    "score": 0.8052,
+    "clarity": 0.9463,
+    "low_end": 0.8959,
+    "contrast": 0.9269,
+    "peak": 1.236
+   },
+   "master_vol": -2.9
+  },
+  {
+   "genre": "Хаус",
+   "seed": 1009,
+   "changed": false,
+   "symbolic_pick": {
+    "score": 0.7698,
+    "clarity": 0.9486,
+    "low_end": 0.8907,
+    "contrast": 0.9203,
+    "peak": 1.353
+   },
+   "audio_pick": {
+    "score": 0.7698,
+    "clarity": 0.9486,
+    "low_end": 0.8907,
+    "contrast": 0.9203,
+    "peak": 1.353
+   },
+   "master_vol": -3.6
+  },
+  {
+   "genre": "Хаус",
+   "seed": 2018,
+   "changed": false,
+   "symbolic_pick": {
+    "score": 0.7967,
+    "clarity": 0.9441,
+    "low_end": 0.8843,
+    "contrast": 0.9238,
+    "peak": 1.265
+   },
+   "audio_pick": {
+    "score": 0.7967,
+    "clarity": 0.9441,
+    "low_end": 0.8843,
+    "contrast": 0.9238,
+    "peak": 1.265
+   },
+   "master_vol": -3.1
+  },
+  {
+   "genre": "Хаус",
+   "seed": 3027,
+   "changed": true,
+   "symbolic_pick": {
+    "score": 0.7958,
+    "clarity": 0.942,
+    "low_end": 0.8989,
+    "contrast": 0.9264,
+    "peak": 1.286
+   },
+   "audio_pick": {
+    "score": 0.8052,
+    "clarity": 0.9463,
+    "low_end": 0.8959,
+    "contrast": 0.9269,
+    "peak": 1.236
+   },
+   "master_vol": -2.9
+  }
+ ]
+}

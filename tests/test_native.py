@@ -201,3 +201,40 @@ def test_core_and_render_with_binary(tmp_path):
     assert msr == 44100 and abs(mix.shape[0] / msr - (4 * 0.5 + 4)) < 0.01
     bad = NR.export_stems(dict(exp_plan, tracks=[dict(exp_plan["tracks"][0], fx=[{"type": "vocoder", "on": True, "params": {}}])]), tmp_path, {"lead": "01"}, {})
     assert bad["ok"] is False and bad["fallback"] and bad["warnings"]
+
+
+def test_audio_scoring_picks_candidate(tmp_path, monkeypatch):
+    b = _binary()
+    if not b:
+        pytest.skip("native renderer is not built")
+    monkeypatch.setenv("INKBEAT_NATIVE_BIN", str(b))
+    from app.engine import arranger as AR
+    from app.engine.arranger import audio_score as AS
+
+    spec = AR.generate({"preset": "Трап", "seconds": 30, "seed": 4})
+    plan, _ = AS.plan_from_spec(spec, tmp_path)
+    drums = next(t for t in plan["tracks"] if t["inst"]["type"] == "drums")
+    assert drums["inst"]["kit"] in ("808", "acoustic") or drums.get("voices")
+    assert all(t["inst"].get("params") for t in plan["tracks"] if t["inst"]["type"] == "synth")
+    r = AS.score_spec(spec)
+    assert r is not None and r["warnings"] == 0
+    for k in ("score", "clarity", "low_end", "tilt", "contrast", "headroom"):
+        assert 0.0 <= r[k] <= 1.0
+    best = AR.generate_best({"preset": "Трап", "seconds": 30, "seed": 4, "quality": "studio"}, [], 4)
+    heard = best["selection"]["audio"]
+    assert len(heard) == 2
+    assert best["seed"] == max(heard, key=lambda x: x["final"])["seed"]
+    pk = next(h["peak"] for h in heard if h["seed"] == best["seed"])
+    assert (best.get("master_vol", 0) < 0) == (pk > 0.98)
+    again = AR.generate_best({"preset": "Трап", "seconds": 30, "seed": 4, "quality": "studio"}, [], 4)
+    assert again["seed"] == best["seed"]
+    quiet = AR.generate_best({"preset": "Трап", "seconds": 30, "seed": 4, "quality": "studio"}, [], 4, audio=False)
+    assert "audio" not in quiet["selection"]
+
+
+def test_ui_presets_match_interface():
+    pytest.importorskip("playwright.sync_api")
+    r = subprocess.run([sys.executable, str(ROOT / "tools" / "export_presets.py"), "--check"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+    if "Executable doesn't exist" in r.stderr or "BrowserType.launch" in r.stderr:
+        pytest.skip("browser for the check is not installed")
+    assert r.returncode == 0, r.stdout + r.stderr

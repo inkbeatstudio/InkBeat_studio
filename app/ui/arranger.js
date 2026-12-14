@@ -168,7 +168,7 @@ async function arrGo(st, m, surprise = false) {
     const list = j.result.projects;
     const warn = list.flatMap((p) => p.fallbacks || []);
     res.innerHTML = `<b>${tr("Готово")}: ${list.length === 1 ? tr("проєкт створено") : `${list.length} ${tr("проєкти")}`}</b>
-      ${list.map((p, i) => `<div class="sga-res-row"><span>${escapeHtml(p.title)} <span class="muted small">${escapeHtml(tr(p.genre))} · ${p.bpm} BPM · ${escapeHtml(p.key)} · №${p.seed}${p.candidates > 1 ? ` · ${tr("найкращий із")} ${p.candidates}` : ""}</span></span><button class="btn ${i === 0 ? "primary" : "ghost"} sm" data-open="${escapeHtml(p.pid)}">${tr("Відкрити")}</button></div>`).join("")}
+      ${list.map((p, i) => `<div class="sga-res-row"><span>${escapeHtml(p.title)} <span class="muted small">${escapeHtml(tr(p.genre))} · ${p.bpm} BPM · ${escapeHtml(p.key)} · №${p.seed}${p.candidates > 1 ? ` · ${tr("найкращий із")} ${p.candidates}` : ""}${p.heard > 1 ? ` · ${tr("звучання порівняно")}` : ""}</span></span><button class="btn ${i === 0 ? "primary" : "ghost"} sm" data-open="${escapeHtml(p.pid)}">${tr("Відкрити")}</button></div>`).join("")}
       ${warn.length ? `<details class="muted small"><summary>${tr("Що замінено")} (${warn.length})</summary>${[...new Set(warn)].map((w) => `<div>${escapeHtml(tr(w))}</div>`).join("")}</details>` : ""}`;
     res.hidden = false;
     $$("[data-open]", res).forEach((b) => b.onclick = () => arrOpen(b.dataset.open, m, st));

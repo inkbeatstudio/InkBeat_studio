@@ -335,22 +335,56 @@ def _clean(ns: list, role: str, total: int, ppq: int) -> list:
 
 
 CANDIDATES = {"fast": 1, "studio": 4, "ultimate": 10}
+AUDIO_TOP = {"fast": 0, "studio": 2, "ultimate": 3}
+AUDIO_WEIGHT = 0.5
 
 
-def generate_best(req: dict, pool: list | None = None, candidates: int | None = None) -> dict:
+def generate_best(req: dict, pool: list | None = None, candidates: int | None = None, audio: bool = True, progress=None) -> dict:
     from . import novelty as NV
 
-    n = max(1, min(16, int(candidates or CANDIDATES.get(str(req.get("quality") or "studio"), 4))))
+    quality = str(req.get("quality") or "studio")
+    n = max(1, min(16, int(candidates or CANDIDATES.get(quality, 4))))
     base = plan(req)["seed"]
-    best, tried = None, []
+    tried, all_ = [], []
     for i in range(n):
         spec = generate(dict(req, seed=(base + i * 104729) & 0x7FFFFFFF))
         sc = NV.score(spec, pool or [])
         tried.append({"seed": spec["seed"], "total": sc["total"], "hook": sc["hook"], "novelty": sc["novelty"]})
-        if best is None or sc["total"] > best[1]["total"]:
-            best = (spec, sc)
+        all_.append((spec, sc))
+    best = max(all_, key=lambda x: x[1]["total"])
+    heard = []
+    k = min(len(all_), AUDIO_TOP.get(quality, 2)) if audio else 0
+    if k >= 2:
+        from . import audio_score as AS
+
+        top = sorted(all_, key=lambda x: -x[1]["total"])[:k]
+        res = []
+        for j, (sp, _) in enumerate(top):
+            if progress:
+                progress(j / k, f"Порівнюю звучання найкращих варіантів: {j + 1} з {k}…")
+            try:
+                r = AS.score_spec(sp)
+            except Exception:
+                r = None
+            if r is None:
+                res = []
+                break
+            res.append(r)
+        if res:
+            final = [(1 - AUDIO_WEIGHT) * sc["total"] + AUDIO_WEIGHT * float(r["score"]) for (_, sc), r in zip(top, res)]
+            j = max(range(k), key=lambda i: final[i])
+            best = top[j]
+            for (sp, _), r, f in zip(top, res, final):
+                heard.append({"seed": sp["seed"], "final": round(f, 4), **{key: float(v) for key, v in r.items() if key in ("score", "clarity", "low_end", "tilt", "contrast", "headroom", "peak")}})
     spec, sc = best
     spec["selection"] = {"candidates": tried, "chosen": spec["seed"], "hook": sc["hook"], "novelty": sc["novelty"], "contour": sc["contour"]}
+    if heard:
+        spec["selection"]["audio"] = heard
+        pk = next((h["peak"] for h in heard if h["seed"] == spec["seed"]), 0.0)
+        if pk > 0.98:
+            import math
+
+            spec["master_vol"] = round(20 * math.log10(0.89 / pk), 1)
     spec["signature"] = sc["sig"]
     return spec
 
