@@ -8,8 +8,8 @@ const LANG = (() => {
 })();
 const I18N = { on: LANG === "en" && typeof I18N_EN !== "undefined", cache: new Map(), rx: null, orig: new WeakMap() };
 const CYR = /[А-Яа-яІіЇїЄєҐґ]/;
-const UNITS = { "мс": "ms", "Гц": "Hz", "кГц": "kHz", "дБ": "dB", "пт": "st", "ц": "c", "с": "s", "хв": "min", "тактів": "bars", "такти": "bars", "такт": "bar", "нот": "notes", "ударів": "hits", "доріжок": "tracks", "дор.": "tr." };
-const UNIT_RX = /(\d[\d.,]*)\s*(мс|кГц|Гц|дБ|пт|хв|тактів|такти|такт|нот|ударів|доріжок|дор\.|ц|с)(?![\p{L}])/gu;
+const UNITS = { "мс": "ms", "Гц": "Hz", "кГц": "kHz", "дБ": "dB", "пт": "st", "ц": "c", "с": "s", "хв": "min", "тактів": "bars", "такти": "bars", "такт": "bar", "нот": "notes", "ударів": "hits", "доріжок": "tracks", "дор.": "tr.", "ГБ": "GB", "МБ": "MB", "КБ": "KB" };
+const UNIT_RX = /(\d[\d.,]*)\s*(мс|кГц|Гц|дБ|пт|хв|тактів|такти|такт|нот|ударів|доріжок|дор\.|ГБ|МБ|КБ|ц|с)(?![\p{L}])/gu;
 function setLang(l) {
   try {
     localStorage.setItem("inkbeat.lang", l);

@@ -138,3 +138,11 @@ def test_track_multiselect_wiring():
         assert k in ed
     assert "S.selTracks = new Set()" in (UI / "app.js").read_text(encoding="utf-8")
     assert "tk-stall" in (UI / "tasks.js").read_text(encoding="utf-8")
+
+
+def test_l10n_tool_and_menu_labels():
+    assert (ROOT / "tools" / "ui_l10n.py").exists()
+    lay = (UI / "layout.js").read_text(encoding="utf-8")
+    assert '"Вигляд": "View"' in lay and "b.textContent + \" ›\"" in lay
+    i18n = (UI / "i18n.js").read_text(encoding="utf-8")
+    assert '"ГБ": "GB"' in i18n and "ГБ|МБ|КБ" in i18n

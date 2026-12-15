@@ -272,7 +272,8 @@ const MENUS = {
 (function initMenubar() {
   const bar = document.createElement("nav");
   bar.className = "menubar";
-  bar.innerHTML = Object.keys(MENUS).map((k) => `<button data-menu="${k}">${k}</button>`).join("");
+  const label = (k) => LANG === "en" ? ({ "Вигляд": "View" }[k] || tr(k)) : k;
+  bar.innerHTML = Object.keys(MENUS).map((k) => `<button data-menu="${k}" data-notr>${escapeHtml(label(k))}</button>`).join("");
   const brand = $(".brand");
   brand.after(bar);
   const more = document.createElement("button");
@@ -293,7 +294,7 @@ const MENUS = {
   more.onclick = (e) => {
     e.stopPropagation();
     const r = more.getBoundingClientRect();
-    menu({ clientX: r.left, clientY: r.bottom + 4 }, hiddenMenus().map((b) => [b.dataset.menu + " ›", () => {
+    menu({ clientX: r.left, clientY: r.bottom + 4 }, hiddenMenus().map((b) => [b.textContent + " ›", () => {
       const items = MENUS[b.dataset.menu]();
       menu({ clientX: r.left, clientY: r.bottom + 4 }, items);
       const m = $("#ctxmenu");
