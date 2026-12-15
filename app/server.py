@@ -2056,6 +2056,7 @@ def songbuilder_generate():
     text = str(data.get("text") or "")[:20000]
     req = _arr_req(data)
     req["voice"] = str(data.get("voice") or "male")
+    req["harmony"] = data.get("harmony") is not False
     try:
         AR.plan(dict(req, seconds=60))
     except AR.SpecError as e:

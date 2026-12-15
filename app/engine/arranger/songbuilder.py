@@ -283,6 +283,33 @@ def build(text: str, req: dict, stress_table: dict | None = None) -> dict:
                            "notes": [{"id": f"{tid}_{i}", "start_tick": n[0], "duration_tick": n[1], "pitch": n[2], "velocity": n[3]} for i, n in enumerate(notes)],
                            "fx": MP.chain("lead", prof["arch"], ref), "mix": {"vol": mix["vol"], "pan": 0.0}, "sends": {"bus_rev": mix["rev"], "bus_dly": mix["dly"]},
                            "automation": {}, "glide": False})
+    if req.get("harmony", True):
+        spans = [(x["start_tick"], x["end_tick"]) for x in spec["sections"] if x["kind"] in ("chorus", "postchorus")]
+        scale = sorted(T.scale_pcs(spec["key"]["tonic"], spec["key"]["mode"]))
+        lo = RANGES.get(vrange, RANGES["male"])[0] - 5
+
+        def third_below(p0):
+            q, k = p0, 0
+            while k < 2 and q > 0:
+                q -= 1
+                if q % 12 in scale:
+                    k += 1
+            return q
+
+        hn = []
+        for n in notes:
+            if any(a <= n[0] < b for a, b in spans):
+                q = third_below(n[2])
+                if q >= lo:
+                    hn.append([n[0], n[1], q, max(40, int(n[3] * 0.72))])
+        if len(hn) >= 8:
+            hid = "arr_vocal_harm"
+            href = PR.gm(52, 0, "Choir Aahs")
+            hmix = dict(MP.ROLE_MIX["counter"])
+            spec["tracks"].append({"id": hid, "role": "counter", "name": "Бек-вокал (терція)", "color": "#f472b6", "instrument_ref": href,
+                                   "notes": [{"id": f"{hid}_{i}", "start_tick": n[0], "duration_tick": n[1], "pitch": n[2], "velocity": n[3]} for i, n in enumerate(hn)],
+                                   "fx": MP.chain("counter", prof["arch"], href), "mix": {"vol": hmix["vol"], "pan": 0.25}, "sends": {"bus_rev": hmix["rev"] + 3, "bus_dly": hmix["dly"]},
+                                   "automation": {}, "glide": False})
     spec["syl"] = {tid: syls}
     spec["lyrics"] = {"text": str(text), "voice": vrange, "sections": [{"kind": x["kind"], "bars": x["bars"], "lines": len(x.get("lines") or [])} for x in items]}
     spec["warnings"] = K.validate(spec)

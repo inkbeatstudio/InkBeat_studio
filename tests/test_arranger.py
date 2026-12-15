@@ -800,3 +800,17 @@ def test_accomp_variants_fit_melody():
     again = AC.accompany(_tune(), 110, 4, "Трап", seed=3)
     assert again == AC.accompany(_tune(), 110, 4, "Трап", seed=3)
     assert again["variants"][1]["parts"] != AC.accompany(_tune(), 110, 4, "Трап", seed=4)["variants"][1]["parts"]
+
+
+def test_songbuilder_backing_harmony():
+    from app.engine.arranger import songbuilder as SB
+
+    spec = SB.build(SB_TEXT, {"preset": "Поп", "seed": 7, "voice": "female"})
+    main = {n["start_tick"]: n["pitch"] for n in next(t for t in spec["tracks"] if t["id"] == "arr_vocal")["notes"]}
+    harm = next(t for t in spec["tracks"] if t["id"] == "arr_vocal_harm")
+    chorus = [(s["start_tick"], s["end_tick"]) for s in spec["sections"] if s["kind"] == "chorus"]
+    assert harm["role"] == "counter" and len(harm["notes"]) >= 8
+    assert all(main[n["start_tick"]] - n["pitch"] in (3, 4) for n in harm["notes"])
+    assert all(any(a <= n["start_tick"] < b for a, b in chorus) for n in harm["notes"])
+    off = SB.build(SB_TEXT, {"preset": "Поп", "seed": 7, "voice": "female", "harmony": False})
+    assert not any(t["id"] == "arr_vocal_harm" for t in off["tracks"])

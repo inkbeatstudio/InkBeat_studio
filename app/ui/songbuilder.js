@@ -33,6 +33,7 @@ function openSongBuilder(prefill) {
           <option value="male" ${voice === "male" ? "selected" : ""}>Чоловічий</option>
           <option value="female" ${voice === "female" ? "selected" : ""}>Жіночий</option>
           <option value="high_female" ${voice === "high_female" ? "selected" : ""}>Високий жіночий</option></select></label>
+        <label class="pol-ok" data-hint="У приспіві додається доріжка бек-вокалу терцією нижче основної мелодії (звук хору)"><input type="checkbox" id="sb-harm" ${UIP.sbHarm === false ? "" : "checked"}> Бек-вокал у приспіві</label>
         <label>Темп <input id="sb-bpm" type="number" min="50" max="200" placeholder="авто" style="width:80px"></label>
         <label>Тональність <input id="sb-key" placeholder="авто" style="width:110px" data-hint="Наприклад: A minor, C major, Ре мінор"></label>
       </div>
@@ -47,8 +48,9 @@ function openSongBuilder(prefill) {
     SBLD.style = i;
     SBLD.voice = $("#sb-voice", m).value;
     UIP.sbVoice = SBLD.voice;
+    UIP.sbHarm = $("#sb-harm", m).checked;
     saveUI();
-    return { text: ta.value, preset: styles.length ? SG_PRESETS[i].n : null, voice: SBLD.voice, bpm: +$("#sb-bpm", m).value || null, key: $("#sb-key", m).value.trim() || null, title: (ta.value.split(/\n/).find((l) => l.trim() && !/^[\[(]?\s*(куплет|приспів|бридж|брідж|verse|chorus|bridge|інтро|intro|аутро|outro)/i.test(l.trim())) || "").trim().slice(0, 60) };
+    return { text: ta.value, preset: styles.length ? SG_PRESETS[i].n : null, voice: SBLD.voice, harmony: $("#sb-harm", m).checked, bpm: +$("#sb-bpm", m).value || null, key: $("#sb-key", m).value.trim() || null, title: (ta.value.split(/\n/).find((l) => l.trim() && !/^[\[(]?\s*(куплет|приспів|бридж|брідж|verse|chorus|bridge|інтро|intro|аутро|outro)/i.test(l.trim())) || "").trim().slice(0, 60) };
   };
   m.onclick = async (e) => {
     const b = e.target.closest("[data-sb]");

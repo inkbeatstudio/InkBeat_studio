@@ -153,7 +153,15 @@ function kitSynth(ctx, out, kit, note, vel, t0, pad) {
     const g = ctx.createGain(); s.connect(f);
     if (type === "highpass") { const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = Math.min(16e3, Math.max(freq * 1.9, 8e3)) * tune; lp.Q.value = 0.5; f.connect(lp); lp.connect(g); } else f.connect(g);
     g.connect(dest);
-    env(g, gain, dur, at);
+    const hatLike = type === "highpass" && freq >= 6000;
+    if (hatLike) {
+      const bp = ctx.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = Math.min(12e3, freq * 1.05) * tune; bp.Q.value = 0.9;
+      const hp = ctx.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = freq * 0.8 * tune; hp.Q.value = 0.7;
+      const mg = ctx.createGain(); bp.connect(hp); hp.connect(mg); mg.connect(dest);
+      for (const hz of [205.3, 304.4, 369.6, 522.7, 540, 800]) { const o = ctx.createOscillator(); o.type = "square"; o.frequency.value = hz * 1.5 * tune; o.connect(bp); o.start(t0); o.stop(t0 + len); }
+      env(mg, gain * 0.45, dur * 0.85, at);
+    }
+    env(g, hatLike ? gain * 0.6 : gain, dur, at);
     s.start(t0); s.stop(t0 + len);
   };
   const tone = (f0, f1, dur, gain, type = "sine", sweep = 0.6, drive = 0) => {
