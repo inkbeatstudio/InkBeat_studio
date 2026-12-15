@@ -734,6 +734,20 @@ function renderMixerDock() {
   };
   $$(".mx-ch", el).forEach((box) => {
     const R = resolve(box.dataset.ch);
+    box.oncontextmenu = (e) => {
+      if (e.target.closest("input")) return;
+      e.preventDefault();
+      if (R.k === "trk") { const t = findT(R.id); if (t) return trackMenu(t, e); }
+      const click = (sel) => () => { const b = box.querySelector(sel); if (b) b.click(); };
+      const items = [
+        [`${R.m.mute ? tr("Увімкнути звук") : tr("Вимкнути звук")} (M)`, click("[data-mute]")],
+        [tr("Гучність 0 дБ"), () => { pushUndo("гучність"); R.m.vol = 0; applyGains(); afterEdit(); renderDock(); }],
+        [tr("Панорама по центру"), () => { pushUndo("панорама"); R.m.pan = 0; applyGains(); afterEdit(); renderDock(); }],
+        [tr("Ефекти") + "…", click("[data-fx]")],
+      ];
+      if (R.k === "bus") items.push(null, [tr("Перейменувати шину") + "…", click("[data-ren]")], [tr("Видалити шину"), click("[data-del]"), "danger"]);
+      menu(e, items);
+    };
     const vol = $("[data-vol]", box), pan = $("[data-pan]", box);
     vol.oninput = () => {
       R.m.vol = +vol.value;

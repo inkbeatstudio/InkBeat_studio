@@ -446,12 +446,34 @@ async function loadProjects() {
     c.innerHTML = `<h4>${escapeHtml(p.title)}</h4><div class="meta">${p.created} · ${fmtTime(p.duration)}</div>
       <div class="stats"><span>${p.bpm.toFixed(1)} BPM</span><span>${escapeHtml(p.key)}</span><span>${p.tracks} дор.</span></div>
       <button class="del" title="Видалити"><svg viewBox="0 0 24 24" width="14" height="14"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
+    c.tabIndex = 0;
+    c.setAttribute("role", "button");
+    c.setAttribute("aria-label", p.title);
     c.onclick = () => openProject(p.id);
-    c.querySelector(".del").onclick = async (e) => {
-      e.stopPropagation();
+    const del = async () => {
       if (!await inkConfirm("Підтвердження", "<p>" + escapeHtml(`Видалити проєкт «${p.title}» разом зі стемами?`) + "</p>", "Видалити", true)) return;
       await api.del("/api/project/" + p.id);
       loadProjects();
+    };
+    c.querySelector(".del").onclick = (e) => {
+      e.stopPropagation();
+      del();
+    };
+    c.onkeydown = (e) => {
+      if (e.target !== c) return;
+      if (e.key === "Enter" || e.key === " ") openProject(p.id);
+      else if (e.key === "Delete") del();
+      else return;
+      e.preventDefault();
+    };
+    c.oncontextmenu = (e) => {
+      e.preventDefault();
+      menu(e, [
+        [tr("Відкрити") + " (Enter)", () => openProject(p.id)],
+        [tr("Показати в папці"), () => api.post(`/api/project/${encodeURIComponent(p.id)}/reveal`, {}).catch((x) => toast(x.message, true))],
+        null,
+        [tr("Видалити проєкт…") + " (Delete)", del, "danger"],
+      ]);
     };
     box.appendChild(c);
   }

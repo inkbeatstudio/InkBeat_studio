@@ -105,3 +105,18 @@ def test_welcome_flow_and_postcreate_wiring():
     en = (UI / "i18n_en.js").read_text(encoding="utf-8")
     texts = set(re.findall(r'tr\("([^"]+)"\)', flow))
     assert [t for t in texts if f'"{t}":' not in en] == []
+
+
+def test_context_menus_and_keyboard_wiring():
+    notes = (UI / "notes.js").read_text(encoding="utf-8")
+    for k in ("PR_CLIP", "pasteAt", "dupSel", "nudge", "noteMenu", "redo()"):
+        assert k in notes
+    ed = (UI / "editor.js").read_text(encoding="utf-8")
+    for k in ("function fxSlotMenu", "function fxSlotOp", 'setAttribute("role", "menu")', 'setAttribute("role", "menuitem")'):
+        assert k in ed
+    assert "box.oncontextmenu" in (UI / "mixing.js").read_text(encoding="utf-8")
+    app = (UI / "app.js").read_text(encoding="utf-8")
+    assert "c.oncontextmenu" in app and "c.tabIndex = 0" in app
+    assert 'sec.addEventListener("contextmenu"' in (UI / "home.js").read_text(encoding="utf-8")
+    mods = (UI / "modules.js").read_text(encoding="utf-8")
+    assert "const first = busy();" in mods

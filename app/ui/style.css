@@ -2544,3 +2544,8 @@ body.hm-on.hm-an .hm-anback { display: flex; }
 .tips-bar .tips-act { display: flex; gap: 6px; align-items: center; flex: none; }
 .tips-bar.tips-high .tips-k { color: var(--warn, #f5a524); }
 .pc-bar .pc-stats { margin-left: 6px; }
+.ctxmenu button:focus-visible { background: #2a2f3b; outline: 1px solid var(--amber); outline-offset: -1px; }
+.ctxmenu .ctx-info { font-size: 11px; color: var(--muted); pointer-events: none; white-space: normal; }
+.pcard:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.rack-list .slot:focus-visible { outline: 2px solid var(--amber); outline-offset: -2px; }
+.mx-ch:focus-within { box-shadow: 0 0 0 1px var(--line2) inset; }

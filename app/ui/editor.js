@@ -353,6 +353,26 @@ function menu(e, items) {
   const m = document.createElement("div");
   m.className = "ctxmenu";
   m.id = "ctxmenu";
+  m.setAttribute("role", "menu");
+  m.tabIndex = -1;
+  const back = document.activeElement;
+  m.addEventListener("keydown", (ev) => {
+    const bs = [...m.querySelectorAll("button:not(.ctx-info)")];
+    const i = bs.indexOf(document.activeElement);
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+      ev.preventDefault();
+      const n = bs.length;
+      if (n) bs[(i + (ev.key === "ArrowDown" ? 1 : -1) + n) % n].focus();
+    } else if (ev.key === "Home" || ev.key === "End") {
+      ev.preventDefault();
+      if (bs.length) bs[ev.key === "Home" ? 0 : bs.length - 1].focus();
+    } else if (ev.key === "Escape" || ev.key === "Tab") {
+      ev.preventDefault();
+      closeMenu();
+      if (back && back.focus) back.focus();
+    } else return;
+    ev.stopPropagation();
+  });
   for (const it of items) {
     if (!it) {
       m.appendChild(Object.assign(document.createElement("hr")));
@@ -360,7 +380,9 @@ function menu(e, items) {
     }
     const b = document.createElement("button");
     b.textContent = it[0];
+    b.setAttribute("role", "menuitem");
     if (it[2]) b.className = it[2];
+    if (it[2] === "ctx-info") b.tabIndex = -1;
     b.onclick = () => {
       closeMenu();
       it[1]();
@@ -376,6 +398,8 @@ function menu(e, items) {
   r = m.getBoundingClientRect();
   m.style.left = Math.max(8, Math.min(e.clientX, innerWidth - r.width - 8)) + "px";
   m.style.top = Math.max(8, Math.min(e.clientY, innerHeight - r.height - 8)) + "px";
+  const first = m.querySelector("button:not(.ctx-info)");
+  if (first) first.focus({ preventScroll: true });
   setTimeout(() => document.addEventListener("mousedown", closeMenuOutside), 0);
 }
 function closeMenuOutside(e) {
@@ -1292,7 +1316,7 @@ function renderFxTab(el, T) {
   el.innerHTML = `${stripHTML(T)}
     <div class="rack">
       <div class="rack-head"><b>Ланцюжок ефектів</b><span class="muted small">звук іде згори вниз</span></div>
-      <div class="rack-list" id="rack-list">${list.map((f2, i) => `<div class="slot ${S.selFx === f2.id ? "sel" : ""} ${f2.on ? "" : "bypass"}" data-id="${f2.id}" draggable="true" data-hint="Клік — відкрити; перетягніть, щоб змінити порядок; кружечок — увімкнути/вимкнути">
+      <div class="rack-list" id="rack-list">${list.map((f2, i) => `<div class="slot ${S.selFx === f2.id ? "sel" : ""} ${f2.on ? "" : "bypass"}" data-id="${f2.id}" draggable="true" tabindex="0" role="button" data-hint="Клік — відкрити; перетягніть, щоб змінити порядок; кружечок — увімкнути/вимкнути">
         <button class="pwr ${f2.on ? "on" : ""}" data-pwr="${f2.id}" title="Увімк./вимк.">⏻</button><i style="background:${Plugins.FX[f2.type].color}"></i>
         <span>${i + 1}. ${escapeHtml(Plugins.FX[f2.type].name)}</span><em>${escapeHtml(f2.preset || "")}</em><button class="x" data-del="${f2.id}" title="Прибрати">×</button></div>`).join("") || `<div class="rack-empty">Ефектів ще немає.<br>Додайте окремий ефект або готовий ланцюжок.</div>`}</div>
       <button class="btn primary sm wide" id="fx-add" data-hint="Відкрити бібліотеку ефектів з описами">＋ Додати ефект</button>
@@ -1326,6 +1350,24 @@ function renderFxTab(el, T) {
       S.selFx = s.dataset.id;
       renderDock();
     };
+    s.oncontextmenu = (e) => {
+      e.preventDefault();
+      fxSlotMenu(e, T, s.dataset.id);
+    };
+    s.onkeydown = (e) => {
+      const i = T.m.fx.findIndex((x) => x.id === s.dataset.id);
+      if (e.key === "Enter" || e.key === " ") { S.selFx = s.dataset.id; renderDock(); }
+      else if (e.key === "Delete" || e.key === "Backspace") fxSlotOp(T, s.dataset.id, "del");
+      else if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) fxSlotOp(T, s.dataset.id, e.key === "ArrowUp" ? "up" : "down");
+      else if (e.key === "ArrowUp" || e.key === "ArrowDown") { const n = s.parentElement.children[i + (e.key === "ArrowUp" ? -1 : 1)]; if (n && n.focus) n.focus(); }
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") fxSlotOp(T, s.dataset.id, "copy");
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v") fxSlotOp(T, s.dataset.id, "paste");
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d") fxSlotOp(T, s.dataset.id, "dup");
+      else if (e.key.toLowerCase() === "b" && !e.ctrlKey && !e.metaKey) fxSlotOp(T, s.dataset.id, "pwr");
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
     s.ondragstart = (e) => e.dataTransfer.setData("text/plain", s.dataset.id);
     s.ondragover = (e) => e.preventDefault();
     s.ondrop = (e) => {
@@ -1341,6 +1383,44 @@ function renderFxTab(el, T) {
   const f = list.find((x) => x.id === S.selFx);
   if (f) renderPlugin($("#plug"), T, f);
   else $("#plug").innerHTML = `<div class="plug-empty"><h4>Як працюють ефекти</h4><p>Кожна доріжка має свій ланцюжок: звук проходить через ефекти по черзі. Ефекти діють тільки на цю доріжку.</p><p>Типовий порядок: <b>Еквалайзер → Компресор → Сатурація → Дилей → Ревер</b>.</p><p>Що чути одразу — під час відтворення. В експорт піде точно те, що ви чуєте (у повній якості).</p></div>`;
+}
+const FX_CLIP = { fx: null };
+function fxClone(f) {
+  return Object.assign(Plugins.newFx(f.type, null), { params: JSON.parse(JSON.stringify(f.params)), on: f.on !== false, preset: f.preset || null });
+}
+function fxSlotOp(T, id, op) {
+  const list = T.m.fx, i = list.findIndex((x) => x.id === id), f = list[i];
+  if (!f) return;
+  const focus = (fid) => setTimeout(() => { const el = document.querySelector(`.slot[data-id="${fid}"]`); if (el) el.focus(); }, 0);
+  if (op === "copy") { FX_CLIP.fx = fxClone(f); return toast(`${tr("Ефект скопійовано")}: ${Plugins.FX[f.type].name}`); }
+  if (op === "paste" && !FX_CLIP.fx) return toast(tr("Спершу скопіюйте ефект (Ctrl+C на ефекті)."));
+  if ((op === "up" && i === 0) || (op === "down" && i === list.length - 1)) return;
+  pushUndo({ pwr: "ефект увімк./вимк.", dup: "дублювати ефект", up: "порядок ефектів", down: "порядок ефектів", paste: "вставити ефект", del: "прибрати ефект" }[op]);
+  let sel = id;
+  if (op === "pwr") f.on = !f.on;
+  if (op === "dup") { const c = fxClone(f); list.splice(i + 1, 0, c); sel = c.id; }
+  if (op === "paste") { const c = fxClone(FX_CLIP.fx); list.splice(i + 1, 0, c); sel = c.id; }
+  if (op === "up" || op === "down") { const j = op === "up" ? i - 1 : i + 1; [list[i], list[j]] = [list[j], list[i]]; }
+  if (op === "del") { list.splice(i, 1); sel = (list[Math.min(i, list.length - 1)] || {}).id || null; }
+  S.selFx = sel;
+  afterEdit(true);
+  if (sel) focus(sel);
+}
+function fxSlotMenu(e, T, id) {
+  const list = T.m.fx, i = list.findIndex((x) => x.id === id), f = list[i];
+  if (!f) return;
+  menu(e, [
+    [tr("Відкрити") + " (Enter)", () => { S.selFx = id; renderDock(); }],
+    [(f.on ? tr("Вимкнути") : tr("Увімкнути")) + " (B)", () => fxSlotOp(T, id, "pwr")],
+    null,
+    [tr("Дублювати") + " (Ctrl+D)", () => fxSlotOp(T, id, "dup")],
+    [tr("Копіювати") + " (Ctrl+C)", () => fxSlotOp(T, id, "copy")],
+    FX_CLIP.fx ? [`${tr("Вставити після")}: ${Plugins.FX[FX_CLIP.fx.type].name} (Ctrl+V)`, () => fxSlotOp(T, id, "paste")] : null,
+    i > 0 ? [tr("Вище в ланцюжку") + " (Alt+↑)", () => fxSlotOp(T, id, "up")] : null,
+    i < list.length - 1 ? [tr("Нижче в ланцюжку") + " (Alt+↓)", () => fxSlotOp(T, id, "down")] : null,
+    null,
+    [tr("Прибрати") + " (Delete)", () => fxSlotOp(T, id, "del"), "danger"],
+  ].filter((x, k, a) => x !== null || a[k - 1] !== null));
 }
 function renderPlugin(el, T, f) {
   const def = Plugins.FX[f.type], i = T.m.fx.indexOf(f), st = liveStrip(T);

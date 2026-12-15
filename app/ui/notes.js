@@ -15,6 +15,9 @@ function notesChanged() {
   renderHeads();
   draw();
 }
+const PR_CLIP = { notes: [] };
+document.addEventListener("mousedown", (e) => { if (!e.target.closest || !e.target.closest("#pr-cv, #ctxmenu")) PR.kbd = false; }, true);
+document.addEventListener("focusin", (e) => { if (e.target && e.target.id !== "pr-cv" && !e.target.closest("#ctxmenu")) PR.kbd = false; });
 const PR = { ppb: 48, x0: 0, top: 84, rowH: 11, tool: "draw", snap: 0.25, sel: new Set(), lastLen: 0.5, tid: null, lane: "vel" };
 const CC_LANES = { vel: ["Гучність нот", "Сила (гучність) кожної ноти"], "64": ["Педаль сустейну", "Педаль: поки натиснута — ноти звучать далі. Малюйте вгорі — натиснута, внизу — відпущена"], "1": ["Модуляція (вібрато)", "Колесо модуляції: глибина вібрато"], pb: ["Pitch bend", "Плавне підтягування висоти: вгору — вище, вниз — нижче (±2 півтони)"] };
 function renderNotesTab(el, T) {
@@ -29,6 +32,7 @@ function renderNotesTab(el, T) {
     } else { PR.top = 84; PR.x0 = Math.max(0, S.playBeat - 1); }
   }
   const drums = t.is_drums;
+  const hadFocus = PR.kbd && (!document.activeElement || document.activeElement === document.body || document.activeElement.id === "pr-cv");
   el.innerHTML = `${stripHTML(T)}<div class="pr">
     <div class="pr-tools">
       <div class="seg small"><button data-prt="draw" class="${PR.tool === "draw" ? "active" : ""}" data-hint="Олівець: клік по порожньому місцю — нова нота (тягніть, щоб задати довжину)">Олівець</button><button data-prt="select" class="${PR.tool === "select" ? "active" : ""}" data-hint="Виділення: обведіть рамкою кілька нот">Виділення</button></div>
@@ -53,10 +57,12 @@ function renderNotesTab(el, T) {
       <button class="btn ghost sm" id="pr-reset" data-hint="Скасувати всі ручні зміни нот і повернути розпізнані">Скинути</button>
     </div>
     <canvas id="pr-cv" tabindex="0"></canvas>
-    <div class="muted small pr-help">Клік — нота · тягніть — посунути · правий край — довжина · правий клік — видалити · низ — гучність (тягніть) · коліщатко — вгору/вниз, Shift — вліво/вправо, Ctrl — масштаб · клавіатура зліва — послухати${drums ? " · рядки — звуки барабанів (General MIDI)" : ""}</div>
+    <div class="muted small pr-help">Клік — нота · тягніть — посунути · правий край — довжина · правий клік — видалити, Shift + правий клік або правий клік по порожньому — меню · Ctrl+C / Ctrl+V / Ctrl+D — копіювати, вставити, дублювати · ← / → — зсунути (Shift — на такт) · Q — квантувати · низ — гучність (тягніть) · коліщатко — вгору/вниз, Shift — вліво/вправо, Ctrl — масштаб · клавіатура зліва — послухати${drums ? " · рядки — звуки барабанів (General MIDI)" : ""}</div>
   </div>`;
   bindStrip(T);
   const cv = $("#pr-cv");
+  if (hadFocus) setTimeout(() => cv.focus({ preventScroll: true }), 0);
+  cv.addEventListener("focus", () => { PR.kbd = true; });
   const KB = 46, VEL = PR.lane === "vel" ? 46 : 78, RUL = 16;
   const lane = PR.lane;
   const ccEv = (make) => { const m = mt(t.id); if (!m.cc && make) m.cc = {}; return m.cc ? (m.cc[lane] || (make ? (m.cc[lane] = []) : null)) : null; };
@@ -261,10 +267,75 @@ function renderNotesTab(el, T) {
     };
     window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
   };
+  const selIdx = () => [...PR.sel].sort((a, b) => a - b);
+  const copySel = () => {
+    const ns = editableNotes(t), idx = selIdx();
+    if (!idx.length) return false;
+    const a = Math.min(...idx.map((i) => ns[i][0]));
+    PR_CLIP.notes = idx.map((i) => ns[i].map((v, k) => k === 0 ? v - a : v));
+    return true;
+  };
+  const pasteAt = (b0, label) => {
+    if (!PR_CLIP.notes.length) return toast(tr("Буфер нот порожній: виділіть ноти й натисніть Ctrl+C."));
+    commitUndo(label || "вставлення нот");
+    const ns = editableNotes(t), add = PR_CLIP.notes.map((n) => n.map((v, k) => k === 0 ? v + b0 : k === 2 ? hmLockP(v, drums) : v));
+    ns.push(...add);
+    ns.sort((a, b) => a[0] - b[0] || a[2] - b[2]);
+    PR.sel = new Set(add.map((n) => ns.indexOf(n)));
+    notesChanged(); paint();
+  };
+  const dupSel = () => {
+    const ns = editableNotes(t), idx = selIdx();
+    if (!idx.length) return;
+    const a = Math.min(...idx.map((i) => ns[i][0])), z = Math.max(...idx.map((i) => ns[i][0] + ns[i][1])), g = PR.snap || 0.25;
+    const len = Math.max(g, Math.ceil((z - a) / g - 1e-6) * g);
+    copySel();
+    pasteAt(a + len, "дублювання нот");
+  };
+  const nudge = (d) => {
+    const ns = editableNotes(t), idx = selIdx();
+    if (!idx.length) return;
+    const lo = Math.min(...idx.map((i) => ns[i][0]));
+    const dd = Math.max(d, -lo);
+    if (!dd) return;
+    commitUndo("зсув нот");
+    idx.forEach((i) => { ns[i][0] += dd; });
+    sortKeep(); notesChanged(); paint();
+  };
+  const velSel = (f) => {
+    const ns = editableNotes(t), idx = PR.sel.size ? selIdx() : ns.map((_, i) => i);
+    if (!idx.length) return;
+    commitUndo("гучність нот");
+    idx.forEach((i) => { ns[i][3] = Math.max(0.05, Math.min(1, Math.round((ns[i][3] == null ? 0.8 : ns[i][3]) * f * 100) / 100)); });
+    notesChanged(); paint();
+  };
+  const noteMenu = (e, b0) => {
+    const n = PR.sel.size;
+    menu(e, [
+      [`${tr("Вставити тут")} (Ctrl+V)`, () => pasteAt(b0)],
+      [`${tr("Виділити всі ноти")} (Ctrl+A)`, () => { PR.sel = new Set(notes().map((_, i) => i)); paint(); }],
+      null,
+      n ? [`${tr("Копіювати")} (Ctrl+C) · ${n}`, () => { copySel(); toast(`${tr("Скопійовано нот")}: ${n}`); }] : null,
+      n ? [`${tr("Дублювати після виділення")} (Ctrl+D)`, dupSel] : null,
+      [`${tr("Квантувати")} (Q)`, () => $("#pr-q").click()],
+      [tr("Легато"), () => $("#pr-legato").click()],
+      [`${tr("На октаву вище")} (Shift+↑)`, () => transpose(12)],
+      [`${tr("На октаву нижче")} (Shift+↓)`, () => transpose(-12)],
+      [tr("Тихіше на 20 %"), () => velSel(0.8)],
+      [tr("Гучніше на 20 %"), () => velSel(1.25)],
+      n ? [`${tr("Видалити виділені")} (Delete) · ${n}`, delSel] : null,
+      null,
+      [tr("Правий клік по ноті видаляє її; Shift + правий клік — це меню"), () => {}, "ctx-info"],
+    ].filter((x, i, a) => x !== null || (a[i - 1] !== null && i > 0)));
+  };
   cv.oncontextmenu = (e) => {
     e.preventDefault();
     const r = cv.getBoundingClientRect(), h = hit(e.clientX - r.left, e.clientY - r.top);
-    if (!h) return;
+    const b0 = snapv(Math.max(0, xb(e.clientX - r.left)), e.altKey);
+    if (!h || e.shiftKey) {
+      if (h && !PR.sel.has(h.i)) { PR.sel = new Set([h.i]); paint(); }
+      return noteMenu(e, b0);
+    }
     commitUndo("видалення ноти");
     const ns = editableNotes(t);
     const del = PR.sel.has(h.i) ? [...PR.sel] : [h.i];
@@ -298,7 +369,14 @@ function renderNotesTab(el, T) {
     else if (k === "ArrowUp") transpose(e.shiftKey ? 12 : 1);
     else if (k === "ArrowDown") transpose(e.shiftKey ? -12 : -1);
     else if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === "a") { PR.sel = new Set(notes().map((_, i) => i)); paint(); }
+    else if ((e.ctrlKey || e.metaKey) && (k.toLowerCase() === "y" || (e.shiftKey && k.toLowerCase() === "z"))) { redo(); }
     else if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === "z") { undo(); }
+    else if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === "c") { if (copySel()) toast(`${tr("Скопійовано нот")}: ${PR.sel.size}`); }
+    else if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === "x") { if (copySel()) delSel(); }
+    else if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === "v") { pasteAt(snapv(S.playBeat)); }
+    else if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === "d") { dupSel(); }
+    else if (k === "ArrowLeft" || k === "ArrowRight") nudge((k === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? S.B.timing.bpb : PR.snap || 0.25));
+    else if (!e.ctrlKey && !e.metaKey && !e.altKey && k.toLowerCase() === "q") $("#pr-q").click();
     else if (k === "Escape") { PR.sel = new Set(); paint(); }
     else if (k === " ") { S.playing ? stopPlay() : play(); }
     else return;

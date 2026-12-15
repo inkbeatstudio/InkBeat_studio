@@ -230,6 +230,20 @@ function homeBuild() {
     UIP.hmInst = { ...(UIP.hmInst || {}), genre: $("#hm-genre", sec).value, dur: +$("#hm-dur", sec).value, bpm: $("#hm-bpm", sec).value, key: $("#hm-key", sec).value, seed: $("#hm-seed", sec).value };
     saveUI();
   });
+  sec.addEventListener("contextmenu", (e) => {
+    const row = e.target.closest(".hm-proj");
+    if (!row) return;
+    e.preventDefault();
+    const pid = row.dataset.pid, pinned = (UIP.pins || []).includes(pid);
+    const run = (k) => () => { const b = row.querySelector(`[data-k="${k}"]`); if (b) b.click(); };
+    menu(e, [
+      [tr("Відкрити"), run("open")],
+      [pinned ? tr("Відкріпити") : tr("Закріпити вгорі"), run("pin")],
+      [tr("Показати в папці"), run("folder")],
+      null,
+      [tr("Прибрати зі списку"), run("hide")],
+    ]);
+  });
   sec.addEventListener("click", async (e) => {
     const b = e.target.closest("button");
     if (!b) return;
