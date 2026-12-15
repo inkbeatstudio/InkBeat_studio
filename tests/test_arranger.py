@@ -814,3 +814,33 @@ def test_songbuilder_backing_harmony():
     assert all(any(a <= n["start_tick"] < b for a, b in chorus) for n in harm["notes"])
     off = SB.build(SB_TEXT, {"preset": "Поп", "seed": 7, "voice": "female", "harmony": False})
     assert not any(t["id"] == "arr_vocal_harm" for t in off["tracks"])
+
+
+def test_generate_respects_manual_automation(monkeypatch):
+    from app.engine.arranger import audio_score as AS
+
+    calls = []
+    real = AS.balance
+    monkeypatch.setattr(AS, "balance", lambda spec, pdir: calls.append(1) or real(spec, pdir))
+    c = _client()
+    for flag, want in ((False, 0), (True, 1)):
+        calls.clear()
+        job = c.post("/api/arrange/generate", json={"preset": "Трап", "seconds": 20, "seed": 5, "quality": "fast", "history": False, "auto_balance": flag}, headers=OWN).get_json()["job"]
+        res = _wait(c, job)
+        assert res["status"] == "done", res.get("error")
+        assert len(calls) == want
+
+
+def test_workmode_wiring():
+    ui = ROOT / "app" / "ui"
+    idx = (ui / "index.html").read_text(encoding="utf-8")
+    assert idx.index("/ui/songflow.js") < idx.index("/ui/workmode.js")
+    js = (ui / "workmode.js").read_text(encoding="utf-8")
+    assert "//" not in js.replace("://", "") and "/*" not in js
+    for k in ("auto_balance", "autoLevel", "perfProfile", "setPerfProfile", "tipsRender", "wmAfterRecord", "saveTake", "saveAllTakes", "prAnalyse"):
+        assert k in js
+    en = (ui / "i18n_en.js").read_text(encoding="utf-8")
+    texts = set(re.findall(r'tr\("([^"]+)"\)', js))
+    for m in re.finditer(r'\["\w+", "([^"]+)", "([^"]+)"\]', js):
+        texts |= {m.group(1), m.group(2)}
+    assert [t for t in texts if f'"{t}":' not in en] == []

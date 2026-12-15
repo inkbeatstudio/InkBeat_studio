@@ -1998,6 +1998,8 @@ def arrange_generate():
                 spec = AR.generate_best(r, pool + sigs, cand, progress=lambda f, m, b=base, p=pre: progress(b + (0.02 + 0.12 * f) / n, p + m))
                 sigs.append(spec["signature"])
                 progress(base + 0.15 / n, pre + "Партії готові, перевіряю ноти…")
+                if data.get("auto_balance") is False:
+                    spec["auto_balance"] = False
                 res = AD.commit(spec, lambda f, m=None: progress(base + (0.15 + 0.85 * f) / n, pre + (m or "")))
                 sel = spec.get("selection") or {}
                 res.update(title=spec["title"], seed=spec["seed"], genre=spec["genre_name"], bpm=spec["bpm"], key=spec["key"]["name"], seconds=spec["actual_seconds"],
@@ -2071,6 +2073,8 @@ def songbuilder_generate():
             progress(0.15, "Складаю інструментал під форму тексту…")
             spec = SB.build(text, req, table)
             progress(0.4, "Мелодія для голосу готова, створюю проєкт…")
+            if data.get("auto_balance") is False:
+                spec["auto_balance"] = False
             res = AD.commit(spec, lambda f, m=None: progress(0.4 + 0.6 * f, m or ""))
             res.update(title=spec["title"], seed=spec["seed"], genre=spec["genre_name"], bpm=spec["bpm"], key=spec["key"]["name"], seconds=spec["actual_seconds"],
                        syllables=len(next(iter(spec["syl"].values()))))

@@ -119,6 +119,7 @@ function homeAnalyzeBack() {
   if (v) v.scrollTop = 0;
 }
 const HM_MOODS = [["", "Будь-який"], ["енергійний", "Енергійний"], ["спокійний", "Спокійний"], ["радісний", "Радісний"], ["сумний", "Сумний"], ["темний", "Темний"], ["мрійливий", "Мрійливий"]];
+const HM_KEYS = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"].flatMap((n) => [n + " major", n + " minor"]);
 const HM_DUR = [[60, "1 хв"], [90, "1,5 хв"], [120, "2 хв"], [180, "3 хв"]];
 function homeInstHtml() {
   const st = UIP.hmInst || {};
@@ -127,6 +128,7 @@ function homeInstHtml() {
     <label>${escapeHtml(tr("Жанр"))}<select id="hm-genre"><option value="">${escapeHtml(tr("Будь-який"))}</option>${names.map((n) => `<option value="${escapeHtml(n)}" ${st.genre === n ? "selected" : ""}>${escapeHtml(tr(n))}</option>`).join("")}</select></label>
     <div class="hm-moods" role="radiogroup" aria-label="${escapeHtml(tr("Настрій"))}"><span class="muted small">${escapeHtml(tr("Настрій"))}</span>${HM_MOODS.map(([k, l]) => `<button class="chip ${(st.mood || "") === k ? "on" : ""}" data-mood="${k}" role="radio" aria-checked="${(st.mood || "") === k}">${escapeHtml(tr(l))}</button>`).join("")}</div>
     <label>${escapeHtml(tr("Тривалість"))}<select id="hm-dur">${HM_DUR.map(([v, l]) => `<option value="${v}" ${(st.dur || 120) === v ? "selected" : ""}>${escapeHtml(tr(l))}</option>`).join("")}</select></label>
+    <div class="hm-pro lvl-pro-block"><label>BPM<input type="number" id="hm-bpm" min="40" max="220" step="1" placeholder="${escapeHtml(tr("авто"))}" value="${st.bpm || ""}"></label><label>${escapeHtml(tr("Тональність"))}<select id="hm-key"><option value="">${escapeHtml(tr("авто"))}</option>${HM_KEYS.map((k) => `<option value="${k}" ${st.key === k ? "selected" : ""}>${k}</option>`).join("")}</select></label><label>Seed<input type="number" id="hm-seed" min="0" step="1" placeholder="${escapeHtml(tr("випадковий"))}" value="${st.seed != null && st.seed !== "" ? st.seed : ""}"></label></div>
     <div class="hm-inst-act"><button class="btn primary" data-k="inst-go">${escapeHtml(tr("Створити"))}</button><button class="btn ghost sm" data-k="inst-adv" data-hint="${escapeHtml(tr("Темп, тональність, розмір, партії, якість, кількість варіантів і звук"))}">${escapeHtml(tr("Розширені налаштування…"))}</button></div>
     <div class="hm-inst-run" id="hm-run" hidden><div class="hm-bar"><i></i></div><span class="small" id="hm-run-t"></span><button class="btn ghost sm" data-k="inst-stop">${escapeHtml(tr("Скасувати"))}</button></div>`;
 }
@@ -153,7 +155,7 @@ async function homeRunArrange(req) {
     }
     const p = j.result.projects[0];
     const prev = HMJ.last;
-    HMJ.last = { req, pid: p.pid, title: p.title, prev: prev && prev.req === req ? prev.pid : null };
+    HMJ.last = { req, pid: p.pid, title: p.title, info: p, prev: prev && prev.req === req ? prev.pid : null };
     await arrOpen(p.pid, null, null);
     if (typeof postCreateBar === "function") postCreateBar();
   } catch (e) {
@@ -167,6 +169,11 @@ async function homeRunArrange(req) {
 function homeInstReq() {
   const st = UIP.hmInst || {};
   const req = { preset: st.genre || null, prompt: st.mood || "", seconds: st.dur || 120, quality: UIP.arrQuality || "studio", variants: 1, sound: "best", taste: true, history: true };
+  if (homeLevel() === "pro") {
+    if (+st.bpm >= 40 && +st.bpm <= 220) req.bpm = +st.bpm;
+    if (st.key) req.key = st.key;
+    if (st.seed !== "" && st.seed != null && isFinite(+st.seed)) req.seed = Math.max(0, Math.floor(+st.seed));
+  }
   if (!req.preset && !req.prompt) Object.assign(req, { surprise: true, preset: null });
   if (!req.preset && req.prompt) req.surprise = true;
   return req;
@@ -220,7 +227,7 @@ function homeBuild() {
   document.body.classList.add("hm-on");
   const inst = $("#hm-inst", sec);
   inst.addEventListener("change", () => {
-    UIP.hmInst = { ...(UIP.hmInst || {}), genre: $("#hm-genre", sec).value, dur: +$("#hm-dur", sec).value };
+    UIP.hmInst = { ...(UIP.hmInst || {}), genre: $("#hm-genre", sec).value, dur: +$("#hm-dur", sec).value, bpm: $("#hm-bpm", sec).value, key: $("#hm-key", sec).value, seed: $("#hm-seed", sec).value };
     saveUI();
   });
   sec.addEventListener("click", async (e) => {

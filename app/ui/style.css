@@ -2530,3 +2530,17 @@ body.hm-on.hm-an .hm-anback { display: flex; }
 .flow-x:hover { color: var(--text); background: var(--panel2); }
 .pc-bar { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); z-index: 70; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; max-width: calc(100vw - 32px); padding: 10px 14px; border-radius: 14px; background: var(--panel2); border: 1px solid var(--amber); box-shadow: 0 10px 40px rgba(0,0,0,.45); }
 .pc-bar b { font-size: 13px; margin-right: 4px; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.lvl-pro-block { display: none !important; }
+.lvl-pro .lvl-pro-block { display: flex !important; }
+.hm-pro { gap: 10px; flex-wrap: wrap; }
+.hm-pro label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.hm-pro input { width: 96px; }
+.wm-sec .wm-seg { margin: 6px 0 4px; }
+.tips-bar { display: flex; align-items: center; gap: 10px; padding: 6px 14px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 13px; min-width: 0; }
+.tips-bar .tips-k { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--accent); flex: none; }
+.tips-bar b { flex: none; }
+.tips-bar .tips-d { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+.tips-bar .tips-act { display: flex; gap: 6px; align-items: center; flex: none; }
+.tips-bar.tips-high .tips-k { color: var(--warn, #f5a524); }
+.pc-bar .pc-stats { margin-left: 6px; }

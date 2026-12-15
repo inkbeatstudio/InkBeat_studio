@@ -105,7 +105,7 @@ function postCreateBar() {
     <button class="btn sm ghost" data-pc="alt" data-hint="${escapeHtml(tr("Ще одна композиція з тими самими налаштуваннями. Ця лишиться в проєктах"))}">${escapeHtml(tr("Інший варіант"))}</button>
     ${last.prev ? `<button class="btn sm ghost" data-pc="ab" data-hint="${escapeHtml(tr("Перемкнутися на попередній варіант і послухати з того самого місця"))}">${escapeHtml(tr("Порівняти з попереднім"))}</button>` : ""}
     <button class="btn sm ghost" data-pc="voice">${escapeHtml(tr("Записати голос"))} →</button>
-    <button class="btn sm ghost" data-pc="edit">${escapeHtml(tr("Редагувати"))}</button>`;
+    <button class="btn sm ghost" data-pc="edit">${escapeHtml(tr("Редагувати"))}</button>${typeof proStats === "function" && proStats() ? `<span class="pc-stats small muted" data-notr>${escapeHtml(proStats())}</span>` : ""}`;
   document.body.appendChild(el);
   el.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-pc]");
