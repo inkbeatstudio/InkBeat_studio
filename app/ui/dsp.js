@@ -850,7 +850,14 @@ const DSP = (() => {
       f.Q.value = q;
       const g = ctx.createGain();
       s.connect(f);
-      f.connect(g);
+      if (type === "highpass") {
+        const lp = ctx.createBiquadFilter();
+        lp.type = "lowpass";
+        lp.frequency.value = Math.min(16e3, Math.max(freq * 1.9, 8e3)) * tune;
+        lp.Q.value = 0.5;
+        f.connect(lp);
+        lp.connect(g);
+      } else f.connect(g);
       g.connect(out);
       g.gain.setValueAtTime(gain * v, t0);
       g.gain.exponentialRampToValueAtTime(8e-4, t0 + dur * (pad.decay ?? 1));

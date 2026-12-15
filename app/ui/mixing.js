@@ -236,7 +236,7 @@ FXC.transient = {
     { k: "sustain", label: "Сустейн", min: -1, max: 1, step: 0.01, unit: "", hint: "Плюс — довший хвіст, мінус — сухіше" },
     { k: "out", label: "Вихід", min: -12, max: 6, step: 0.1, unit: "дБ" }
   ],
-  presets: { "Панчеві барабани": { attack: 0.7, sustain: -0.1, out: -1 }, "Сухо й щільно": { attack: 0.3, sustain: -0.6, out: 0 }, "Більше кімнати": { attack: -0.1, sustain: 0.6, out: -1 }, "М'яка атака": { attack: -0.6, sustain: 0, out: 1 } }
+  presets: { "Панчеві барабани": { attack: 0.5, sustain: -0.1, out: -4 }, "Сухо й щільно": { attack: 0.3, sustain: -0.6, out: 0 }, "Більше кімнати": { attack: -0.1, sustain: 0.6, out: -1 }, "М'яка атака": { attack: -0.6, sustain: 0, out: 1 } }
 };
 const VISX = Plugins.VIS;
 const setupCv = (cv) => {

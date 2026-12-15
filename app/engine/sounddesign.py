@@ -375,8 +375,8 @@ def snare(rng, tone=190, decay=0.11, ndecay=0.17, nmix=0.7, bright=1.0, snap=0.5
     f = tone * (1 + 0.35 * np.exp(-t / 0.012))
     body = (np.sin(TAU * np.cumsum(f) / SR) + 0.55 * np.sin(TAU * np.cumsum(f * 1.62) / SR)) * env_exp(n, decay)
     w = noise(n, rng)
-    nz = filt(filt(w, "hp", 1100), "lp", 9500 * bright, 0.6) * env_exp(n, ndecay)
-    nz = filt(nz, "peak", 5500 * bright, 0.8, 4)
+    nz = filt(filt(w, "hp", 1100), "lp", 8000 * bright, 0.6) * env_exp(n, ndecay)
+    nz = filt(nz, "peak", 4500 * bright, 0.8, 1.5)
     sn = filt(w, "bp", 3200, 1.5) * env_exp(n, 0.006) * snap * 2
     y = sat(body * (1 - nmix) * 1.4 + nz * nmix * 1.6 + sn, drive)
     if room > 0:
@@ -409,9 +409,9 @@ def hat(rng, decay=0.045, pitch=1.0, hp=7200, nmix=0.35, dur=None, bright=1.0, r
     n = ns(dur)
     m = sum(square(f * pitch * ring, n, rng.random()) for f in METAL) / len(METAL)
     y = filt(m, "bp", 9000 * bright, 0.9) * (1 - nmix) + filt(noise(n, rng), "hp", 9000) * nmix
-    y = filt(y, "hp", hp, 0.7, 2)
+    y = filt(filt(y, "hp", hp, 0.7, 2), "lp", 13000 * min(1.15, bright), 0.7)
     e = env_exp(n, decay) * (0.6 + 0.4 * env_exp(n, decay * 0.3))
-    return fade(sat(y * e * 2.2, 1.3), 0.0002, 0.01)
+    return fade(filt(sat(y * e * 2.2, 1.3), "lp", 15000, 0.7), 0.0002, 0.01)
 
 
 def cymbal(rng, decay=1.6, pitch=1.0, kind="crash", dur=None):
@@ -426,7 +426,7 @@ def cymbal(rng, decay=1.6, pitch=1.0, kind="crash", dur=None):
     else:
         y = filt(m, "hp", 4000) * 0.45 + filt(w, "hp", 3500) * 0.75
         e = env_exp(n, decay) * np.minimum(1, tline(n) / 0.004)
-    return fade(sat(filt(y, "hp", 2500) * e * 2, 1.2), 0.0005, 0.08)
+    return fade(filt(sat(filt(y, "hp", 2500) * e * 2, 1.2), "lp", 14000, 0.7), 0.0005, 0.08)
 
 
 def rim(rng, f=1700, decay=0.018):

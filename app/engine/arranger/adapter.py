@@ -281,6 +281,14 @@ def commit(spec: dict, progress=None) -> dict:
         b = P.build(pid)
         period = 60.0 / K.app_bpm(spec)
         end_beats = spec["total_ticks"] / K.beat_ticks(spec)
+        if spec.get("balance") is None and spec.get("auto_balance", True):
+            say(0.3, "Вирівнюю гучність партій…")
+            from . import audio_score as AS
+
+            try:
+                AS.balance(spec, pdir)
+            except Exception:
+                pass
         gens, tracks = gens_and_tracks(spec, pdir, reasons, period, end_beats)
         say(0.85, "Записую мікс…")
         mix = {"v": 1, "timingKey": f"{b['timing']['bpm']:.4f}|{b['timing']['pad']:.4f}", "tracks": tracks, "clones": [], "gens": gens,

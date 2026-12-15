@@ -43,6 +43,17 @@ const Plugins = (() => {
           p.bands[4].g = 4;
           p.bands[3].g = 2;
         },
+        "Барабани: чисто": (p) => {
+          p.bands[0] = { ...p.bands[0], on: true, f: 30 };
+          p.bands[2].g = -2.5;
+          p.bands[2].f = 380;
+          p.bands[2].q = 1.2;
+          p.bands[3].g = 1.5;
+          p.bands[3].f = 4000;
+          p.bands[4].g = 1;
+          p.bands[4].f = 10000;
+          p.bands[5] = { ...p.bands[5], on: true, f: 16000 };
+        },
         "Прибрати каламуть": (p) => {
           p.bands[2].g = -5;
           p.bands[2].f = 300;
@@ -76,7 +87,7 @@ const Plugins = (() => {
       presets: {
         "Вокал: м'яко": { threshold: -18, ratio: 2.5, knee: 8, attack: 8, release: 120, makeup: 3 },
         "Вокал: щільно (реп)": { threshold: -24, ratio: 5, knee: 4, attack: 3, release: 80, makeup: 7 },
-        "Барабани: удар": { threshold: -18, ratio: 4, knee: 2, attack: 25, release: 80, makeup: 4 },
+        "Барабани: удар": { threshold: -16, ratio: 3, knee: 4, attack: 20, release: 90, makeup: 1.5 },
         "Бас: рівний": { threshold: -22, ratio: 4, knee: 6, attack: 15, release: 150, makeup: 5 },
         "Мікс-клей": { threshold: -12, ratio: 2, knee: 10, attack: 30, release: 200, makeup: 2 }
       }
@@ -132,7 +143,7 @@ const Plugins = (() => {
         "Теплий бас": { type: "tube", drive: 8, tone: 6e3, output: -4, mix: 0.45 },
         "Вокал: тепло": { type: "soft", drive: 4, tone: 12e3, output: -2, mix: 0.3 },
         "Гітара: кранч": { type: "hard", drive: 18, tone: 5e3, output: -10, mix: 1 },
-        "Барабани: агресія": { type: "tube", drive: 12, tone: 1e4, output: -6, mix: 0.4 }
+        "Барабани: агресія": { type: "tube", drive: 6, tone: 9000, output: -3, mix: 0.25 }
       }
     },
     filter: {

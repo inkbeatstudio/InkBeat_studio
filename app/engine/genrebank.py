@@ -7,7 +7,8 @@ import numpy as np
 from . import samplegen as G
 from . import soundbank as SB
 
-VERSION = 2
+VERSION = 3
+PAD_PEAK = {"kick": 0.89, "snare": 0.7, "clap": 0.63, "hat": 0.22, "open": 0.28, "crash": 0.3, "ride": 0.26, "perc": 0.45}
 NAMES = SB.NAMES
 
 KITS = {
@@ -670,7 +671,7 @@ def build(gid: str, progress=None, limit=None, pause=0.0) -> list:
                     continue
                 y = S.st(y)
                 if j["kind"] != "loop":
-                    y = S.trim(S.finish(y, 0.89))
+                    y = S.trim(S.finish(y, PAD_PEAK.get(j.get("pad") or j.get("role"), 0.89)))
                 else:
                     y = S.normalize(S.softclip(S.normalize(y, 1.0), 0.99), 0.89)
                 fname = f"{k:03d}.flac"

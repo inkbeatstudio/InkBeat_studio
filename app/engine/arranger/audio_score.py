@@ -184,3 +184,70 @@ def score_spec(spec: dict, work_dir: Path | None = None) -> dict | None:
         out["render_seconds"] = rep.get("seconds")
         out["warnings"] = len(rep.get("warnings") or [])
         return out
+
+
+BAL_REF = -15.0
+BAL_PEAK = -2.0
+
+
+def _loud(x: np.ndarray, sr: int) -> float | None:
+    x = np.atleast_2d(x)
+    m = x.mean(axis=0) if x.shape[0] > 1 else x[0]
+    blk = int(0.4 * sr)
+    n = m.size // blk
+    if n < 1:
+        return None
+    e = (m[: n * blk].reshape(n, blk) ** 2).mean(axis=1)
+    e = e[e > 1e-9]
+    if not e.size:
+        return None
+    top = np.sort(e)[e.size // 2:]
+    return float(10 * np.log10(top.mean()))
+
+
+def balance(spec: dict, work_dir: Path | None = None) -> dict | None:
+    from .. import native_render as NR
+    from .mixplan import TARGET_DB
+    import soundfile as sf
+
+    if not NR.binary() or not spec.get("tracks"):
+        return None
+    with tempfile.TemporaryDirectory(prefix="inkbeat_bal_") as tmp:
+        tmp = Path(tmp)
+        wd = work_dir or tmp
+        plan, _ = plan_from_spec(spec, wd)
+        plan["master"] = {"vol": 0, "fx": []}
+        rep = NR.render(plan, wd, tmp / "a.wav", sr=SR, stems_dir=tmp / "s1", timeout=300.0)
+        if rep.get("error"):
+            return None
+        idx = {str(st["id"]): st["file"] for st in rep.get("stems") or [] if st.get("kind") == "track"}
+        changes = {}
+        for t in spec["tracks"]:
+            f = idx.get(str(t["id"]))
+            if not f:
+                continue
+            x, sr = sf.read(f, dtype="float32", always_2d=True)
+            lv = _loud(x.T, sr)
+            if lv is None:
+                continue
+            want = BAL_REF + TARGET_DB.get(t["role"], -8.0)
+            nv = round(max(-30.0, min(6.0, t["mix"]["vol"] + want - lv)) * 2) / 2
+            changes[t["id"]] = {"from": t["mix"]["vol"], "to": nv, "loud": round(lv, 1)}
+            t["mix"]["vol"] = nv
+        plan2, _ = plan_from_spec(spec, wd)
+        plan2["master"] = {"vol": 0, "fx": []}
+        rep2 = NR.render(plan2, wd, tmp / "b.wav", sr=SR, timeout=300.0)
+        if rep2.get("error"):
+            return {"tracks": changes}
+        mix, _ = sf.read(str(tmp / "b.wav"), dtype="float32", always_2d=True)
+        peak = float(np.max(np.abs(mix))) if mix.size else 0.0
+        pk_db = 20 * np.log10(peak + 1e-9)
+        mv = round(min(6.0, max(-24.0, BAL_PEAK - pk_db)) * 2) / 2
+        for t in spec["tracks"]:
+            t["mix"]["vol"] = round(max(-40.0, min(10.0, t["mix"]["vol"] + mv)) * 2) / 2
+            if t["id"] in changes:
+                changes[t["id"]]["to"] = t["mix"]["vol"]
+        spec["master_vol"] = 0.0
+        out = {"tracks": changes, "mix_peak_db": round(pk_db, 2), "trim_db": mv, "mix_loud": round((_loud(mix.T, SR) or -99) + mv, 1)}
+        spec["balance"] = out
+        return out

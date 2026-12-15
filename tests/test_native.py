@@ -238,3 +238,28 @@ def test_ui_presets_match_interface():
     if "Executable doesn't exist" in r.stderr or "BrowserType.launch" in r.stderr:
         pytest.skip("browser for the check is not installed")
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_auto_balance_levels_and_headroom(tmp_path, monkeypatch):
+    b = _binary()
+    if not b:
+        pytest.skip("native renderer is not built")
+    monkeypatch.setenv("INKBEAT_NATIVE_BIN", str(b))
+    from app.engine import arranger as AR
+    from app.engine import native_render as NR
+    from app.engine.arranger import audio_score as AS
+
+    spec = AR.generate({"preset": "Трап", "seconds": 30, "seed": 4})
+    import soundfile as sf
+
+    res = AS.balance(spec, tmp_path)
+    assert res and spec["master_vol"] == 0.0 and spec["balance"] is res
+    plan, _ = AS.plan_from_spec(spec, tmp_path)
+    plan["master"] = {"vol": 0, "fx": []}
+    NR.render(plan, tmp_path, tmp_path / "m.wav", sr=22050, stems_dir=tmp_path / "st", timeout=300)
+    mix, sr = sf.read(str(tmp_path / "m.wav"), dtype="float32", always_2d=True)
+    assert 20 * np.log10(np.abs(mix).max()) <= -1.0
+    rep = {t["id"]: t["role"] for t in spec["tracks"]}
+    for t in spec["tracks"]:
+        assert -40.0 <= t["mix"]["vol"] <= 10.0
+    assert set(res["tracks"]) <= set(rep)

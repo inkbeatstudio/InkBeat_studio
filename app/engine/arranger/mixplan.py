@@ -21,10 +21,10 @@ def chain(role: str, arch: str, inst: dict) -> list:
     acoustic = inst.get("engine") in ("gm", "gmkit")
     if role == "drums":
         if acoustic:
-            return [["transient", "Більше кімнати" if arch in ("ballad", "folk", "cine") else "Панчеві барабани"], ["eq", "Яскравіше"], ["comp", "Барабани: удар"]]
-        return [["transient", "Панчеві барабани"], ["eq", "Яскравіше"], ["comp", "Барабани: удар"]] + ([["drive", "Барабани: агресія"]] if arch in ("trap", "dubstep", "dnb", "techno") else [])
+            return [["transient", "Більше кімнати" if arch in ("ballad", "folk", "cine") else "Панчеві барабани"], ["eq", "Барабани: чисто"], ["comp", "Барабани: удар"]]
+        return [["transient", "Панчеві барабани"], ["eq", "Барабани: чисто"], ["comp", "Барабани: удар"]] + ([["drive", "Барабани: агресія"]] if arch in ("trap", "dubstep", "dnb", "techno") else [])
     if role == "perc":
-        return [["eq", "Яскравіше"]]
+        return [["eq", "Барабани: чисто"]]
     if role == "bass":
         c = [["eq", "Бас: щільний низ"], ["comp", "Бас: рівний"]]
         if arch in ("trap", "dubstep", "dnb", "techno") and not acoustic:

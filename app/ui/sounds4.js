@@ -98,7 +98,9 @@
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       s.buffer = b;
       const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq * tune; f.Q.value = q;
-      const g = ctx.createGain(); s.connect(f); f.connect(g); g.connect(dest);
+      const g = ctx.createGain(); s.connect(f);
+      if (type === "highpass") { const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = Math.min(16e3, Math.max(freq * 1.9, 8e3)) * tune; lp.Q.value = 0.5; f.connect(lp); lp.connect(g); } else f.connect(g);
+      g.connect(dest);
       env(g, gain, dur, a); s.start(t0); s.stop(t0 + len);
     };
     const tone = (f0, f1, dur, gain, type = "sine", sweep = 0.6, drive = 0) => {

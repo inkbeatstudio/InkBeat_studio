@@ -344,15 +344,26 @@ void renderDrum(const Context& c, const Instrument& inst, int note, double vel, 
         g.exponentialRampToValueAtTime(8e-4, t0 + len);
         std::vector<float> gb(n), l(n), r(n);
         g.render(static_cast<double>(s0) / sr, sr, n, gb.data());
-        Biquad fl, rf;
+        Biquad fl, rf, ll, rl;
         const FilterType ft = filterTypeFromName(type);
         fl.set(ft, freq * tune, q, 0, sr);
         rf.set(ft, freq * tune, q, 0, sr);
+        const bool band = ft == filterTypeFromName("highpass");
+        if (band) {
+            const double lf = std::min(16000.0, std::max(freq * 1.9, 8000.0)) * tune;
+            ll.set(filterTypeFromName("lowpass"), lf, 0.5, 0, sr);
+            rl.set(filterTypeFromName("lowpass"), lf, 0.5, 0, sr);
+        }
         for (size_t i = 0; i < n; ++i) {
             const float nl = c.noise->left(o0 + i) * (1 - fr) + c.noise->left(o0 + i + 1) * fr;
             const float nr = c.noise->right(o0 + i) * (1 - fr) + c.noise->right(o0 + i + 1) * fr;
-            l[i] = fl.process(nl) * gb[i];
-            r[i] = rf.process(nr) * gb[i];
+            float a = fl.process(nl), b = rf.process(nr);
+            if (band) {
+                a = ll.process(a);
+                b = rl.process(b);
+            }
+            l[i] = a * gb[i];
+            r[i] = b * gb[i];
         }
         out.addStereo(s0, l.data(), r.data(), n);
     };
