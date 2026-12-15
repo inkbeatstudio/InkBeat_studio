@@ -455,3 +455,160 @@ function nativeUnfreezeAll() {
   const tools = MENUS["Інструменти"];
   MENUS["Інструменти"] = () => tools().concat([null, [tr("Заморозити всі доріжки (менше навантаження)"), needProject(nativeFreezeAll)], [tr("Розморозити всі доріжки"), needProject(nativeUnfreezeAll)]]);
 })();
+const NATP = { on: false, pending: false, gen: 0, beat0: 0, t0: 0, sent: null, sig: "", dirty: false, dirtyAt: 0, poll: 0, polling: false, under: 0, warned: false, skip: "", avail: null };
+async function natPlayAvailable() {
+  if (NATP.avail != null) return NATP.avail;
+  try {
+    NATP.avail = !!(await api.get("/api/native/play/status")).available;
+  } catch (e) {
+    NATP.avail = false;
+  }
+  return NATP.avail;
+}
+function natMixSnap() {
+  const tracks = {};
+  for (const t of tracksAll()) {
+    const m = mt(t.id);
+    tracks[t.id] = { id: t.id, vol: m.vol || 0, pan: m.pan || 0, mute: !!m.mute, solo: !!m.solo };
+  }
+  return { tracks, master: S.mix.master.vol || 0 };
+}
+function natHeavySig(plan) {
+  return JSON.stringify({ ...plan, buffer_rate: 0, master: { ...plan.master, vol: 0 }, tracks: plan.tracks.map((t) => ({ ...t, vol: 0, pan: 0, mute: false, solo: false })) });
+}
+function natUiPlaying(on) {
+  $("#t-play").classList.toggle("on", on);
+  $("#play-ico").innerHTML = on ? '<path d="M6 4h4v16H6zM14 4h4v16h-4z" fill="currentColor"/>' : '<path d="M7 4l13 8-13 8z" fill="currentColor"/>';
+}
+function natWanted() {
+  return !!(UIP.nativePlay && S.B && !S.metro && !(typeof REC !== "undefined" && REC.open));
+}
+async function nativePlayStart() {
+  const gen = ++NATP.gen;
+  NATP.on = true;
+  NATP.pending = true;
+  S.startBeat = S.playBeat;
+  S.playing = true;
+  natUiPlaying(true);
+  requestAnimationFrame(tick);
+  let why = "", sig = "";
+  try {
+    if (!await natPlayAvailable()) throw new Error(tr("нативний програвач не встановлено"));
+    await loadInstrumentBuffers();
+    const A = ensureCtx(), SR = A.ctx.sampleRate;
+    const plan = nativePlan(0, arrEnd());
+    sig = natHeavySig(plan);
+    if (NATP.skip === S.pid + sig) throw null;
+    nativeVoices(plan, A.ibuf, SR);
+    const r = await api.post(`/api/project/${S.pid}/native/play`, { plan, from: S.playBeat, sr: SR });
+    if (gen !== NATP.gen) return;
+    if (!r || !r.ok) {
+      NATP.skip = S.pid + sig;
+      throw new Error(r && r.warnings && r.warnings.length ? r.warnings.slice(0, 2).join("; ") : r && r.error || "");
+    }
+    NATP.pending = false;
+    NATP.sig = sig;
+    NATP.beat0 = S.playBeat;
+    NATP.t0 = performance.now();
+    NATP.sent = natMixSnap();
+    NATP.dirty = false;
+    NATP.under = 0;
+    clearInterval(NATP.poll);
+    NATP.poll = setInterval(natPoll, 100);
+    return;
+  } catch (e) {
+    why = e && e.message || "";
+  }
+  if (gen !== NATP.gen) return;
+  NATP.on = false;
+  NATP.pending = false;
+  S.playing = false;
+  if (why) toast(`${tr("Нове ядро цей проєкт поки не відтворить точно")} (${why}) — ${tr("граю звичним способом.")}`);
+  _natPlayWeb();
+}
+function natSync() {
+  const snap = natMixSnap(), prev = NATP.sent || { tracks: {}, master: null }, tracks = [];
+  for (const [id, m] of Object.entries(snap.tracks)) {
+    const o = prev.tracks[id];
+    if (!o || o.vol !== m.vol || o.pan !== m.pan || o.mute !== m.mute || o.solo !== m.solo) tracks.push(m);
+  }
+  const master = snap.master !== prev.master ? snap.master : null;
+  if (tracks.length || master != null) {
+    NATP.sent = snap;
+    api.post("/api/native/play/mix", { tracks, master }).catch(() => {});
+  }
+  if (NATP.dirty && performance.now() - NATP.dirtyAt > 300) {
+    NATP.dirty = false;
+    if (natHeavySig(nativePlan(0, arrEnd())) !== NATP.sig) seek(curBeat());
+  }
+}
+async function natPoll() {
+  if (!NATP.on || NATP.pending || NATP.polling) return;
+  NATP.polling = true;
+  const gen = NATP.gen;
+  try {
+    natSync();
+    if (!NATP.on || gen !== NATP.gen) return;
+    const st = await api.get("/api/native/play/status");
+    if (!NATP.on || gen !== NATP.gen) return;
+    if (st.ended) {
+      stopPlay();
+      S.playBeat = 0;
+      draw();
+      updatePos();
+      return;
+    }
+    if (!st.playing) {
+      stopPlay();
+      toast(tr("Нативний програвач зупинився. Вимкніть «Відтворювати новим ядром» у налаштуваннях аудіо, якщо це повторюється."), true);
+      return;
+    }
+    if (typeof st.beat === "number") {
+      const now = performance.now(), est = NATP.beat0 + (now - NATP.t0) / 1000 / period();
+      NATP.beat0 = Math.abs(st.beat - est) > 0.5 ? st.beat : est + (st.beat - est) * 0.3;
+      NATP.t0 = now;
+    }
+    if ((st.underruns || 0) > NATP.under) {
+      NATP.under = st.underruns;
+      if (!NATP.warned) {
+        NATP.warned = true;
+        toast(tr("Новому ядру забракло швидкості — могли бути чутні тріски. Закрийте важкі програми або вимкніть «Відтворювати новим ядром»."), true);
+      }
+    }
+  } catch (e) {
+  } finally {
+    NATP.polling = false;
+  }
+}
+const _natPlayWeb = play;
+play = function () {
+  if (NATP.on) return;
+  if (!natWanted()) return _natPlayWeb();
+  nativePlayStart();
+};
+const _natStopWeb = stopPlay;
+stopPlay = function () {
+  if (NATP.on) {
+    NATP.on = false;
+    NATP.pending = false;
+    NATP.gen++;
+    clearInterval(NATP.poll);
+    api.post("/api/native/play/stop", {}).catch(() => {});
+    S.playing = false;
+    natUiPlaying(false);
+  }
+  return _natStopWeb();
+};
+const _natCurBeat = curBeat;
+curBeat = function () {
+  if (NATP.on) return NATP.pending ? S.playBeat : NATP.beat0 + (performance.now() - NATP.t0) / 1000 / period();
+  return _natCurBeat();
+};
+const _natSaveMix = saveMix;
+saveMix = function () {
+  if (NATP.on) {
+    NATP.dirty = true;
+    NATP.dirtyAt = performance.now();
+  }
+  return _natSaveMix();
+};

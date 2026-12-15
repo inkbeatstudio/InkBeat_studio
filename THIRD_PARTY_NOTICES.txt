@@ -468,3 +468,10 @@ BigVGAN v2 vocoder (nvidia/bigvgan_v2_44khz_128band_512x) — MIT License, © NV
 https://github.com/NVIDIA/BigVGAN
 Whisper small encoder (openai/whisper-small) — Apache License 2.0, © OpenAI.
 https://huggingface.co/openai/whisper-small
+
+Native sound core (inkbeat-render, inkbeat-play)
+nlohmann/json 3.11.3 — MIT License, © 2013-2023 Niels Lohmann.
+https://github.com/nlohmann/json — full license text: native/third_party/include/nlohmann/LICENSE.MIT
+miniaudio 0.11.21 — public domain (Unlicense) or MIT No Attribution, at the user's choice,
+© 2023 David Reid. https://github.com/mackron/miniaudio — license text:
+native/third_party/include/miniaudio/LICENSE

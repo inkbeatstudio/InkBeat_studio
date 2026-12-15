@@ -6,6 +6,8 @@
 #include <optional>
 #include <limits>
 #include <map>
+#include <deque>
+#include <mutex>
 #include <memory>
 #include <set>
 
@@ -604,6 +606,11 @@ public:
         cl_.set(FilterType::Lowpass, cutDefault_, 0.5, 0, sr);
         cr_.set(FilterType::Lowpass, cutDefault_, 0.5, 0, sr);
         lastCut_ = static_cast<float>(cutDefault_);
+    }
+    void setFader(double g) { fader_ = g; }
+    void setPan(double pan) {
+        mono_ = stereoPanner(pan, true);
+        st_ = stereoPanner(pan, false);
     }
     void process(const float* inL, const float* inR, const uint8_t* inStereo, size_t n, size_t frame0, SegOut dest, size_t destQuanta, std::vector<std::pair<SegOut, float>>* sends) {
         for (size_t q0 = 0; q0 < n; q0 += kQuantum) {
@@ -1381,6 +1388,14 @@ struct SegBuf {
 }
 
 struct StreamEngine::Impl {
+    struct TrackSeg {
+        std::vector<float> l, r;
+        std::vector<uint8_t> st;
+    };
+    struct Item {
+        size_t pos = 0, n = 0;
+        std::vector<TrackSeg> segs;
+    };
     struct TrackRT {
         const Track* t = nullptr;
         uint64_t tseed = 0;
@@ -1395,7 +1410,7 @@ struct StreamEngine::Impl {
         std::vector<std::pair<int, float>> sends;
         bool sc = false;
         const std::vector<uint8_t>* stereo = nullptr;
-        SegBuf seg;
+        bool mute = false, solo = false;
     };
     struct BusRT {
         std::string id;
@@ -1404,12 +1419,16 @@ struct StreamEngine::Impl {
         std::unique_ptr<StripProc> strip;
         SegBuf seg;
     };
+    struct MixChange {
+        double vol, pan;
+        bool mute, solo;
+    };
 
     const Project& pr;
     RenderOptions opt;
     RenderReport& report;
     double sr, from, end, P, bpm;
-    size_t frames = 0, pos = 0;
+    size_t frames = 0, posA = 0, posB = 0;
     std::unique_ptr<NoiseTable> noise;
     Context c{};
     SampleCache samples;
@@ -1417,11 +1436,18 @@ struct StreamEngine::Impl {
     VoiceBuffers voiceBufs;
     WaveCache waveCache;
     std::vector<std::unique_ptr<TrackRT>> tracks;
+    std::map<std::string, size_t> trackIdx;
     std::vector<std::unique_ptr<BusRT>> buses;
     std::map<std::string, std::vector<float>> sidechains;
     FxChainRT masterFx;
     std::unique_ptr<StripProc> finalStrip;
     SegBuf master, fin;
+    std::mutex qm;
+    std::deque<std::unique_ptr<Item>> queue;
+    std::vector<std::unique_ptr<Item>> pool;
+    std::mutex mm;
+    std::map<std::string, MixChange> pending;
+    double pendingMaster = std::numeric_limits<double>::quiet_NaN();
 
     Impl(const Project& p, const RenderOptions& o, RenderReport& rep, const std::map<std::string, std::vector<uint8_t>>* stereoOverride)
         : pr(p), opt(o), report(rep), samples(p.dir, o.libraryDir, p.bufferRate) {
@@ -1431,7 +1457,7 @@ struct StreamEngine::Impl {
         end = opt.toBeat ? *opt.toBeat : pr.endBeat;
         P = pr.period;
         bpm = pr.bpm > 0 ? pr.bpm : 60.0 / P;
-        frames = static_cast<size_t>(std::ceil(((end - from) * P + pr.tail) * sr));
+        frames = static_cast<size_t>(std::ceil(std::max(0.0, (end - from) * P + pr.tail) * sr));
         noise = std::make_unique<NoiseTable>(sr, mixHash(opt.seed, 0x6E6F697365ull));
         c = Context{sr, from, P, frames, opt.seed, noise.get(), &report};
         std::map<std::string, int> busIdx;
@@ -1451,13 +1477,13 @@ struct StreamEngine::Impl {
             busIdx[id] = static_cast<int>(buses.size());
             buses.push_back(std::move(br));
         }
-        const bool anySolo = std::any_of(pr.tracks.begin(), pr.tracks.end(), [](const Track& t) { return t.solo; });
         std::set<std::string> only(opt.onlyTracks.begin(), opt.onlyTracks.end());
         std::set<std::string> scSources;
         for (const Track& t : pr.tracks)
             for (const auto& f : t.fx)
                 if (f.on && f.type == "duck" && f.params.is_object() && f.params.contains("source") && f.params["source"].is_string())
                     scSources.insert(f.params["source"].get<std::string>());
+        const bool anySolo = std::any_of(pr.tracks.begin(), pr.tracks.end(), [](const Track& t) { return t.solo; });
         std::vector<const Track*> ord;
         for (const Track& t : pr.tracks)
             if (scSources.count(t.id)) ord.push_back(&t);
@@ -1465,17 +1491,18 @@ struct StreamEngine::Impl {
             if (!scSources.count(t.id)) ord.push_back(&t);
         for (const Track* tp : ord) {
             const Track& t = *tp;
-            if (t.mute || (anySolo && !t.solo)) continue;
             if (!only.empty() && !only.count(t.id)) continue;
             if (t.inst.kind == InstrumentKind::Unsupported && t.clips.empty() && t.voices.empty()) continue;
             auto tr = std::make_unique<TrackRT>();
             tr->t = &t;
+            tr->mute = t.mute;
+            tr->solo = t.solo;
             tr->tseed = mixHash(opt.seed, strHash(t.id));
             for (size_t i = 0; i < t.notes.size(); ++i) tr->order.push_back(i);
             std::stable_sort(tr->order.begin(), tr->order.end(), [&](size_t a, size_t b) { return t.notes[a].beat < t.notes[b].beat; });
             tr->inst = std::make_unique<ChunkStore>(frames);
             tr->clips = std::make_unique<ChunkStore>(frames);
-            tr->sc = scSources.count(t.id) > 0;
+            tr->sc = scSources.count(t.id) > 0 && !(t.mute || (anySolo && !t.solo));
             if (tr->sc) sidechains[t.id].assign(frames, 0.0f);
             tr->fx.build(t.fx, FxEnv{sr, bpm, tr->tseed, &sidechains, pr.tonic, pr.minor}, report);
             tr->av = automation(t.autoVol, 0, from, P, [](double v) { return dbToGain(v); });
@@ -1488,7 +1515,7 @@ struct StreamEngine::Impl {
                 if (auto it = busIdx.find(bid); it != busIdx.end() && lvl > -60 && t.out != bid) tr->sends.push_back({it->second, static_cast<float>(dbToGain(lvl))});
             if (stereoOverride)
                 if (auto it = stereoOverride->find(t.id); it != stereoOverride->end()) tr->stereo = &it->second;
-            tr->seg.init();
+            trackIdx[t.id] = tracks.size();
             tracks.push_back(std::move(tr));
             ++report.tracks;
         }
@@ -1529,35 +1556,100 @@ struct StreamEngine::Impl {
         }
     }
 
-    size_t renderSeg(float* outL, float* outR) {
-        if (pos >= frames) return 0;
-        const size_t n = std::min(kFxSegment, frames - pos);
+    bool produceA() {
+        if (posA >= frames) return false;
+        const size_t n = std::min(kFxSegment, frames - posA);
         const size_t nq = (n + kQuantum - 1) / kQuantum;
-        const size_t horizon = std::min(frames, pos + n + kFxSegment);
-        master.clear();
-        for (auto& b : buses) b->seg.clear();
-        for (auto& trp : tracks) {
-            TrackRT& tr = *trp;
+        const size_t horizon = std::min(frames, posA + n + kFxSegment);
+        std::unique_ptr<Item> it;
+        {
+            std::lock_guard<std::mutex> lk(qm);
+            if (!pool.empty()) {
+                it = std::move(pool.back());
+                pool.pop_back();
+            }
+        }
+        if (!it) {
+            it = std::make_unique<Item>();
+            it->segs.resize(tracks.size());
+            for (auto& s : it->segs) {
+                s.l.assign(kFxSegment, 0.0f);
+                s.r.assign(kFxSegment, 0.0f);
+                s.st.assign(kFxSegment / kQuantum + 1, 0);
+            }
+        }
+        it->pos = posA;
+        it->n = n;
+        for (size_t k = 0; k < tracks.size(); ++k) {
+            TrackRT& tr = *tracks[k];
             const Track& t = *tr.t;
             renderNotes(tr, horizon);
-            SegBuf& s = tr.seg;
-            tr.inst->take(pos, n, s.l.data(), s.r.data(), s.st.data(), false);
+            TrackSeg& s = it->segs[k];
+            tr.inst->take(posA, n, s.l.data(), s.r.data(), s.st.data(), false);
             if (t.modeGain != 1.0)
                 for (size_t i = 0; i < n; ++i) {
                     s.l[i] *= static_cast<float>(t.modeGain);
                     s.r[i] *= static_cast<float>(t.modeGain);
                 }
-            tr.clips->take(pos, n, s.l.data(), s.r.data(), s.st.data(), true);
+            tr.clips->take(posA, n, s.l.data(), s.r.data(), s.st.data(), true);
             if (tr.stereo)
                 for (size_t q = 0; q < nq; ++q) {
-                    const size_t g = pos / kQuantum + q;
+                    const size_t g = posA / kQuantum + q;
                     s.st[q] = g < tr.stereo->size() ? (*tr.stereo)[g] : 0;
                 }
-            tr.fx.run(s.l.data(), s.r.data(), s.st.data(), n, pos);
+            tr.fx.run(s.l.data(), s.r.data(), s.st.data(), n, posA);
             if (tr.sc) {
                 auto& v = sidechains[t.id];
-                for (size_t i = 0; i < n; ++i) v[pos + i] = s.st[i / kQuantum] ? 0.5f * (s.l[i] + s.r[i]) : s.l[i];
+                for (size_t i = 0; i < n; ++i) v[posA + i] = s.st[i / kQuantum] ? 0.5f * (s.l[i] + s.r[i]) : s.l[i];
             }
+        }
+        posA += n;
+        std::lock_guard<std::mutex> lk(qm);
+        queue.push_back(std::move(it));
+        return true;
+    }
+
+    size_t queued() {
+        std::lock_guard<std::mutex> lk(qm);
+        return queue.size();
+    }
+
+    void applyPending() {
+        std::lock_guard<std::mutex> lk(mm);
+        for (auto& [id, ch] : pending) {
+            auto it = trackIdx.find(id);
+            if (it == trackIdx.end()) continue;
+            TrackRT& tr = *tracks[it->second];
+            tr.strip->setFader(dbToGain(ch.vol));
+            tr.strip->setPan(ch.pan);
+            tr.mute = ch.mute;
+            tr.solo = ch.solo;
+        }
+        pending.clear();
+        if (!std::isnan(pendingMaster)) {
+            finalStrip->setFader(dbToGain(pendingMaster));
+            pendingMaster = std::numeric_limits<double>::quiet_NaN();
+        }
+    }
+
+    size_t consumeB(float* outL, float* outR) {
+        std::unique_ptr<Item> it;
+        {
+            std::lock_guard<std::mutex> lk(qm);
+            if (queue.empty()) return 0;
+            it = std::move(queue.front());
+            queue.pop_front();
+        }
+        applyPending();
+        const size_t n = it->n, pos = it->pos;
+        master.clear();
+        for (auto& b : buses) b->seg.clear();
+        bool anySolo = false;
+        for (auto& tr : tracks) anySolo = anySolo || tr->solo;
+        for (size_t k = 0; k < tracks.size(); ++k) {
+            TrackRT& tr = *tracks[k];
+            if (tr.mute || (anySolo && !tr.solo)) continue;
+            TrackSeg& s = it->segs[k];
             SegBuf& dest = tr.dest >= 0 ? buses[static_cast<size_t>(tr.dest)]->seg : master;
             std::vector<std::pair<SegOut, float>> ss;
             for (auto& [bi, lvl] : tr.sends) ss.push_back({buses[static_cast<size_t>(bi)]->seg.out(), lvl});
@@ -1579,7 +1671,9 @@ struct StreamEngine::Impl {
                 report.peak = std::max(report.peak, static_cast<double>(std::fabs(y)));
             }
         }
-        pos += n;
+        posB = pos + n;
+        std::lock_guard<std::mutex> lk(qm);
+        pool.push_back(std::move(it));
         return n;
     }
 };
@@ -1588,11 +1682,28 @@ StreamEngine::StreamEngine(const Project& project, const RenderOptions& options,
     : impl_(std::make_unique<Impl>(project, options, report, stereoOverride)) {}
 StreamEngine::~StreamEngine() = default;
 size_t StreamEngine::totalFrames() const { return impl_->frames; }
-size_t StreamEngine::position() const { return impl_->pos; }
+size_t StreamEngine::position() const { return impl_->posB; }
+size_t StreamEngine::rendered() const { return impl_->posA; }
+double StreamEngine::sampleRate() const { return impl_->sr; }
+bool StreamEngine::produce() { return impl_->produceA(); }
+size_t StreamEngine::queued() const { return impl_->queued(); }
+size_t StreamEngine::consume(float* l, float* r) { return impl_->consumeB(l, r); }
+void StreamEngine::setTrackMix(const std::string& id, double volDb, double pan, bool mute, bool solo) {
+    std::lock_guard<std::mutex> lk(impl_->mm);
+    impl_->pending[id] = Impl::MixChange{volDb, pan, mute, solo};
+}
+void StreamEngine::setMasterVol(double db) {
+    std::lock_guard<std::mutex> lk(impl_->mm);
+    impl_->pendingMaster = db;
+}
 size_t StreamEngine::render(float* l, float* r, size_t maxFrames) {
     size_t done = 0;
-    while (done + kFxSegment <= maxFrames || (done < maxFrames && impl_->pos + (maxFrames - done) >= impl_->frames && impl_->pos < impl_->frames)) {
-        const size_t k = impl_->renderSeg(l + done, r + done);
+    while (done < maxFrames) {
+        if (impl_->posB >= impl_->frames) break;
+        if (maxFrames - done < kFxSegment && impl_->posB + (maxFrames - done) < impl_->frames) break;
+        while (!impl_->queued() && impl_->produceA()) {
+        }
+        const size_t k = impl_->consumeB(l + done, r + done);
         if (!k) break;
         done += k;
     }

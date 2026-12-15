@@ -2246,6 +2246,57 @@ def native_freeze_file(pid, name):
     return send_file(f, mimetype="audio/wav", max_age=0)
 
 
+@app.get("/api/native/play/status")
+def native_play_status():
+    from .engine import native_play as NP
+
+    return jsonify({**NP.status(), **NP.PLAYER.status()})
+
+
+@app.post("/api/project/<pid>/native/play")
+def native_play(pid):
+    from .engine import content as CT, native_play as NP, native_render as NR
+
+    d = _pdir(pid)
+    if not NP.binary():
+        return jsonify({"ok": False, "fallback": True, "warnings": [], "error": "Нативний програвач не встановлено."})
+    data = request.get_json(force=True, silent=True) or {}
+    plan = data.get("plan")
+    if not isinstance(plan, dict) or not isinstance(plan.get("tracks"), list):
+        return jsonify({"error": "Неправильний план рендеру."}), 400
+    try:
+        ev = NP.PLAYER.play(plan, d, float(data.get("from") or 0), int(data.get("sr") or 44100), CT.library_root())
+    except Exception as e:
+        return jsonify({"ok": False, "fallback": True, "warnings": [], "error": str(e)})
+    names = {str(t.get("id")): str(t.get("name") or t.get("id")) for t in plan["tracks"] if isinstance(t, dict)}
+    warns = NR.humanize(ev.get("warnings") or [], names)
+    if warns:
+        NP.PLAYER.stop()
+        return jsonify({"ok": False, "fallback": True, "warnings": warns})
+    return jsonify({"ok": True, "sr": ev.get("sr"), "from": ev.get("from"), "startup_ms": ev.get("startup_ms"), "buffer_ms": ev.get("buffer_ms"), "device": NP.PLAYER.device.get("name", "")})
+
+
+@app.post("/api/native/play/stop")
+def native_play_stop():
+    from .engine import native_play as NP
+
+    return jsonify(NP.PLAYER.stop())
+
+
+@app.post("/api/native/play/mix")
+def native_play_mix():
+    from .engine import native_play as NP
+
+    data = request.get_json(force=True, silent=True) or {}
+    tracks = [t for t in data.get("tracks") or [] if isinstance(t, dict)]
+    m = data.get("master")
+    try:
+        NP.PLAYER.mix(tracks, float(m) if isinstance(m, (int, float)) else None)
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)})
+    return jsonify({"ok": True})
+
+
 @app.post("/api/project/<pid>/arrange/regen")
 def arrange_regen(pid):
     from .engine.arranger import contracts as AK, engine as AE

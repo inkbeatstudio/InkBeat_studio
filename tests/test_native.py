@@ -329,3 +329,91 @@ def test_native_freeze_ui_wiring():
     cpp = (ROOT / "native" / "src" / "fx.cpp").read_text(encoding="utf-8")
     assert "class PartConv" in cpp and "class DriveShaper" in cpp and "std::unique_ptr<FxProcessor> makeFx" in cpp
     assert "fx_stream" in (ROOT / "native" / "tests" / "core_tests.cpp").read_text(encoding="utf-8")
+
+
+def _play_binary():
+    b = _binary()
+    if not b:
+        return None
+    for n in ("inkbeat-play", "inkbeat-play.exe"):
+        for c in (b.parent / n, b.parent / "Release" / n):
+            if c.is_file():
+                return c
+    return None
+
+
+def test_native_player_capture_matches_stream_render(tmp_path):
+    b, p = _binary(), _play_binary()
+    if not p:
+        pytest.skip("native player unavailable")
+    import soundfile as sf
+
+    plan = _plan(fx=[{"type": "delay", "on": True, "params": {"time": 0.25, "feedback": 0.4, "mix": 0.3}}], vol=-3, pan=0.3)
+    plan["tracks"].append({"id": "pad", "name": "Пад", "inst": _synth(), "vol": -6, "pan": -0.5, "notes": [[0, 4, 48, 90]]})
+    pf = tmp_path / "plan.json"
+    pf.write_text(json.dumps(plan), encoding="utf-8")
+    subprocess.run([str(b), "--plan", str(pf), "--out", str(tmp_path / "off.wav"), "--sr", "44100", "--from", "1", "--stream"], check=True, capture_output=True)
+    cmds = json.dumps({"cmd": "load", "plan": str(pf)}) + "\n" + json.dumps({"cmd": "play", "from": 1}) + "\n"
+    proc = subprocess.Popen([str(p), "--capture", str(tmp_path / "cap.wav"), "--sr", "44100"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    proc.stdin.write(cmds)
+    proc.stdin.flush()
+    events = []
+    for line in proc.stdout:
+        ev = json.loads(line)
+        events.append(ev)
+        if ev["ev"] == "captured":
+            break
+    proc.stdin.write(json.dumps({"cmd": "quit"}) + "\n")
+    proc.stdin.close()
+    proc.wait(timeout=20)
+    assert any(e["ev"] == "playing" and e["from"] == 1 for e in events)
+    cap = next(e for e in events if e["ev"] == "captured")
+    assert cap["underruns"] == 0
+    x, _ = sf.read(str(tmp_path / "off.wav"), dtype="float32", always_2d=True)
+    y, _ = sf.read(str(tmp_path / "cap.wav"), dtype="float32", always_2d=True)
+    assert x.shape == y.shape and np.abs(x).max() > 0.01
+    assert np.array_equal(x, y)
+
+
+def test_native_play_endpoints(monkeypatch):
+    p = _play_binary()
+    if not p:
+        pytest.skip("native player unavailable")
+    monkeypatch.setenv("INKBEAT_NATIVE_PLAY_BIN", str(p))
+    monkeypatch.setenv("INKBEAT_NATIVE_PLAY_BACKEND", "null")
+    import time
+
+    from app.engine import extras as X, native_play as NP
+    from app.server import app
+
+    pid = X.create_empty("Відтворення", 120, 4, 0, "major", 4)
+    c = app.test_client()
+    c.get("/", headers=HOST)
+    assert c.get("/api/native/play/status", headers=OWN).get_json()["available"]
+    plan = _plan()
+    plan["end"] = 64
+    plan["tracks"][0]["notes"] = [[i, 1, 60 + i % 12, 100] for i in range(64)]
+    try:
+        r = c.post(f"/api/project/{pid}/native/play", json={"plan": plan, "from": 2, "sr": 48000}, headers=OWN).get_json()
+        assert r["ok"], r
+        assert r["sr"] == 48000 and r["from"] == 2
+        assert c.post("/api/native/play/mix", json={"tracks": [{"id": "lead", "vol": -12, "mute": True}], "master": -3}, headers=OWN).get_json()["ok"]
+        time.sleep(0.6)
+        st = c.get("/api/native/play/status", headers=OWN).get_json()
+        assert st["playing"] and st["beat"] > 2 and st["underruns"] == 0
+        st = c.post("/api/native/play/stop", headers=OWN, json={}).get_json()
+        assert not st["playing"]
+        bad = _plan()
+        bad["tracks"][0]["inst"] = {"type": "vst"}
+        r = c.post(f"/api/project/{pid}/native/play", json={"plan": bad, "sr": 48000}, headers=OWN).get_json()
+        assert not r["ok"] and r["fallback"] and r["warnings"]
+    finally:
+        NP.PLAYER.close()
+
+
+def test_native_play_ui_wiring():
+    js = (ROOT / "app" / "ui" / "native.js").read_text(encoding="utf-8")
+    for s in ("const _natPlayWeb = play;", "const _natStopWeb = stopPlay;", "const _natCurBeat = curBeat;", "const _natSaveMix = saveMix;", "/api/native/play/mix", "/native/play`"):
+        assert s in js
+    st = (ROOT / "app" / "ui" / "settings.js").read_text(encoding="utf-8")
+    assert "sa-native" in st and "UIP.nativePlay" in st

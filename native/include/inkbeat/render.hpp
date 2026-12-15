@@ -45,7 +45,14 @@ public:
     ~StreamEngine();
     size_t totalFrames() const;
     size_t position() const;
+    size_t rendered() const;
+    double sampleRate() const;
     size_t render(float* l, float* r, size_t maxFrames);
+    bool produce();
+    size_t queued() const;
+    size_t consume(float* l, float* r);
+    void setTrackMix(const std::string& id, double volDb, double pan, bool mute, bool solo);
+    void setMasterVol(double db);
 
 private:
     struct Impl;
