@@ -276,3 +276,56 @@ def test_native_check_accepts_large_plan_field():
     r = c.post("/api/project/nope/native/check", data={"plan": big, "file": (io.BytesIO(b"RIFF"), "w.wav")},
                headers={"Host": "127.0.0.1:47800", "Origin": "http://127.0.0.1:47800", "Sec-Fetch-Site": "same-origin"}, content_type="multipart/form-data")
     assert r.status_code != 413
+
+
+def test_native_freeze_endpoint(tmp_path, monkeypatch):
+    b = _binary()
+    if not b:
+        pytest.skip("native binary unavailable")
+    monkeypatch.setenv("INKBEAT_NATIVE_BIN", str(b))
+    from app.engine import extras as X
+    from app.server import app
+    import soundfile as sf
+
+    pid = X.create_empty("Заморожування", 120, 4, 0, "major", 4)
+    c = app.test_client()
+    c.get("/", headers=HOST)
+    plan = _plan(fx=[{"type": "reverb", "on": True, "params": {"decay": 1.2, "mix": 0.3}}], vol=-6, pan=0.5)
+    plan["tracks"].append({"id": "pad", "name": "Пад", "inst": _synth(), "vol": 0, "pan": 0, "mute": True, "notes": [[0, 4, 48, 90]]})
+    r = c.post(f"/api/project/{pid}/native/freeze", json={"plan": plan, "sr": 44100}, headers=OWN).get_json()
+    assert r["ok"] and set(r["tracks"]) == {"lead", "pad"}
+    w = c.get(f"/api/project/{pid}/native/freeze/{r['tracks']['lead']}", headers=OWN)
+    assert w.status_code == 200
+    x, sr = sf.read(io.BytesIO(w.data), always_2d=True)
+    assert sr == 44100 and x.shape[1] == 2 and np.abs(x).max() > 0.01
+    assert c.get(f"/api/project/{pid}/native/freeze/..%2Fmix.json", headers=OWN).status_code == 404
+
+
+def test_native_freeze_matches_unfaded_stem(tmp_path):
+    b = _binary()
+    if not b:
+        pytest.skip("native binary unavailable")
+    import soundfile as sf
+
+    plan = _plan(vol=-12, pan=-0.7)
+    pf = tmp_path / "plan.json"
+    pf.write_text(json.dumps(plan), encoding="utf-8")
+    plan0 = _plan(vol=0, pan=0)
+    pf0 = tmp_path / "plan0.json"
+    pf0.write_text(json.dumps(plan0), encoding="utf-8")
+    subprocess.run([str(b), "--plan", str(pf), "--out", str(tmp_path / "a.wav"), "--stems", str(tmp_path / "fz"), "--freeze", "--report", str(tmp_path / "r.json")], check=True)
+    subprocess.run([str(b), "--plan", str(pf0), "--out", str(tmp_path / "b.wav"), "--stems", str(tmp_path / "st"), "--report", str(tmp_path / "r0.json")], check=True)
+    fz = json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))["stems"]
+    st = [s for s in json.loads((tmp_path / "r0.json").read_text(encoding="utf-8"))["stems"] if s["kind"] == "track"]
+    x, _ = sf.read(fz[0]["file"], always_2d=True)
+    y, _ = sf.read(st[0]["file"], always_2d=True)
+    assert len(fz) == 1 and np.array_equal(x, y)
+
+
+def test_native_freeze_ui_wiring():
+    js = (ROOT / "app" / "ui" / "native.js").read_text(encoding="utf-8")
+    for k in ("async function nativeFreeze", "const _natFreezeWeb = freezeTrack", "/native/freeze", "nativeFreezeAll", "nativeUnfreezeAll", "plan.tail = 2"):
+        assert k in js
+    cpp = (ROOT / "native" / "src" / "fx.cpp").read_text(encoding="utf-8")
+    assert "class PartConv" in cpp and "class DriveShaper" in cpp and "std::unique_ptr<FxProcessor> makeFx" in cpp
+    assert "fx_stream" in (ROOT / "native" / "tests" / "core_tests.cpp").read_text(encoding="utf-8")

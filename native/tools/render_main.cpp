@@ -12,7 +12,7 @@
 namespace fs = std::filesystem;
 
 static int usage() {
-    std::cerr << "usage: inkbeat-render (--plan plan.json | --project DIR) --out OUT.wav [--sr 44100] [--from BEAT] [--to BEAT] [--tracks id,id] [--library DIR] [--seed N] [--report report.json] [--stems DIR]\n";
+    std::cerr << "usage: inkbeat-render (--plan plan.json | --project DIR) --out OUT.wav [--sr 44100] [--from BEAT] [--to BEAT] [--tracks id,id] [--library DIR] [--seed N] [--report report.json] [--stems DIR] [--freeze]\n";
     return 2;
 }
 
@@ -36,6 +36,7 @@ int main(int argc, char** argv) {
             else if (a == "--seed") opt.seed = std::stoull(next());
             else if (a == "--report") reportPath = next();
             else if (a == "--stems") stemsDir = next();
+            else if (a == "--freeze") opt.freezeStems = true;
             else if (a == "--tracks") {
                 std::stringstream ss(next());
                 std::string id;

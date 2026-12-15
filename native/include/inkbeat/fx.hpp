@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -30,6 +31,24 @@ struct ChannelBuffer {
     std::vector<uint8_t>& stereo;
 };
 
+constexpr size_t kFxSegment = 4096;
+
+struct FxBlock {
+    float* l;
+    float* r;
+    uint8_t* stereo;
+    size_t n;
+    size_t frame0;
+};
+
+class FxProcessor {
+public:
+    virtual ~FxProcessor() = default;
+    virtual void process(FxBlock& b) = 0;
+    virtual bool marksStereo() const { return true; }
+};
+
+std::unique_ptr<FxProcessor> makeFx(const FxSpec& fx, const FxEnv& env);
 bool fxSupported(const std::string& type);
 bool applyFx(const FxSpec& fx, ChannelBuffer buf, const FxEnv& env);
 void applyChain(const std::vector<FxSpec>& chain, ChannelBuffer buf, const FxEnv& env, std::vector<std::string>& bypassed);

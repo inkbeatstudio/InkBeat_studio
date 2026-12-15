@@ -21,11 +21,20 @@ def main():
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--only", default="")
     ap.add_argument("--skip", type=int, default=0)
+    ap.add_argument("--dump", default="")
+    ap.add_argument("--home", default="")
     a = ap.parse_args()
-    home = tempfile.mkdtemp(prefix="ib_natproj_")
+    home = a.home or tempfile.mkdtemp(prefix="ib_natproj_")
+    Path(home).mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, HOME=home, USERPROFILE=home, INKBEAT_NATIVE_BIN=str(Path(a.bin).resolve()))
     port = 8831
-    srv = subprocess.Popen([sys.executable, "-c", f"from app.server import app; app.run(port={port}, threaded=True)"], cwd=str(ROOT), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    code = f"from app.server import app; app.run(port={port}, threaded=True)"
+    if a.dump:
+        Path(a.dump).mkdir(parents=True, exist_ok=True)
+        code = ("import json, uuid; from pathlib import Path; from app.engine import native_render as NR; _p = NR.prepare\n"
+                f"def _dump(plan, d):\n    r = _p(plan, d)\n    Path({str(Path(a.dump).resolve())!r}, uuid.uuid4().hex[:8] + '.json').write_text(json.dumps(r), encoding='utf-8')\n    return r\n"
+                "NR.prepare = _dump\n" + code)
+    srv = subprocess.Popen([sys.executable, "-c", code], cwd=str(ROOT), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     rows = []
     try:
         for _ in range(120):
@@ -81,7 +90,7 @@ def main():
                   const resp = await fetch('/api/project/' + S.pid + '/native/check', { method: 'POST', body: fd });
                   const txt = await resp.text();
                   let r;
-                  try { r = JSON.parse(txt); } catch (e) { r = { error: 'HTTP ' + resp.status + ': ' + txt.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 300) }; }
+                  try { r = JSON.parse(txt); } catch (e) { r = { error: 'HTTP ' + resp.status + ': ' + txt.replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').slice(0, 300) }; }
                   r.web_seconds = +web.toFixed(2);
                   r.tracks_n = plan.tracks.length;
                   r.fx = fx;
@@ -97,7 +106,8 @@ def main():
                 rows.append({"page_errors": errs[:10]})
     finally:
         srv.terminate()
-        shutil.rmtree(home, ignore_errors=True)
+        if not a.home:
+            shutil.rmtree(home, ignore_errors=True)
     ok = [r for r in rows if r.get("pass")]
     summary = {"projects": len([r for r in rows if "preset" in r]), "pass": len(ok), "seconds": a.seconds, "seed": a.seed, "rows": rows}
     Path(a.out).write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")

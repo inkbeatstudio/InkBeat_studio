@@ -2220,6 +2220,32 @@ def native_export(pid):
     return jsonify(res)
 
 
+@app.post("/api/project/<pid>/native/freeze")
+def native_freeze(pid):
+    from .engine import native_render as NR
+
+    d = _pdir(pid)
+    if not NR.binary():
+        return jsonify({"ok": False, "fallback": True, "warnings": [], "error": "Нативне ядро не встановлено."})
+    data = request.get_json(force=True, silent=True) or {}
+    plan = data.get("plan")
+    if not isinstance(plan, dict) or not isinstance(plan.get("tracks"), list):
+        return jsonify({"error": "Неправильний план рендеру."}), 400
+    try:
+        res = NR.freeze_stems(plan, d, sr=int(data.get("sr") or 44100))
+    except Exception as e:
+        return jsonify({"ok": False, "fallback": True, "warnings": [], "error": str(e)})
+    return jsonify(res)
+
+
+@app.get("/api/project/<pid>/native/freeze/<name>")
+def native_freeze_file(pid, name):
+    f = _pdir(pid) / "cache" / "freeze" / Path(name).name
+    if not f.exists() or f.suffix != ".wav":
+        abort(404)
+    return send_file(f, mimetype="audio/wav", max_age=0)
+
+
 @app.post("/api/project/<pid>/arrange/regen")
 def arrange_regen(pid):
     from .engine.arranger import contracts as AK, engine as AE

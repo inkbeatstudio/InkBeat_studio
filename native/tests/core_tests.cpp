@@ -1,6 +1,8 @@
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <map>
 #include <functional>
 #include <chrono>
 #include <iostream>
@@ -456,6 +458,79 @@ static void testClips(const fs::path& dir) {
     CHECK(near(pitchHz(a.channels[0], 44100, 44100 + 2205, 44100 + 19845), 1000, 3));
 }
 
+
+static void testFxStreaming() {
+    using json = nlohmann::json;
+    const double sr = 44100;
+    const size_t n = 44100 * 3 + 777;
+    std::vector<float> L(n), R(n);
+    Rng rng(11);
+    Oscillator o1(Wave::Sawtooth, 0), o2(Wave::Sine, 0.3);
+    for (size_t i = 0; i < n; ++i) {
+        const double t = static_cast<double>(i) / sr;
+        const float env = (static_cast<size_t>(t * 4) % 3 == 2) ? 0.0f : 1.0f;
+        L[i] = env * (0.3f * o1.next(220, sr) + 0.05f * static_cast<float>(rng.bipolar()));
+        R[i] = env * (0.3f * o2.next(330, sr) + 0.05f * static_cast<float>(rng.bipolar()));
+    }
+    const size_t nq = n / 128 + 1;
+    std::vector<uint8_t> ST(nq, 0);
+    for (size_t q = nq / 2; q < nq; ++q) ST[q] = 1;
+    std::map<std::string, std::vector<float>> sc;
+    sc["kick"].resize(n);
+    for (size_t i = 0; i < n; ++i) sc["kick"][i] = (i / 11025) % 2 ? 0.8f : 0.0f;
+    const std::vector<FxSpec> cases = {
+        {"eq", true, {{"out", -1}, {"bands", {{{"type", "peaking"}, {"f", 900}, {"g", 5}, {"q", 1.2}}, {{"type", "highpass"}, {"f", 80}, {"q", 0.7}}}}}},
+        {"filter", true, {{"type", "lowpass"}, {"cutoff", 1500}, {"q", 2}, {"depth", 0.6}, {"sync", false}, {"rate", 1.3}, {"mix", 0.8}}},
+        {"drive", true, {{"type", "tube"}, {"drive", 14}, {"tone", 7000}, {"output", -3}, {"mix", 0.7}}},
+        {"drive", true, {{"type", "fold"}, {"drive", 9}, {"mix", 1}}},
+        {"delay", true, {{"sync", true}, {"div", "1/8."}, {"feedback", 0.45}, {"mix", 0.3}}},
+        {"reverb", true, {{"decay", 2.4}, {"damping", 0.4}, {"mix", 0.35}, {"model", 1}, {"predelay", 25}}},
+        {"reverb", true, {{"decay", 0.9}, {"mix", 0.25}, {"model", 0}, {"predelay", 0}}},
+        {"comp", true, {{"threshold", -24}, {"ratio", 4}, {"attack", 8}, {"release", 90}, {"makeup", 3}}},
+        {"limiter", true, {{"gain", 6}, {"ceiling", -1}, {"release", 60}}},
+        {"gate", true, {{"threshold", -30}, {"range", 40}, {"hold", 30}}},
+        {"deess", true, {{"freq", 6000}, {"threshold", -35}, {"amount", 0.7}}},
+        {"dyneq", true, {{"freq", 2500}, {"threshold", -30}, {"range", -8}}},
+        {"transient", true, {{"attack", 0.8}, {"sustain", -0.4}}},
+        {"duck", true, {{"source", "kick"}, {"depth", 8}, {"threshold", -30}, {"low", true}}},
+        {"mbcomp", true, {{"tl", -30}, {"tm", -26}, {"th", -28}, {"gl", 2}}},
+        {"stereo", true, {{"width", 1.6}, {"pan", 0.2}}},
+        {"chorus", true, {{"rate", 1.1}, {"depth", 4}, {"mix", 0.5}}},
+        {"pitchfx", true, {{"time", 20}, {"detune", 14}}},
+        {"tremolo", true, {{"mode", "pan"}, {"sync", false}, {"rate", 4}, {"depth", 0.8}}},
+        {"lofi", true, {{"bits", 8}, {"down", 3}, {"noise", 0.4}, {"wow", 0.5}}},
+        {"tune", true, {{"speed", 20}, {"amount", 1}}},
+        {"harm", true, {{"v1", 2}, {"v2", -3}, {"level", 0.6}}},
+    };
+    for (const auto& fx : cases) {
+        FxEnv env{sr, 117, 5, &sc, 2, true};
+        std::vector<float> wl = L, wr = R;
+        std::vector<uint8_t> ws = ST;
+        auto whole = makeFx(fx, env);
+        CHECK(whole != nullptr);
+        if (!whole) continue;
+        FxBlock wb{wl.data(), wr.data(), ws.data(), n, 0};
+        whole->process(wb);
+        for (int mode = 0; mode < 2; ++mode) {
+            std::vector<float> sl = L, srr = R;
+            std::vector<uint8_t> ss = ST;
+            auto st = makeFx(fx, env);
+            Rng pick(static_cast<uint64_t>(mode + 3));
+            size_t at = 0;
+            while (at < n) {
+                size_t len = mode == 0 || fx.type == "reverb" ? kFxSegment * (1 + static_cast<size_t>(pick.uniform() * 3)) : 128 * (1 + static_cast<size_t>(pick.uniform() * 40));
+                len = std::min(len, n - at);
+                FxBlock blk{sl.data() + at, srr.data() + at, ss.data() + at / 128, len, at};
+                st->process(blk);
+                at += len;
+            }
+            bool same = std::equal(wl.begin(), wl.end(), sl.begin()) && std::equal(wr.begin(), wr.end(), srr.begin());
+            if (!same) std::cerr << "stream mismatch: " << fx.type << " mode " << mode << "\n";
+            CHECK(same);
+        }
+    }
+}
+
 int main() {
     const fs::path dir = tmpDir();
     const std::vector<std::pair<const char*, std::function<void()>>> tests = {
@@ -467,6 +542,7 @@ int main() {
         {"multi", [&] { testMulti(dir); }},
         {"unsupported", [&] { testUnsupported(dir); }},
         {"fx", testFx},
+        {"fx_stream", testFxStreaming},
         {"clips", [&] { testClips(dir); }},
         {"mods", [&] { testMods(dir); }},
         {"voices", [&] { testVoices(dir); }},

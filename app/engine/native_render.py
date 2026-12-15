@@ -142,7 +142,7 @@ def prepare(plan: dict, project_dir: Path) -> dict:
     return out
 
 
-def render(plan: dict, project_dir: Path, out_wav: Path, sr: int = 44100, cancel=None, timeout: float = 600.0, stems_dir: Path | None = None) -> dict:
+def render(plan: dict, project_dir: Path, out_wav: Path, sr: int = 44100, cancel=None, timeout: float = 600.0, stems_dir: Path | None = None, freeze: bool = False) -> dict:
     b = binary()
     if not b:
         raise RuntimeError("native renderer is not installed")
@@ -156,6 +156,8 @@ def render(plan: dict, project_dir: Path, out_wav: Path, sr: int = 44100, cancel
         args += ["--library", str(CT.library_root())]
         if stems_dir is not None:
             args += ["--stems", str(stems_dir)]
+            if freeze:
+                args.append("--freeze")
         flags = 0x08000000 if sys.platform == "win32" else 0
         t0 = time.perf_counter()
         proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=flags)
@@ -315,3 +317,27 @@ def export_stems(plan: dict, project_dir: Path, names: dict, bus_names: dict, sr
         sf.write(str(target), y, sr, subtype="PCM_24")
         files.append(target.name)
     return {"ok": True, "files": files, "peak_fix_db": fix, "seconds": rep.get("seconds"), "notes": rep.get("notes")}
+
+
+def freeze_stems(plan: dict, project_dir: Path, sr: int = 44100, cancel=None) -> dict:
+    import shutil
+
+    plan = dict(plan, full_audio=True)
+    out_dir = project_dir / "cache" / "freeze"
+    with tempfile.TemporaryDirectory(prefix="inkbeat_freeze_") as tmp:
+        tmp = Path(tmp)
+        rep = render(plan, project_dir, tmp / "none.wav", sr=sr, cancel=cancel, stems_dir=tmp / "stems", freeze=True)
+        names = {str(t.get("id")): str(t.get("name") or t.get("id")) for t in plan.get("tracks") or [] if isinstance(t, dict)}
+        warns = humanize(rep.get("warnings") or [], names)
+        if warns or rep.get("non_finite"):
+            return {"ok": False, "fallback": True, "warnings": warns}
+        shutil.rmtree(out_dir, ignore_errors=True)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        tracks = {}
+        for i, st in enumerate(rep.get("stems") or []):
+            if st.get("kind") != "track":
+                continue
+            name = f"t{i:03d}.wav"
+            shutil.move(st["file"], out_dir / name)
+            tracks[str(st.get("id"))] = name
+    return {"ok": True, "tracks": tracks, "sr": sr, "seconds": rep.get("seconds"), "notes": rep.get("notes")}

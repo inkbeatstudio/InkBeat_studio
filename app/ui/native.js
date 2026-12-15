@@ -387,3 +387,70 @@ if (_natExportBtn) _natExportBtn.addEventListener("click", async () => {
   opt.querySelector("input").onchange = (e) => { UIP.nativeExport = e.target.checked; saveUI(); };
   box.insertBefore(opt, box.querySelector("button"));
 });
+async function nativeFreeze(ids) {
+  await loadInstrumentBuffers();
+  const A = ensureCtx(), SR = A.ctx.sampleRate;
+  const plan = nativePlan(0, arrEnd());
+  plan.tail = 2;
+  const want = new Set(ids);
+  for (const t of tracksAll()) if (want.has(t.id)) for (const f of mt(t.id).fx || []) if (f.type === "duck" && f.on && f.params.source) want.add(f.params.source);
+  plan.tracks = plan.tracks.filter((t) => want.has(t.id)).map((t) => ({ ...t, mute: false, solo: false }));
+  if (!plan.tracks.length) return { ok: false, error: tr("Немає що заморожувати: у вибраних доріжках немає нот чи кліпів.") };
+  nativeVoices(plan, A.ibuf, SR);
+  const r = await api.post(`/api/project/${S.pid}/native/freeze`, { plan, sr: SR });
+  if (!r || !r.ok) return r || { ok: false };
+  let n = 0;
+  for (const [id, name] of Object.entries(r.tracks || {})) {
+    if (!ids.includes(id)) continue;
+    S.frozen[id] = await fetchBuffer(A.ctx, `/api/project/${S.pid}/native/freeze/${encodeURIComponent(name)}`);
+    n++;
+  }
+  stopPlay();
+  rebuildStrips();
+  renderHeads();
+  renderDock();
+  return { ...r, frozen: n };
+}
+const _natFreezeWeb = freezeTrack;
+freezeTrack = async function (t) {
+  if (UIP.nativeFreeze !== false && await nativeAvailable()) {
+    let why = "";
+    try {
+      const r = await nativeFreeze([t.id]);
+      if (r && r.ok && r.frozen) return toast(`«${t.name}» ${tr("заморожено новим ядром: інструмент і ефекти більше не навантажують процесор під час відтворення. Щоб змінити — «Розморозити».")}`);
+      why = r && r.warnings && r.warnings.length ? r.warnings.slice(0, 2).join("; ") : r && r.error || "";
+    } catch (e) {
+      why = e.message;
+    }
+    if (why) toast(`${tr("Нове ядро цю доріжку поки не відтворить точно")} (${why}) — ${tr("заморожую звичним способом.")}`);
+  }
+  return _natFreezeWeb(t);
+};
+async function nativeFreezeAll() {
+  if (!S.B) return;
+  const ids = tracksAll().filter((t) => !(S.frozen && S.frozen[t.id])).map((t) => t.id);
+  if (!ids.length) return toast(tr("Усі доріжки вже заморожено."));
+  if (!await nativeAvailable()) return toast(tr("Нове ядро не встановлено — заморожуйте доріжки по одній через меню ⋯."), true);
+  toast(tr("Заморожую всі доріжки новим ядром…"));
+  const t0 = performance.now();
+  try {
+    const r = await nativeFreeze(ids);
+    if (r && r.ok) return toast(`${tr("Заморожено доріжок")}: ${r.frozen} ${tr("за")} ${((performance.now() - t0) / 1000).toFixed(1)} ${tr("с. Під час відтворення процесор рахує лише гучність, панораму й шини. Зміни нот чи ефектів не чутно, доки доріжку не розморожено.")}`);
+    toast(`${tr("Нове ядро цей проєкт поки не відтворить точно")}: ${(r && (r.warnings || []).slice(0, 2).join("; ")) || (r && r.error) || ""}`, true);
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+function nativeUnfreezeAll() {
+  if (!S.frozen || !Object.keys(S.frozen).length) return toast(tr("Заморожених доріжок немає."));
+  S.frozen = {};
+  stopPlay();
+  rebuildStrips();
+  renderHeads();
+  renderDock();
+  toast(tr("Усі доріжки розморожено."));
+}
+(function nativeFreezeMenu() {
+  const tools = MENUS["Інструменти"];
+  MENUS["Інструменти"] = () => tools().concat([null, [tr("Заморозити всі доріжки (менше навантаження)"), needProject(nativeFreezeAll)], [tr("Розморозити всі доріжки"), needProject(nativeUnfreezeAll)]]);
+})();

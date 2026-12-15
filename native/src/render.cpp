@@ -1153,6 +1153,14 @@ AudioData renderProject(const Project& pr, const RenderOptions& opt, RenderRepor
         const auto av = automation(t.autoVol, 0, from, P, [](double v) { return dbToGain(v); });
         const auto ap = automation(t.autoPan, 0, from, P, [](double v) { return v; });
         const auto ac = automation(t.autoCut, 20000, from, P, [sr](double v) { return std::min(v, sr / 2 - 200); });
+        if (opt.onStem && opt.freezeStems) {
+            Bus2 stem;
+            stem.init(frames);
+            applyStrip(c, trk, 0, 1.0, nullptr, nullptr, nullptr, stem, nullptr);
+            opt.onStem("track", t.id, stem.l, stem.r);
+            ++report.tracks;
+            continue;
+        }
         if (opt.onStem) {
             Bus2 stem;
             stem.init(frames);
@@ -1174,6 +1182,13 @@ AudioData renderProject(const Project& pr, const RenderOptions& opt, RenderRepor
             applyStrip(c, trk, t.pan, dbToGain(t.vol), &av, &ap, &ac, *dest, &sends);
         }
         ++report.tracks;
+    }
+    if (opt.freezeStems) {
+        AudioData none;
+        none.sampleRate = sr;
+        none.channels.assign(2, std::vector<float>(frames, 0.0f));
+        if (opt.progress) opt.progress(1.0);
+        return none;
     }
     for (auto& [id, bus] : busIn) {
         const Bus* b = busSpec[id];

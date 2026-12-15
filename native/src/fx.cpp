@@ -46,15 +46,6 @@ double syncTime(const std::string& div, double bpm) {
     return (it == D.end() ? 0.5 : it->second) * 60.0 / std::max(1.0, bpm);
 }
 
-void markStereo(ChannelBuffer& b) { std::fill(b.stereo.begin(), b.stereo.end(), 1); }
-
-void mixWetDry(ChannelBuffer& b, const std::vector<float>& wl, const std::vector<float>& wr, double mix) {
-    const float d = static_cast<float>(std::cos(mix * kPi / 2)), w = static_cast<float>(std::sin(mix * kPi / 2));
-    for (size_t i = 0; i < b.l.size(); ++i) {
-        b.l[i] = sanitize(b.l[i] * d + wl[i] * w);
-        b.r[i] = sanitize(b.r[i] * d + wr[i] * w);
-    }
-}
 
 class FracDelay {
 public:
@@ -111,91 +102,133 @@ struct FftPlan {
     }
 };
 
-void convolve2(const std::vector<float>& xl, const std::vector<float>& xr, const std::vector<float>& h0, const std::vector<float>& h1, std::vector<float>& yl, std::vector<float>& yr) {
-    const size_t n = xl.size(), m = std::max(h0.size(), h1.size());
-    yl.assign(n, 0.0f);
-    yr.assign(n, 0.0f);
-    if (!m || !n) return;
-    size_t N = 1;
-    while (N < 2 * m) N <<= 1;
-    N = std::max<size_t>(N, 8192);
-    const size_t block = N - m + 1;
-    const FftPlan plan(N);
-    std::vector<std::complex<double>> H(N), H0(N), H1(N);
-    for (size_t k = 0; k < h0.size(); ++k) H[k].real(h0[k]);
-    for (size_t k = 0; k < h1.size(); ++k) H[k].imag(h1[k]);
-    plan.run(H, false);
-    for (size_t k = 0; k < N; ++k) {
-        const auto a = H[k], b = std::conj(H[(N - k) % N]);
-        H0[k] = (a + b) * 0.5;
-        H1[k] = (a - b) * std::complex<double>(0, -0.5);
+
+void markStereoB(FxBlock& b) {
+    const size_t q = (b.n + kQuantum - 1) / kQuantum;
+    std::fill(b.stereo, b.stereo + q, static_cast<uint8_t>(1));
+}
+
+void mixWetDryB(FxBlock& b, const float* wl, const float* wr, double mix) {
+    const float d = static_cast<float>(std::cos(mix * kPi / 2)), w = static_cast<float>(std::sin(mix * kPi / 2));
+    for (size_t i = 0; i < b.n; ++i) {
+        b.l[i] = sanitize(b.l[i] * d + wl[i] * w);
+        b.r[i] = sanitize(b.r[i] * d + wr[i] * w);
     }
-    std::vector<std::complex<double>> Z(N), W(N);
-    for (size_t start = 0; start < n; start += block) {
-        const size_t len = std::min(block, n - start);
+}
+
+template <class Fn>
+void perQuantumB(FxBlock& b, Fn fn) {
+    for (size_t q0 = 0; q0 < b.n; q0 += kQuantum) {
+        const size_t m = std::min(kQuantum, b.n - q0);
+        fn(q0, m, b.stereo[q0 / kQuantum] != 0);
+    }
+}
+
+class PartConv {
+public:
+    PartConv(const std::vector<float>& h0, const std::vector<float>& h1) : plan_(2 * kFxSegment) {
+        const size_t P = kFxSegment, N = 2 * P, m = std::max(h0.size(), h1.size());
+        K_ = (m + P - 1) / P;
+        H0_.assign(K_, std::vector<std::complex<double>>(N));
+        H1_.assign(K_, std::vector<std::complex<double>>(N));
+        std::vector<std::complex<double>> H(N);
+        for (size_t j = 0; j < K_; ++j) {
+            std::fill(H.begin(), H.end(), std::complex<double>(0));
+            for (size_t k = 0; k < P; ++k) {
+                const size_t idx = j * P + k;
+                if (idx < h0.size()) H[k].real(h0[idx]);
+                if (idx < h1.size()) H[k].imag(h1[idx]);
+            }
+            plan_.run(H, false);
+            for (size_t k = 0; k < N; ++k) {
+                const auto a = H[k], b = std::conj(H[(N - k) % N]);
+                H0_[j][k] = (a + b) * 0.5;
+                H1_[j][k] = (a - b) * std::complex<double>(0, -0.5);
+            }
+        }
+        XL_.assign(K_, std::vector<std::complex<double>>(N));
+        XR_.assign(K_, std::vector<std::complex<double>>(N));
+        live_.assign(K_, 0);
+        tailL_.assign(P, 0.0f);
+        tailR_.assign(P, 0.0f);
+        Z_.resize(N);
+        W_.resize(N);
+    }
+
+    void process(const float* xl, const float* xr, size_t n, float* yl, float* yr) {
+        for (size_t s = 0; s < n; s += kFxSegment) {
+            const size_t len = std::min(kFxSegment, n - s);
+            chunk(xl + s, xr + s, len, yl + s, yr + s);
+        }
+    }
+
+private:
+    void chunk(const float* xl, const float* xr, size_t len, float* yl, float* yr) {
+        const size_t P = kFxSegment, N = 2 * P;
+        if (!K_) {
+            std::fill(yl, yl + len, 0.0f);
+            std::fill(yr, yr + len, 0.0f);
+            ++c_;
+            return;
+        }
+        const size_t slot = c_ % K_;
         bool any = false;
-        for (size_t i = 0; i < len && !any; ++i) any = xl[start + i] != 0.0f || xr[start + i] != 0.0f;
-        if (!any) continue;
-        std::fill(Z.begin(), Z.end(), std::complex<double>(0));
-        for (size_t i = 0; i < len; ++i) Z[i] = {xl[start + i], xr[start + i]};
-        plan.run(Z, false);
-        for (size_t k = 0; k < N; ++k) {
-            const auto a = Z[k], b = std::conj(Z[(N - k) % N]);
-            const auto XL = (a + b) * 0.5, XR = (a - b) * std::complex<double>(0, -0.5);
-            W[k] = XL * H0[k] + std::complex<double>(0, 1) * (XR * H1[k]);
+        for (size_t i = 0; i < len && !any; ++i) any = xl[i] != 0.0f || xr[i] != 0.0f;
+        live_[slot] = any ? 1 : 0;
+        if (any) {
+            std::fill(Z_.begin(), Z_.end(), std::complex<double>(0));
+            for (size_t i = 0; i < len; ++i) Z_[i] = {xl[i], xr[i]};
+            plan_.run(Z_, false);
+            for (size_t k = 0; k < N; ++k) {
+                const auto a = Z_[k], b = std::conj(Z_[(N - k) % N]);
+                XL_[slot][k] = (a + b) * 0.5;
+                XR_[slot][k] = (a - b) * std::complex<double>(0, -0.5);
+            }
         }
-        plan.run(W, true);
-        const size_t lim = std::min(N, n - start);
-        for (size_t i = 0; i < lim; ++i) {
-            yl[start + i] += static_cast<float>(W[i].real());
-            yr[start + i] += static_cast<float>(W[i].imag());
+        bool sum = false;
+        const size_t reach = std::min<size_t>(K_, c_ + 1);
+        for (size_t j = 0; j < reach; ++j) {
+            const size_t sl = (c_ - j) % K_;
+            if (!live_[sl]) continue;
+            if (!sum) {
+                std::fill(W_.begin(), W_.end(), std::complex<double>(0));
+                sum = true;
+            }
+            const auto* xa = XL_[sl].data();
+            const auto* xb = XR_[sl].data();
+            const auto* ha = H0_[j].data();
+            const auto* hb = H1_[j].data();
+            for (size_t k = 0; k < N; ++k) W_[k] += xa[k] * ha[k] + std::complex<double>(0, 1) * (xb[k] * hb[k]);
         }
+        if (sum) {
+            plan_.run(W_, true);
+            for (size_t i = 0; i < len; ++i) {
+                yl[i] = tailL_[i] + static_cast<float>(W_[i].real());
+                yr[i] = tailR_[i] + static_cast<float>(W_[i].imag());
+            }
+            for (size_t i = 0; i < P; ++i) {
+                tailL_[i] = static_cast<float>(W_[P + i].real());
+                tailR_[i] = static_cast<float>(W_[P + i].imag());
+            }
+        } else {
+            for (size_t i = 0; i < len; ++i) {
+                yl[i] = tailL_[i];
+                yr[i] = tailR_[i];
+            }
+            std::fill(tailL_.begin(), tailL_.end(), 0.0f);
+            std::fill(tailR_.begin(), tailR_.end(), 0.0f);
+        }
+        ++c_;
     }
-}
 
-void processEq(const nlohmann::json& p, ChannelBuffer& b, double sr) {
-    std::vector<Biquad> fl, fr;
-    if (p.contains("bands") && p["bands"].is_array())
-        for (const auto& band : p["bands"]) {
-            if (!flag(band, "on", true)) continue;
-            Biquad q;
-            q.set(filterTypeFromName(str(band, "type", "peaking")), num(band, "f", 1000), num(band, "q", 1), num(band, "g", 0), sr);
-            fl.push_back(q);
-            fr.push_back(q);
-        }
-    const float out = static_cast<float>(dbToGain(num(p, "out", 0)));
-    for (size_t i = 0; i < b.l.size(); ++i) {
-        float x = b.l[i], y = b.r[i];
-        for (size_t k = 0; k < fl.size(); ++k) {
-            x = fl[k].process(x);
-            y = fr[k].process(y);
-        }
-        b.l[i] = sanitize(x * out);
-        b.r[i] = sanitize(y * out);
-    }
-}
-
-void processFilter(const nlohmann::json& p, ChannelBuffer& b, const FxEnv& env) {
-    const double sr = env.sampleRate;
-    const FilterType t = filterTypeFromName(str(p, "type", "lowpass"));
-    const double cutoff = num(p, "cutoff", 2000), q = num(p, "q", 1);
-    const double rate = flag(p, "sync", true) ? 1.0 / syncTime(str(p, "rate_div", "1/2"), env.bpm) : num(p, "rate", 1);
-    const double depth = num(p, "depth", 0) * cutoff * 0.9;
-    std::vector<float> wl(b.l.size()), wr(b.r.size());
-    Biquad fl, fr;
-    double last = -1;
-    for (size_t i = 0; i < b.l.size(); ++i) {
-        const double f = std::clamp(cutoff + depth * std::sin(2 * kPi * rate * static_cast<double>(i) / sr), 0.0, sr / 2);
-        if (std::fabs(f - last) > std::max(1e-9, last * 2e-5)) {
-            last = f;
-            fl.set(t, f, q, 0, sr);
-            fr.set(t, f, q, 0, sr);
-        }
-        wl[i] = fl.process(b.l[i]);
-        wr[i] = fr.process(b.r[i]);
-    }
-    mixWetDry(b, wl, wr, num(p, "mix", 1));
-}
+    FftPlan plan_;
+    size_t K_ = 0;
+    std::vector<std::vector<std::complex<double>>> H0_, H1_, XL_, XR_;
+    std::vector<uint8_t> live_;
+    std::vector<float> tailL_, tailR_;
+    std::vector<std::complex<double>> Z_, W_;
+    uint64_t c_ = 0;
+};
 
 std::vector<float> shaperCurve(const std::string& type, double drive) {
     const size_t n = 2048;
@@ -246,94 +279,65 @@ const std::vector<float>& halfbandKernel() {
     return h;
 }
 
-void oversampledShape(const std::vector<float>& x, const std::vector<float>& curve, std::vector<float>& y) {
-    const auto& h = halfbandKernel();
-    const size_t L = h.size(), n = x.size();
-    const size_t latency = 192 - (L - 1) / 4;
-    const size_t taps = (L + 3) / 4;
-    std::vector<std::vector<float>> poly(4, std::vector<float>(taps, 0.0f));
-    for (size_t k = 0; k < L; ++k) poly[k % 4][k / 4] = h[k] * 4;
-    std::vector<float> xp(n + taps, 0.0f);
-    std::copy(x.begin(), x.end(), xp.begin() + static_cast<long>(taps));
-    std::vector<uint32_t> nz(n + 1, 0);
-    for (size_t i = 0; i < n; ++i) nz[i + 1] = nz[i] + (x[i] != 0.0f ? 1u : 0u);
-    auto quiet = [&](long a, long b) {
-        a = std::max<long>(a, 0);
-        b = std::min<long>(b, static_cast<long>(n) - 1);
-        return a > b || nz[static_cast<size_t>(b) + 1] == nz[static_cast<size_t>(a)];
-    };
-    const float zero = shape(curve, 0.0f);
-    std::vector<float> s(4 * n + L, zero);
-    const size_t off = L;
-    for (size_t i = 0; i < n; ++i) {
-        if (quiet(static_cast<long>(i) - static_cast<long>(taps), static_cast<long>(i))) continue;
-        const float* base = &xp[i + taps];
-        for (size_t ph = 0; ph < 4; ++ph) {
-            const float* c = poly[ph].data();
-            float acc = 0;
-            for (size_t j = 0; j < taps; ++j) acc += c[j] * base[-static_cast<long>(j)];
-            s[off + 4 * i + ph] = shape(curve, acc);
-        }
+class DriveShaper {
+public:
+    explicit DriveShaper(const std::vector<float>& curve) : curve_(curve) {
+        const auto& h = halfbandKernel();
+        L_ = h.size();
+        taps_ = (L_ + 3) / 4;
+        latency_ = 192 - (L_ - 1) / 4;
+        reach_ = L_ / 4 + taps_ + 2;
+        poly_.assign(4, std::vector<float>(taps_, 0.0f));
+        for (size_t k = 0; k < L_; ++k) poly_[k % 4][k / 4] = h[k] * 4;
+        zero_ = shape(curve_, 0.0f);
+        double hs = 0;
+        for (float v : h) hs += v;
+        still_ = static_cast<float>(zero_ * hs);
+        xh_.assign(kXN, 0.0f);
+        nz_.assign(kNN, 0);
+        sh_.assign(kSN, zero_);
     }
-    y.assign(n, 0.0f);
-    double hs = 0;
-    for (float v : h) hs += v;
-    const float still = static_cast<float>(zero * hs);
-    const long reach = static_cast<long>(L / 4 + taps + 2);
-    for (size_t i = 0; i + latency < n; ++i) {
-        if (quiet(static_cast<long>(i) - reach, static_cast<long>(i))) {
-            y[i + latency] = still;
-            continue;
+
+    float step(float x) {
+        const uint64_t j = t_++;
+        xh_[j & (kXN - 1)] = x;
+        const uint8_t f = x != 0.0f ? 1 : 0;
+        nz_[j & (kNN - 1)] = f;
+        cntS_ += f;
+        if (j >= taps_ + 1) cntS_ -= nz_[(j - taps_ - 1) & (kNN - 1)];
+        if (cntS_) {
+            for (size_t ph = 0; ph < 4; ++ph) {
+                const float* c = poly_[ph].data();
+                float acc = 0;
+                for (size_t q = 0; q < taps_; ++q) acc += c[q] * (q <= j ? xh_[(j - q) & (kXN - 1)] : 0.0f);
+                sh_[(L_ + 4 * j + ph) & (kSN - 1)] = shape(curve_, acc);
+            }
+        } else {
+            for (size_t ph = 0; ph < 4; ++ph) sh_[(L_ + 4 * j + ph) & (kSN - 1)] = zero_;
         }
-        const float* base = &s[off + 4 * i];
+        if (j < latency_) return 0.0f;
+        const uint64_t i = j - latency_;
+        cntY_ += nz_[i & (kNN - 1)];
+        if (i >= reach_ + 1) cntY_ -= nz_[(i - reach_ - 1) & (kNN - 1)];
+        if (!cntY_) return still_;
+        const auto& h = halfbandKernel();
         float acc = 0;
-        for (size_t k = 0; k < L; ++k) acc += h[k] * base[-static_cast<long>(k)];
-        y[i + latency] = acc;
+        const uint64_t base = L_ + 4 * i;
+        for (size_t k = 0; k < L_; ++k) acc += h[k] * sh_[(base - k) & (kSN - 1)];
+        return acc;
     }
-}
 
-void processDrive(const nlohmann::json& p, ChannelBuffer& b, double sr) {
-    const auto curve = shaperCurve(str(p, "type", "tube"), dbToGain(num(p, "drive", 6)));
-    std::vector<float> wl, wr;
-    oversampledShape(b.l, curve, wl);
-    oversampledShape(b.r, curve, wr);
-    Biquad tl, tr;
-    tl.set(FilterType::Lowpass, num(p, "tone", 9000), 1, 0, sr);
-    tr = tl;
-    const float post = static_cast<float>(dbToGain(num(p, "output", -3)));
-    for (size_t i = 0; i < wl.size(); ++i) {
-        wl[i] = tl.process(wl[i]) * post;
-        wr[i] = tr.process(wr[i]) * post;
-    }
-    mixWetDry(b, wl, wr, num(p, "mix", 0.5));
-}
-
-void processDelay(const nlohmann::json& p, ChannelBuffer& b, const FxEnv& env) {
-    const double sr = env.sampleRate;
-    const double t = flag(p, "sync", true) ? syncTime(str(p, "div", "1/8."), env.bpm) : num(p, "ms", 300) / 1e3;
-    const double minFrames = static_cast<double>(kQuantum);
-    const double dl = std::max(minFrames, std::min(3.9, t) * sr);
-    const double dr = std::max(minFrames, (flag(p, "pingpong", true) ? std::min(3.9, t) : 1e-4) * sr);
-    const float fb = static_cast<float>(num(p, "feedback", 0.3));
-    Biquad hp, lp;
-    hp.set(FilterType::Highpass, num(p, "hp", 300), 1, 0, sr);
-    lp.set(FilterType::Lowpass, num(p, "lp", 6000), 1, 0, sr);
-    FracDelay DL(static_cast<size_t>(4 * sr) + 8), DR(static_cast<size_t>(4 * sr) + 8);
-    std::vector<float> wl(b.l.size()), wr(b.r.size());
-    float lastR = 0;
-    for (size_t i = 0; i < b.l.size(); ++i) {
-        const bool st = b.stereo[i / kQuantum] != 0;
-        const float mono = st ? 0.5f * (b.l[i] + b.r[i]) : b.l[i];
-        const float x = lp.process(hp.process(mono + fb * lastR));
-        const float ol = DL.process(x, dl);
-        const float orr = DR.process(ol, dr);
-        lastR = orr;
-        wl[i] = ol;
-        wr[i] = orr;
-    }
-    mixWetDry(b, wl, wr, num(p, "mix", 0.18));
-    markStereo(b);
-}
+private:
+    static constexpr size_t kXN = 128, kNN = 512, kSN = 2048;
+    std::vector<float> curve_;
+    size_t L_ = 0, taps_ = 0, latency_ = 0, reach_ = 0;
+    std::vector<std::vector<float>> poly_;
+    float zero_ = 0, still_ = 0;
+    std::vector<float> xh_, sh_;
+    std::vector<uint8_t> nz_;
+    uint64_t t_ = 0;
+    uint32_t cntS_ = 0, cntY_ = 0;
+};
 
 uint32_t mulberry(uint32_t& seed) {
     seed += 0x6D2B79F5u;
@@ -344,30 +348,11 @@ uint32_t mulberry(uint32_t& seed) {
     return t ^ (t >> 14);
 }
 
-void processReverb(const nlohmann::json& p, ChannelBuffer& b, const FxEnv& env) {
-    const double sr = env.sampleRate;
-    const auto ir = makeReverbIR(sr, num(p, "decay", 1.8), num(p, "damping", 0.5), num(p, "width", 1), static_cast<int>(num(p, "model", 0)), env.seed);
-    const double pre = num(p, "predelay", 20) / 1e3 * sr;
-    FracDelay pl(static_cast<size_t>(sr) + 8), pr(static_cast<size_t>(sr) + 8);
-    Biquad lcl, lcr;
-    lcl.set(FilterType::Highpass, num(p, "lowcut", 250), 1, 0, sr);
-    lcr = lcl;
-    std::vector<float> xl(b.l.size()), xr(b.r.size());
-    for (size_t i = 0; i < b.l.size(); ++i) {
-        xl[i] = lcl.process(pre > 0 ? pl.process(b.l[i], pre) : b.l[i]);
-        xr[i] = lcr.process(pre > 0 ? pr.process(b.r[i], pre) : b.r[i]);
-    }
-    std::vector<float> wl, wr;
-    convolveStereo(xl, xr, ir, sr, wl, wr);
-    mixWetDry(b, wl, wr, num(p, "mix", 0.2));
-    markStereo(b);
-}
-
 class ChromeCompressor {
 public:
     ChromeCompressor(double sampleRate) : sr_(static_cast<float>(sampleRate)) {}
 
-    void process(std::vector<float>& l, std::vector<float>& r, float dbThreshold, float dbKnee, float ratio, float attackTime, float releaseTime) {
+    void process(float* l, float* r, size_t n, float dbThreshold, float dbKnee, float ratio, float attackTime, float releaseTime) {
         const float k = updateCurve(dbThreshold, dbKnee, ratio);
         const float fullRangeGain = saturate(1, k);
         float fullRangeMakeup = 1 / fullRangeGain;
@@ -392,7 +377,6 @@ public:
             writeIdx_ = static_cast<int>(preDelayFrames);
         }
         const float halfPi = static_cast<float>(kPi / 2);
-        const size_t n = l.size();
         size_t frame = 0;
         while (frame + 32 <= n) {
             if (std::isnan(detector_) || std::isinf(detector_)) detector_ = 1;
@@ -505,344 +489,658 @@ private:
     unsigned lastPreDelay_ = 256;
 };
 
-void processComp(const nlohmann::json& p, ChannelBuffer& b, double sr) {
-    ChromeCompressor c(sr);
-    c.process(b.l, b.r, static_cast<float>(std::clamp(num(p, "threshold", -20), -100.0, 0.0)), static_cast<float>(std::clamp(num(p, "knee", 6), 0.0, 40.0)),
-              static_cast<float>(std::clamp(num(p, "ratio", 3), 1.0, 20.0)), static_cast<float>(std::clamp(num(p, "attack", 10) / 1e3, 0.0, 1.0)),
-              static_cast<float>(std::clamp(num(p, "release", 120) / 1e3, 0.0, 1.0)));
-    const float mk = static_cast<float>(dbToGain(num(p, "makeup", 4)));
-    for (size_t i = 0; i < b.l.size(); ++i) {
-        b.l[i] = sanitize(b.l[i] * mk);
-        b.r[i] = sanitize(b.r[i] * mk);
+class EqProc : public FxProcessor {
+public:
+    EqProc(const nlohmann::json& p, double sr) {
+        if (p.contains("bands") && p["bands"].is_array())
+            for (const auto& band : p["bands"]) {
+                if (!flag(band, "on", true)) continue;
+                Biquad q;
+                q.set(filterTypeFromName(str(band, "type", "peaking")), num(band, "f", 1000), num(band, "q", 1), num(band, "g", 0), sr);
+                fl_.push_back(q);
+                fr_.push_back(q);
+            }
+        out_ = static_cast<float>(dbToGain(num(p, "out", 0)));
     }
-    markStereo(b);
+    void process(FxBlock& b) override {
+        for (size_t i = 0; i < b.n; ++i) {
+            float x = b.l[i], y = b.r[i];
+            for (size_t k = 0; k < fl_.size(); ++k) {
+                x = fl_[k].process(x);
+                y = fr_[k].process(y);
+            }
+            b.l[i] = sanitize(x * out_);
+            b.r[i] = sanitize(y * out_);
+        }
+    }
+    bool marksStereo() const override { return false; }
+
+private:
+    std::vector<Biquad> fl_, fr_;
+    float out_ = 1;
+};
+
+class FilterProc : public FxProcessor {
+public:
+    FilterProc(const nlohmann::json& p, const FxEnv& env) : sr_(env.sampleRate) {
+        t_ = filterTypeFromName(str(p, "type", "lowpass"));
+        cutoff_ = num(p, "cutoff", 2000);
+        q_ = num(p, "q", 1);
+        rate_ = flag(p, "sync", true) ? 1.0 / syncTime(str(p, "rate_div", "1/2"), env.bpm) : num(p, "rate", 1);
+        depth_ = num(p, "depth", 0) * cutoff_ * 0.9;
+        mix_ = num(p, "mix", 1);
+    }
+    void process(FxBlock& b) override {
+        wl_.resize(b.n);
+        wr_.resize(b.n);
+        for (size_t i = 0; i < b.n; ++i) {
+            const double f = std::clamp(cutoff_ + depth_ * std::sin(2 * kPi * rate_ * static_cast<double>(b.frame0 + i) / sr_), 0.0, sr_ / 2);
+            if (std::fabs(f - last_) > std::max(1e-9, last_ * 2e-5)) {
+                last_ = f;
+                fl_.set(t_, f, q_, 0, sr_);
+                fr_.set(t_, f, q_, 0, sr_);
+            }
+            wl_[i] = fl_.process(b.l[i]);
+            wr_[i] = fr_.process(b.r[i]);
+        }
+        mixWetDryB(b, wl_.data(), wr_.data(), mix_);
+    }
+    bool marksStereo() const override { return false; }
+
+private:
+    double sr_;
+    FilterType t_;
+    double cutoff_ = 2000, q_ = 1, rate_ = 1, depth_ = 0, mix_ = 1, last_ = -1;
+    Biquad fl_, fr_;
+    std::vector<float> wl_, wr_;
+};
+
+class DriveProc : public FxProcessor {
+public:
+    DriveProc(const nlohmann::json& p, double sr) : sl_(shaperCurve(str(p, "type", "tube"), dbToGain(num(p, "drive", 6)))), sr2_(shaperCurve(str(p, "type", "tube"), dbToGain(num(p, "drive", 6)))) {
+        tl_.set(FilterType::Lowpass, num(p, "tone", 9000), 1, 0, sr);
+        tr_ = tl_;
+        post_ = static_cast<float>(dbToGain(num(p, "output", -3)));
+        mix_ = num(p, "mix", 0.5);
+    }
+    void process(FxBlock& b) override {
+        wl_.resize(b.n);
+        wr_.resize(b.n);
+        for (size_t i = 0; i < b.n; ++i) {
+            wl_[i] = sl_.step(b.l[i]);
+            wr_[i] = sr2_.step(b.r[i]);
+        }
+        for (size_t i = 0; i < b.n; ++i) {
+            wl_[i] = tl_.process(wl_[i]) * post_;
+            wr_[i] = tr_.process(wr_[i]) * post_;
+        }
+        mixWetDryB(b, wl_.data(), wr_.data(), mix_);
+    }
+    bool marksStereo() const override { return false; }
+
+private:
+    DriveShaper sl_, sr2_;
+    Biquad tl_, tr_;
+    float post_ = 1;
+    double mix_ = 0.5;
+    std::vector<float> wl_, wr_;
+};
+
+class DelayProc : public FxProcessor {
+public:
+    DelayProc(const nlohmann::json& p, const FxEnv& env) : DL_(static_cast<size_t>(4 * env.sampleRate) + 8), DR_(static_cast<size_t>(4 * env.sampleRate) + 8) {
+        const double sr = env.sampleRate;
+        const double t = flag(p, "sync", true) ? syncTime(str(p, "div", "1/8."), env.bpm) : num(p, "ms", 300) / 1e3;
+        const double minFrames = static_cast<double>(kQuantum);
+        dl_ = std::max(minFrames, std::min(3.9, t) * sr);
+        dr_ = std::max(minFrames, (flag(p, "pingpong", true) ? std::min(3.9, t) : 1e-4) * sr);
+        fb_ = static_cast<float>(num(p, "feedback", 0.3));
+        hp_.set(FilterType::Highpass, num(p, "hp", 300), 1, 0, sr);
+        lp_.set(FilterType::Lowpass, num(p, "lp", 6000), 1, 0, sr);
+        mix_ = num(p, "mix", 0.18);
+    }
+    void process(FxBlock& b) override {
+        wl_.resize(b.n);
+        wr_.resize(b.n);
+        for (size_t i = 0; i < b.n; ++i) {
+            const bool st = b.stereo[i / kQuantum] != 0;
+            const float mono = st ? 0.5f * (b.l[i] + b.r[i]) : b.l[i];
+            const float x = lp_.process(hp_.process(mono + fb_ * lastR_));
+            const float ol = DL_.process(x, dl_);
+            const float orr = DR_.process(ol, dr_);
+            lastR_ = orr;
+            wl_[i] = ol;
+            wr_[i] = orr;
+        }
+        mixWetDryB(b, wl_.data(), wr_.data(), mix_);
+        markStereoB(b);
+    }
+
+private:
+    double dl_ = 0, dr_ = 0, mix_ = 0.18;
+    float fb_ = 0.3f, lastR_ = 0;
+    Biquad hp_, lp_;
+    FracDelay DL_, DR_;
+    std::vector<float> wl_, wr_;
+};
+
+std::unique_ptr<PartConv> reverbConv(const nlohmann::json& p, const FxEnv& env) {
+    const auto ir = makeReverbIR(env.sampleRate, num(p, "decay", 1.8), num(p, "damping", 0.5), num(p, "width", 1), static_cast<int>(num(p, "model", 0)), env.seed);
+    const double scale = convolverScale(ir, env.sampleRate);
+    std::vector<float> h0 = ir[0], h1 = ir.size() > 1 ? ir[1] : ir[0];
+    for (auto& v : h0) v = static_cast<float>(v * scale);
+    for (auto& v : h1) v = static_cast<float>(v * scale);
+    return std::make_unique<PartConv>(h0, h1);
 }
 
-void processLimiter(const nlohmann::json& p, ChannelBuffer& b, double sr) {
-    const float pre = static_cast<float>(dbToGain(num(p, "gain", 3)));
-    const double ceiling = num(p, "ceiling", -1);
-    for (size_t i = 0; i < b.l.size(); ++i) {
-        b.l[i] *= pre;
-        b.r[i] *= pre;
+class ReverbProc : public FxProcessor {
+public:
+    ReverbProc(const nlohmann::json& p, const FxEnv& env)
+        : conv_(reverbConv(p, env)), pl_(static_cast<size_t>(env.sampleRate) + 8), pr_(static_cast<size_t>(env.sampleRate) + 8) {
+        pre_ = num(p, "predelay", 20) / 1e3 * env.sampleRate;
+        lcl_.set(FilterType::Highpass, num(p, "lowcut", 250), 1, 0, env.sampleRate);
+        lcr_ = lcl_;
+        mix_ = num(p, "mix", 0.2);
     }
-    ChromeCompressor c(sr);
-    c.process(b.l, b.r, static_cast<float>(std::clamp(ceiling - 0.5, -100.0, 0.0)), 0.0f, 20.0f, 0.001f, static_cast<float>(std::clamp(num(p, "release", 80) / 1e3, 0.0, 1.0)));
-    const float out = static_cast<float>(dbToGain(std::min(0.0, ceiling + 0.5)));
-    for (size_t i = 0; i < b.l.size(); ++i) {
-        b.l[i] = sanitize(b.l[i] * out);
-        b.r[i] = sanitize(b.r[i] * out);
+    void process(FxBlock& b) override {
+        xl_.resize(b.n);
+        xr_.resize(b.n);
+        wl_.resize(b.n);
+        wr_.resize(b.n);
+        for (size_t i = 0; i < b.n; ++i) {
+            xl_[i] = lcl_.process(pre_ > 0 ? pl_.process(b.l[i], pre_) : b.l[i]);
+            xr_[i] = lcr_.process(pre_ > 0 ? pr_.process(b.r[i], pre_) : b.r[i]);
+        }
+        conv_->process(xl_.data(), xr_.data(), b.n, wl_.data(), wr_.data());
+        mixWetDryB(b, wl_.data(), wr_.data(), mix_);
+        markStereoB(b);
     }
-    markStereo(b);
-}
 
-template <class Fn>
-void perQuantum(ChannelBuffer& b, Fn fn) {
-    const size_t n = b.l.size();
-    for (size_t q0 = 0; q0 < n; q0 += kQuantum) {
-        const size_t m = std::min(kQuantum, n - q0);
-        fn(q0, m, b.stereo[q0 / kQuantum] != 0);
+private:
+    std::unique_ptr<PartConv> conv_;
+    double pre_ = 0, mix_ = 0.2;
+    FracDelay pl_, pr_;
+    Biquad lcl_, lcr_;
+    std::vector<float> xl_, xr_, wl_, wr_;
+};
+
+class CompProc : public FxProcessor {
+public:
+    CompProc(const nlohmann::json& p, double sr) : c_(sr) {
+        thr_ = static_cast<float>(std::clamp(num(p, "threshold", -20), -100.0, 0.0));
+        knee_ = static_cast<float>(std::clamp(num(p, "knee", 6), 0.0, 40.0));
+        ratio_ = static_cast<float>(std::clamp(num(p, "ratio", 3), 1.0, 20.0));
+        att_ = static_cast<float>(std::clamp(num(p, "attack", 10) / 1e3, 0.0, 1.0));
+        rel_ = static_cast<float>(std::clamp(num(p, "release", 120) / 1e3, 0.0, 1.0));
+        mk_ = static_cast<float>(dbToGain(num(p, "makeup", 4)));
     }
-}
+    void process(FxBlock& b) override {
+        c_.process(b.l, b.r, b.n, thr_, knee_, ratio_, att_, rel_);
+        for (size_t i = 0; i < b.n; ++i) {
+            b.l[i] = sanitize(b.l[i] * mk_);
+            b.r[i] = sanitize(b.r[i] * mk_);
+        }
+        markStereoB(b);
+    }
+
+private:
+    ChromeCompressor c_;
+    float thr_, knee_, ratio_, att_, rel_, mk_;
+};
+
+class LimiterProc : public FxProcessor {
+public:
+    LimiterProc(const nlohmann::json& p, double sr) : c_(sr) {
+        pre_ = static_cast<float>(dbToGain(num(p, "gain", 3)));
+        const double ceiling = num(p, "ceiling", -1);
+        thr_ = static_cast<float>(std::clamp(ceiling - 0.5, -100.0, 0.0));
+        rel_ = static_cast<float>(std::clamp(num(p, "release", 80) / 1e3, 0.0, 1.0));
+        out_ = static_cast<float>(dbToGain(std::min(0.0, ceiling + 0.5)));
+    }
+    void process(FxBlock& b) override {
+        for (size_t i = 0; i < b.n; ++i) {
+            b.l[i] *= pre_;
+            b.r[i] *= pre_;
+        }
+        c_.process(b.l, b.r, b.n, thr_, 0.0f, 20.0f, 0.001f, rel_);
+        for (size_t i = 0; i < b.n; ++i) {
+            b.l[i] = sanitize(b.l[i] * out_);
+            b.r[i] = sanitize(b.r[i] * out_);
+        }
+        markStereoB(b);
+    }
+
+private:
+    ChromeCompressor c_;
+    float pre_, thr_, rel_, out_;
+};
 
 float pf(const nlohmann::json& p, const char* k, double def) { return static_cast<float>(num(p, k, def)); }
 
-void processGate(const nlohmann::json& p, ChannelBuffer& b, double sr) {
-    const double thr = std::pow(10.0, pf(p, "threshold", -45) / 20.0), floorG = std::pow(10.0, -pf(p, "range", 60) / 20.0);
-    const double aC = std::exp(-1 / (sr * std::max(0.1, static_cast<double>(pf(p, "attack", 2))) / 1000));
-    const double rC = std::exp(-1 / (sr * std::max(1.0, static_cast<double>(pf(p, "release", 150))) / 1000));
-    const double holdN = sr * pf(p, "hold", 50) / 1000;
-    double env = 0, g = 0, holdLeft = 0;
-    perQuantum(b, [&](size_t q0, size_t m, bool) {
-        for (size_t i = q0; i < q0 + m; ++i) {
-            const double x = std::max(std::fabs(b.l[i]), std::fabs(b.r[i]));
-            env = std::max(x, env * 0.9995);
-            double target;
-            if (env > thr) {
-                target = 1;
-                holdLeft = holdN;
-            } else if (holdLeft > 0) {
-                target = 1;
-                holdLeft--;
-            } else target = floorG;
-            g = target > g ? target + (g - target) * aC : target + (g - target) * rC;
-            b.l[i] = static_cast<float>(b.l[i] * g);
-            b.r[i] = static_cast<float>(b.r[i] * g);
-        }
-    });
-    markStereo(b);
-}
-
-void processDeess(const nlohmann::json& p, ChannelBuffer& b, double sr) {
-    const double f = std::min(sr * 0.45, static_cast<double>(pf(p, "freq", 6500))), w0 = 2 * kPi * f / sr, al = std::sin(w0) / (2 * 0.707), cs = std::cos(w0), a0 = 1 + al;
-    const double h0 = (1 + cs) / 2 / a0, h1 = -(1 + cs) / a0, l0 = (1 - cs) / 2 / a0, l1 = (1 - cs) / a0, a1 = -2 * cs / a0, a2 = (1 - al) / a0;
-    const double thr = std::pow(10.0, pf(p, "threshold", -30) / 20.0), maxRed = pf(p, "amount", 0.6);
-    const double aC = std::exp(-1 / (sr * 0.0008)), rC = std::exp(-1 / (sr * 0.06));
-    double z[2][4] = {}, q[2][4] = {};
-    double env = 0, g = 1;
-    perQuantum(b, [&](size_t q0, size_t m, bool st) {
-        const int ch = st ? 2 : 1;
-        for (size_t i = q0; i < q0 + m; ++i) {
-            double lvl = 0, lo[2] = {0, 0};
-            for (int c = 0; c < ch; ++c) {
-                const double x = c ? b.r[i] : b.l[i];
-                double* zz = z[c];
-                double* qq = q[c];
-                const double y = h0 * x + h1 * zz[0] + h0 * zz[1] - a1 * zz[2] - a2 * zz[3];
-                zz[1] = zz[0]; zz[0] = x; zz[3] = zz[2]; zz[2] = y;
-                const double v = l0 * x + l1 * qq[0] + l0 * qq[1] - a1 * qq[2] - a2 * qq[3];
-                qq[1] = qq[0]; qq[0] = x; qq[3] = qq[2]; qq[2] = v;
-                lo[c] = v;
-                lvl = std::max(lvl, std::fabs(y));
-            }
-            env = lvl > env ? lvl + (env - lvl) * aC : lvl + (env - lvl) * rC;
-            const double want = env > thr ? std::max(1 - maxRed, std::pow(thr / env, 0.85)) : 1;
-            g = want < g ? want + (g - want) * 0.7 : want + (g - want) * 0.995;
-            const double inL = b.l[i], inR = st ? b.r[i] : b.l[i];
-            b.l[i] = static_cast<float>(inL * g + lo[0] * (1 - g));
-            b.r[i] = static_cast<float>(inR * g + lo[st ? 1 : 0] * (1 - g));
-        }
-    });
-    markStereo(b);
-}
-
-void processDynEq(const nlohmann::json& p, ChannelBuffer& b, double sr) {
-    const double f = std::min(sr * 0.45, static_cast<double>(pf(p, "freq", 2800))), Q = std::max(0.2, static_cast<double>(pf(p, "q", 1.6)));
-    const double thr = pf(p, "threshold", -32), range = pf(p, "range", -6);
-    const double w0 = 2 * kPi * f / sr, cs = std::cos(w0), al = std::sin(w0) / (2 * Q);
-    const double ba0 = 1 + al, bb0 = al / ba0, bb2 = -al / ba0, ba1 = -2 * cs / ba0, ba2 = (1 - al) / ba0;
-    const double aE = std::exp(-1 / (sr * 0.003)), rE = std::exp(-1 / (sr * 0.08));
-    double zb[4] = {}, s[2][4] = {}, env = 0, g = 0;
-    perQuantum(b, [&](size_t q0, size_t m, bool st) {
-        for (size_t i = q0; i < q0 + m; ++i) {
-            const double mm = st ? (static_cast<double>(b.l[i]) + b.r[i]) / 2 : b.l[i];
-            const double y = bb0 * mm + bb2 * zb[1] - ba1 * zb[2] - ba2 * zb[3];
-            zb[1] = zb[0]; zb[0] = mm; zb[3] = zb[2]; zb[2] = y;
-            const double a = std::fabs(y);
-            env = a > env ? a + (env - a) * aE : a + (env - a) * rE;
-        }
-        const double db = 20 * std::log10(env + 1e-9);
-        const double want = range < 0 ? std::max(range, -std::max(0.0, db - thr) * 0.8) : std::min(range, std::max(0.0, thr - db) * 0.8 * (db > -70 ? 1 : 0));
-        g += (want - g) * (want < g ? 0.5 : 0.08);
-        const double A = std::pow(10.0, g / 40), alA = al * A, alD = al / A, a0 = 1 + alD;
-        const double c0 = (1 + alA) / a0, c1 = -2 * cs / a0, c2 = (1 - alA) / a0, d1 = -2 * cs / a0, d2 = (1 - alD) / a0;
-        float inL[kQuantum], inR[kQuantum];
-        for (size_t i = 0; i < m; ++i) {
-            inL[i] = b.l[q0 + i];
-            inR[i] = st ? b.r[q0 + i] : b.l[q0 + i];
-        }
-        for (int c = 0; c < 2; ++c) {
-            std::vector<float>& io = c ? b.r : b.l;
-            const float* src = c ? inR : inL;
-            double* t = s[c];
+class GateProc : public FxProcessor {
+public:
+    GateProc(const nlohmann::json& p, double sr) {
+        thr_ = std::pow(10.0, pf(p, "threshold", -45) / 20.0);
+        floorG_ = std::pow(10.0, -pf(p, "range", 60) / 20.0);
+        aC_ = std::exp(-1 / (sr * std::max(0.1, static_cast<double>(pf(p, "attack", 2))) / 1000));
+        rC_ = std::exp(-1 / (sr * std::max(1.0, static_cast<double>(pf(p, "release", 150))) / 1000));
+        holdN_ = sr * pf(p, "hold", 50) / 1000;
+    }
+    void process(FxBlock& b) override {
+        perQuantumB(b, [&](size_t q0, size_t m, bool) {
             for (size_t i = q0; i < q0 + m; ++i) {
-                const double v = src[i - q0];
-                const double y = c0 * v + c1 * t[0] + c2 * t[1] - d1 * t[2] - d2 * t[3];
-                t[1] = t[0]; t[0] = v; t[3] = t[2]; t[2] = y;
-                io[i] = static_cast<float>(y);
+                const double x = std::max(std::fabs(b.l[i]), std::fabs(b.r[i]));
+                env_ = std::max(x, env_ * 0.9995);
+                double target;
+                if (env_ > thr_) {
+                    target = 1;
+                    holdLeft_ = holdN_;
+                } else if (holdLeft_ > 0) {
+                    target = 1;
+                    holdLeft_--;
+                } else target = floorG_;
+                g_ = target > g_ ? target + (g_ - target) * aC_ : target + (g_ - target) * rC_;
+                b.l[i] = static_cast<float>(b.l[i] * g_);
+                b.r[i] = static_cast<float>(b.r[i] * g_);
             }
-        }
-    });
-    markStereo(b);
-}
-
-void processTransient(const nlohmann::json& p, ChannelBuffer& b, double sr) {
-    const double at = pf(p, "attack", 0.5), su = pf(p, "sustain", 0), og = std::pow(10.0, pf(p, "out", 0) / 20.0);
-    const double fA = std::exp(-1 / (sr * 0.0008)), fR = std::exp(-1 / (sr * 0.03));
-    const double sA = std::exp(-1 / (sr * 0.02)), sR = std::exp(-1 / (sr * 0.25));
-    double f = 0, s = 0, g = 1;
-    perQuantum(b, [&](size_t q0, size_t m, bool) {
-        for (size_t i = q0; i < q0 + m; ++i) {
-            const double x = std::max(std::fabs(b.l[i]), std::fabs(b.r[i]));
-            f = x > f ? x + (f - x) * fA : x + (f - x) * fR;
-            s = x > s ? x + (s - x) * sA : x + (s - x) * sR;
-            const double tr = std::max(0.0, std::min(3.0, (f - s) / (s + 1e-4)));
-            const double sus = std::max(0.0, std::min(3.0, (s - f) / (f + 1e-4)));
-            double want = (1 + at * tr * 0.6) * (1 + su * sus * 0.8);
-            want = std::max(0.1, std::min(4.0, want));
-            g += (want - g) * 0.05;
-            b.l[i] = static_cast<float>(b.l[i] * g * og);
-            b.r[i] = static_cast<float>(b.r[i] * g * og);
-        }
-    });
-    markStereo(b);
-}
-
-void processDuck(const nlohmann::json& p, ChannelBuffer& b, const FxEnv& env) {
-    const double sr = env.sampleRate;
-    const std::vector<float>* sc = nullptr;
-    const std::string src = str(p, "source", "");
-    if (env.sidechains && !src.empty()) {
-        auto it = env.sidechains->find(src);
-        if (it != env.sidechains->end()) sc = &it->second;
+        });
+        markStereoB(b);
     }
-    const double aE = std::exp(-1 / (sr * 0.002)), rE = std::exp(-1 / (sr * 0.05));
-    const double aR = std::exp(-1 / (sr * std::max(0.0005, static_cast<double>(pf(p, "attack", 4)) / 1000)));
-    const double rR = std::exp(-1 / (sr * std::max(0.01, static_cast<double>(pf(p, "release", 160)) / 1000)));
-    const double lpA = std::exp(-2 * kPi * 160 / sr), depth = pf(p, "depth", 6), thr = pf(p, "threshold", -28);
-    const bool low = flag(p, "low", true);
-    double e = 0, red = 0, lp = 0;
-    for (size_t i = 0; i < b.l.size(); ++i) {
-        double s = sc && i < sc->size() ? (*sc)[i] : 0.0;
-        if (low) {
-            lp = s + (lp - s) * lpA;
-            s = lp;
-        }
-        const double a = std::fabs(s);
-        e = a > e ? a + (e - a) * aE : a + (e - a) * rE;
-        const double db = 20 * std::log10(e + 1e-9);
-        const double want = depth * std::max(0.0, std::min(1.0, (db - thr) / 6));
-        red = want > red ? want + (red - want) * aR : want + (red - want) * rR;
-        const double gg = std::pow(10.0, -red / 20);
-        b.l[i] = static_cast<float>(b.l[i] * gg);
-        b.r[i] = static_cast<float>(b.r[i] * gg);
-    }
-    markStereo(b);
-}
 
-void processMbcomp(const nlohmann::json& p, ChannelBuffer& b, double sr) {
-    const double f1 = num(p, "f1", 200), f2 = std::max(f1 * 1.5, num(p, "f2", 3000));
-    const double q = std::sqrt(0.5);
-    const size_t n = b.l.size();
-    std::vector<float> outL(n, 0.0f), outR(n, 0.0f);
-    const double thr[3] = {num(p, "tl", -24), num(p, "tm", -22), num(p, "th", -24)};
-    const double gains[3] = {num(p, "gl", 0), num(p, "gm", 0), num(p, "gh", 0)};
-    for (int band = 0; band < 3; ++band) {
-        std::vector<std::pair<FilterType, double>> chain;
-        if (band == 0) chain = {{FilterType::Lowpass, f1}, {FilterType::Lowpass, f1}};
-        else if (band == 1) chain = {{FilterType::Highpass, f1}, {FilterType::Highpass, f1}, {FilterType::Lowpass, f2}, {FilterType::Lowpass, f2}};
-        else chain = {{FilterType::Highpass, f2}, {FilterType::Highpass, f2}};
-        std::vector<float> l = b.l, r = b.r;
-        for (auto [t, f] : chain) {
-            Biquad bl, br;
-            bl.set(t, f, q, 0, sr);
-            br = bl;
+private:
+    double thr_, floorG_, aC_, rC_, holdN_, env_ = 0, g_ = 0, holdLeft_ = 0;
+};
+
+class DeessProc : public FxProcessor {
+public:
+    DeessProc(const nlohmann::json& p, double sr) {
+        const double f = std::min(sr * 0.45, static_cast<double>(pf(p, "freq", 6500))), w0 = 2 * kPi * f / sr, al = std::sin(w0) / (2 * 0.707), cs = std::cos(w0), a0 = 1 + al;
+        h0_ = (1 + cs) / 2 / a0;
+        h1_ = -(1 + cs) / a0;
+        l0_ = (1 - cs) / 2 / a0;
+        l1_ = (1 - cs) / a0;
+        a1_ = -2 * cs / a0;
+        a2_ = (1 - al) / a0;
+        thr_ = std::pow(10.0, pf(p, "threshold", -30) / 20.0);
+        maxRed_ = pf(p, "amount", 0.6);
+        aC_ = std::exp(-1 / (sr * 0.0008));
+        rC_ = std::exp(-1 / (sr * 0.06));
+    }
+    void process(FxBlock& b) override {
+        perQuantumB(b, [&](size_t q0, size_t m, bool st) {
+            const int ch = st ? 2 : 1;
+            for (size_t i = q0; i < q0 + m; ++i) {
+                double lvl = 0, lo[2] = {0, 0};
+                for (int c = 0; c < ch; ++c) {
+                    const double x = c ? b.r[i] : b.l[i];
+                    double* zz = z_[c];
+                    double* qq = q_[c];
+                    const double y = h0_ * x + h1_ * zz[0] + h0_ * zz[1] - a1_ * zz[2] - a2_ * zz[3];
+                    zz[1] = zz[0]; zz[0] = x; zz[3] = zz[2]; zz[2] = y;
+                    const double v = l0_ * x + l1_ * qq[0] + l0_ * qq[1] - a1_ * qq[2] - a2_ * qq[3];
+                    qq[1] = qq[0]; qq[0] = x; qq[3] = qq[2]; qq[2] = v;
+                    lo[c] = v;
+                    lvl = std::max(lvl, std::fabs(y));
+                }
+                env_ = lvl > env_ ? lvl + (env_ - lvl) * aC_ : lvl + (env_ - lvl) * rC_;
+                const double want = env_ > thr_ ? std::max(1 - maxRed_, std::pow(thr_ / env_, 0.85)) : 1;
+                g_ = want < g_ ? want + (g_ - want) * 0.7 : want + (g_ - want) * 0.995;
+                const double inL = b.l[i], inR = st ? b.r[i] : b.l[i];
+                b.l[i] = static_cast<float>(inL * g_ + lo[0] * (1 - g_));
+                b.r[i] = static_cast<float>(inR * g_ + lo[st ? 1 : 0] * (1 - g_));
+            }
+        });
+        markStereoB(b);
+    }
+
+private:
+    double h0_, h1_, l0_, l1_, a1_, a2_, thr_, maxRed_, aC_, rC_;
+    double z_[2][4] = {}, q_[2][4] = {};
+    double env_ = 0, g_ = 1;
+};
+
+class DynEqProc : public FxProcessor {
+public:
+    DynEqProc(const nlohmann::json& p, double sr) {
+        const double f = std::min(sr * 0.45, static_cast<double>(pf(p, "freq", 2800))), Q = std::max(0.2, static_cast<double>(pf(p, "q", 1.6)));
+        thr_ = pf(p, "threshold", -32);
+        range_ = pf(p, "range", -6);
+        const double w0 = 2 * kPi * f / sr;
+        cs_ = std::cos(w0);
+        al_ = std::sin(w0) / (2 * Q);
+        const double ba0 = 1 + al_;
+        bb0_ = al_ / ba0;
+        bb2_ = -al_ / ba0;
+        ba1_ = -2 * cs_ / ba0;
+        ba2_ = (1 - al_) / ba0;
+        aE_ = std::exp(-1 / (sr * 0.003));
+        rE_ = std::exp(-1 / (sr * 0.08));
+    }
+    void process(FxBlock& b) override {
+        perQuantumB(b, [&](size_t q0, size_t m, bool st) {
+            for (size_t i = q0; i < q0 + m; ++i) {
+                const double mm = st ? (static_cast<double>(b.l[i]) + b.r[i]) / 2 : b.l[i];
+                const double y = bb0_ * mm + bb2_ * zb_[1] - ba1_ * zb_[2] - ba2_ * zb_[3];
+                zb_[1] = zb_[0]; zb_[0] = mm; zb_[3] = zb_[2]; zb_[2] = y;
+                const double a = std::fabs(y);
+                env_ = a > env_ ? a + (env_ - a) * aE_ : a + (env_ - a) * rE_;
+            }
+            const double db = 20 * std::log10(env_ + 1e-9);
+            const double want = range_ < 0 ? std::max(range_, -std::max(0.0, db - thr_) * 0.8) : std::min(range_, std::max(0.0, thr_ - db) * 0.8 * (db > -70 ? 1 : 0));
+            g_ += (want - g_) * (want < g_ ? 0.5 : 0.08);
+            const double A = std::pow(10.0, g_ / 40), alA = al_ * A, alD = al_ / A, a0 = 1 + alD;
+            const double c0 = (1 + alA) / a0, c1 = -2 * cs_ / a0, c2 = (1 - alA) / a0, d1 = -2 * cs_ / a0, d2 = (1 - alD) / a0;
+            float inL[kQuantum], inR[kQuantum];
+            for (size_t i = 0; i < m; ++i) {
+                inL[i] = b.l[q0 + i];
+                inR[i] = st ? b.r[q0 + i] : b.l[q0 + i];
+            }
+            for (int c = 0; c < 2; ++c) {
+                float* io = c ? b.r : b.l;
+                const float* src = c ? inR : inL;
+                double* t = s_[c];
+                for (size_t i = q0; i < q0 + m; ++i) {
+                    const double v = src[i - q0];
+                    const double y = c0 * v + c1 * t[0] + c2 * t[1] - d1 * t[2] - d2 * t[3];
+                    t[1] = t[0]; t[0] = v; t[3] = t[2]; t[2] = y;
+                    io[i] = static_cast<float>(y);
+                }
+            }
+        });
+        markStereoB(b);
+    }
+
+private:
+    double thr_, range_, cs_, al_, bb0_, bb2_, ba1_, ba2_, aE_, rE_;
+    double zb_[4] = {}, s_[2][4] = {}, env_ = 0, g_ = 0;
+};
+
+class TransientProc : public FxProcessor {
+public:
+    TransientProc(const nlohmann::json& p, double sr) {
+        at_ = pf(p, "attack", 0.5);
+        su_ = pf(p, "sustain", 0);
+        og_ = std::pow(10.0, pf(p, "out", 0) / 20.0);
+        fA_ = std::exp(-1 / (sr * 0.0008));
+        fR_ = std::exp(-1 / (sr * 0.03));
+        sA_ = std::exp(-1 / (sr * 0.02));
+        sR_ = std::exp(-1 / (sr * 0.25));
+    }
+    void process(FxBlock& b) override {
+        perQuantumB(b, [&](size_t q0, size_t m, bool) {
+            for (size_t i = q0; i < q0 + m; ++i) {
+                const double x = std::max(std::fabs(b.l[i]), std::fabs(b.r[i]));
+                f_ = x > f_ ? x + (f_ - x) * fA_ : x + (f_ - x) * fR_;
+                s_ = x > s_ ? x + (s_ - x) * sA_ : x + (s_ - x) * sR_;
+                const double tr = std::max(0.0, std::min(3.0, (f_ - s_) / (s_ + 1e-4)));
+                const double sus = std::max(0.0, std::min(3.0, (s_ - f_) / (f_ + 1e-4)));
+                double want = (1 + at_ * tr * 0.6) * (1 + su_ * sus * 0.8);
+                want = std::max(0.1, std::min(4.0, want));
+                g_ += (want - g_) * 0.05;
+                b.l[i] = static_cast<float>(b.l[i] * g_ * og_);
+                b.r[i] = static_cast<float>(b.r[i] * g_ * og_);
+            }
+        });
+        markStereoB(b);
+    }
+
+private:
+    double at_, su_, og_, fA_, fR_, sA_, sR_, f_ = 0, s_ = 0, g_ = 1;
+};
+
+class DuckProc : public FxProcessor {
+public:
+    DuckProc(const nlohmann::json& p, const FxEnv& env) {
+        const double sr = env.sampleRate;
+        const std::string src = str(p, "source", "");
+        if (env.sidechains && !src.empty()) {
+            auto it = env.sidechains->find(src);
+            if (it != env.sidechains->end()) sc_ = &it->second;
+        }
+        aE_ = std::exp(-1 / (sr * 0.002));
+        rE_ = std::exp(-1 / (sr * 0.05));
+        aR_ = std::exp(-1 / (sr * std::max(0.0005, static_cast<double>(pf(p, "attack", 4)) / 1000)));
+        rR_ = std::exp(-1 / (sr * std::max(0.01, static_cast<double>(pf(p, "release", 160)) / 1000)));
+        lpA_ = std::exp(-2 * kPi * 160 / sr);
+        depth_ = pf(p, "depth", 6);
+        thr_ = pf(p, "threshold", -28);
+        low_ = flag(p, "low", true);
+    }
+    void process(FxBlock& b) override {
+        for (size_t i = 0; i < b.n; ++i) {
+            const size_t at = b.frame0 + i;
+            double s = sc_ && at < sc_->size() ? (*sc_)[at] : 0.0;
+            if (low_) {
+                lp_ = s + (lp_ - s) * lpA_;
+                s = lp_;
+            }
+            const double a = std::fabs(s);
+            e_ = a > e_ ? a + (e_ - a) * aE_ : a + (e_ - a) * rE_;
+            const double db = 20 * std::log10(e_ + 1e-9);
+            const double want = depth_ * std::max(0.0, std::min(1.0, (db - thr_) / 6));
+            red_ = want > red_ ? want + (red_ - want) * aR_ : want + (red_ - want) * rR_;
+            const double gg = std::pow(10.0, -red_ / 20);
+            b.l[i] = static_cast<float>(b.l[i] * gg);
+            b.r[i] = static_cast<float>(b.r[i] * gg);
+        }
+        markStereoB(b);
+    }
+
+private:
+    const std::vector<float>* sc_ = nullptr;
+    double aE_, rE_, aR_, rR_, lpA_, depth_, thr_;
+    bool low_ = true;
+    double e_ = 0, red_ = 0, lp_ = 0;
+};
+
+class MbcompProc : public FxProcessor {
+public:
+    MbcompProc(const nlohmann::json& p, double sr) : comps_{ChromeCompressor(sr), ChromeCompressor(sr), ChromeCompressor(sr)} {
+        const double f1 = num(p, "f1", 200), f2 = std::max(f1 * 1.5, num(p, "f2", 3000));
+        const double q = std::sqrt(0.5);
+        const double thr[3] = {num(p, "tl", -24), num(p, "tm", -22), num(p, "th", -24)};
+        const double gains[3] = {num(p, "gl", 0), num(p, "gm", 0), num(p, "gh", 0)};
+        for (int band = 0; band < 3; ++band) {
+            std::vector<std::pair<FilterType, double>> chain;
+            if (band == 0) chain = {{FilterType::Lowpass, f1}, {FilterType::Lowpass, f1}};
+            else if (band == 1) chain = {{FilterType::Highpass, f1}, {FilterType::Highpass, f1}, {FilterType::Lowpass, f2}, {FilterType::Lowpass, f2}};
+            else chain = {{FilterType::Highpass, f2}, {FilterType::Highpass, f2}};
+            for (auto [t, f] : chain) {
+                Biquad bl;
+                bl.set(t, f, q, 0, sr);
+                fl_[band].push_back(bl);
+                fr_[band].push_back(bl);
+            }
+            thr_[band] = static_cast<float>(std::clamp(thr[band], -100.0, 0.0));
+            gg_[band] = static_cast<float>(dbToGain(gains[band]));
+        }
+        ratio_ = static_cast<float>(std::clamp(num(p, "ratio", 2.5), 1.0, 20.0));
+        att_ = static_cast<float>(std::clamp(num(p, "attack", 15) / 1e3, 0.0, 1.0));
+        rel_ = static_cast<float>(std::clamp(num(p, "release", 150) / 1e3, 0.0, 1.0));
+    }
+    void process(FxBlock& b) override {
+        const size_t n = b.n;
+        outL_.assign(n, 0.0f);
+        outR_.assign(n, 0.0f);
+        for (int band = 0; band < 3; ++band) {
+            l_.assign(b.l, b.l + n);
+            r_.assign(b.r, b.r + n);
+            for (size_t k = 0; k < fl_[band].size(); ++k)
+                for (size_t i = 0; i < n; ++i) {
+                    l_[i] = fl_[band][k].process(l_[i]);
+                    r_[i] = fr_[band][k].process(r_[i]);
+                }
+            comps_[band].process(l_.data(), r_.data(), n, thr_[band], 6.0f, ratio_, att_, rel_);
             for (size_t i = 0; i < n; ++i) {
-                l[i] = bl.process(l[i]);
-                r[i] = br.process(r[i]);
+                outL_[i] += l_[i] * gg_[band];
+                outR_[i] += r_[i] * gg_[band];
             }
         }
-        ChromeCompressor c(sr);
-        c.process(l, r, static_cast<float>(std::clamp(thr[band], -100.0, 0.0)), 6.0f, static_cast<float>(std::clamp(num(p, "ratio", 2.5), 1.0, 20.0)),
-                  static_cast<float>(std::clamp(num(p, "attack", 15) / 1e3, 0.0, 1.0)), static_cast<float>(std::clamp(num(p, "release", 150) / 1e3, 0.0, 1.0)));
-        const float gg = static_cast<float>(dbToGain(gains[band]));
         for (size_t i = 0; i < n; ++i) {
-            outL[i] += l[i] * gg;
-            outR[i] += r[i] * gg;
+            b.l[i] = sanitize(outL_[i]);
+            b.r[i] = sanitize(outR_[i]);
         }
+        markStereoB(b);
     }
-    for (size_t i = 0; i < n; ++i) {
-        b.l[i] = sanitize(outL[i]);
-        b.r[i] = sanitize(outR[i]);
+
+private:
+    ChromeCompressor comps_[3];
+    std::vector<Biquad> fl_[3], fr_[3];
+    float thr_[3] = {}, gg_[3] = {}, ratio_, att_, rel_;
+    std::vector<float> outL_, outR_, l_, r_;
+};
+
+class StereoProc : public FxProcessor {
+public:
+    explicit StereoProc(const nlohmann::json& p) {
+        side_ = 0.5 * num(p, "width", 1);
+        pg_ = stereoPanner(num(p, "pan", 0), false);
+        out_ = static_cast<float>(dbToGain(num(p, "gain", 0)));
     }
-    markStereo(b);
-}
-
-void processStereo(const nlohmann::json& p, ChannelBuffer& b) {
-    const double side = 0.5 * num(p, "width", 1);
-    const StereoGains pg = stereoPanner(num(p, "pan", 0), false);
-    const float out = static_cast<float>(dbToGain(num(p, "gain", 0)));
-    for (size_t i = 0; i < b.l.size(); ++i) {
-        const double l = b.l[i], r = b.stereo[i / kQuantum] ? b.r[i] : b.l[i];
-        const double mid = 0.5 * (l + r), sd = side * (l - r);
-        const float a = static_cast<float>(mid + sd), c = static_cast<float>(mid - sd);
-        b.l[i] = sanitize((a * pg.ll + c * pg.lr) * out);
-        b.r[i] = sanitize((a * pg.rl + c * pg.rr) * out);
+    void process(FxBlock& b) override {
+        for (size_t i = 0; i < b.n; ++i) {
+            const double l = b.l[i], r = b.stereo[i / kQuantum] ? b.r[i] : b.l[i];
+            const double mid = 0.5 * (l + r), sd = side_ * (l - r);
+            const float a = static_cast<float>(mid + sd), c = static_cast<float>(mid - sd);
+            b.l[i] = sanitize((a * pg_.ll + c * pg_.lr) * out_);
+            b.r[i] = sanitize((a * pg_.rl + c * pg_.rr) * out_);
+        }
+        markStereoB(b);
     }
-    markStereo(b);
-}
 
-float monoAt(const ChannelBuffer& b, size_t i) { return b.stereo[i / kQuantum] ? 0.5f * (b.l[i] + b.r[i]) : b.l[i]; }
+private:
+    double side_ = 0.5;
+    StereoGains pg_;
+    float out_ = 1;
+};
 
-void processChorus(const nlohmann::json& p, ChannelBuffer& b, double sr) {
-    const double delay = num(p, "delay", 12), rate = num(p, "rate", 0.8), depth = num(p, "depth", 3) / 1e3;
-    FracDelay d0(static_cast<size_t>(0.1 * sr) + 8), d1(static_cast<size_t>(0.1 * sr) + 8);
-    std::vector<float> wl(b.l.size()), wr(b.r.size());
-    for (size_t i = 0; i < b.l.size(); ++i) {
-        const double t = static_cast<double>(i) / sr;
-        const float m = monoAt(b, i);
-        const double t0 = std::clamp(delay / 1e3 + depth * std::sin(2 * kPi * rate * t), 0.0, 0.1);
-        const double t1 = std::clamp((delay + 3) / 1e3 + depth * std::sin(2 * kPi * rate * 1.13 * t), 0.0, 0.1);
-        wl[i] = d0.process(m, t0 * sr);
-        wr[i] = d1.process(m, t1 * sr);
-    }
-    mixWetDry(b, wl, wr, num(p, "mix", 0.4));
-    markStereo(b);
-}
+float monoAtB(const FxBlock& b, size_t i) { return b.stereo[i / kQuantum] ? 0.5f * (b.l[i] + b.r[i]) : b.l[i]; }
 
-void processDoubler(const nlohmann::json& p, ChannelBuffer& b, double sr) {
-    const double time = num(p, "time", 18), det = num(p, "detune", 12) / 1e3 * 0.4;
-    FracDelay d0(static_cast<size_t>(0.1 * sr) + 8), d1(static_cast<size_t>(0.1 * sr) + 8);
-    std::vector<float> wl(b.l.size()), wr(b.r.size());
-    for (size_t i = 0; i < b.l.size(); ++i) {
-        const double t = static_cast<double>(i) / sr;
-        const float m = monoAt(b, i);
-        const double t0 = std::clamp(time / 1e3 + det * std::sin(2 * kPi * 0.31 * t), 0.0, 0.1);
-        const double t1 = std::clamp(time * 1.37 / 1e3 + det * std::sin(2 * kPi * 0.27 * t), 0.0, 0.1);
-        wl[i] = d0.process(m, t0 * sr);
-        wr[i] = d1.process(m, t1 * sr);
-    }
-    mixWetDry(b, wl, wr, num(p, "mix", 0.35));
-    markStereo(b);
-}
-
-void processTremolo(const nlohmann::json& p, ChannelBuffer& b, const FxEnv& env) {
-    const double sr = env.sampleRate;
-    const double rate = flag(p, "sync", true) ? 1.0 / syncTime(str(p, "div", "1/8"), env.bpm) : num(p, "rate", 5);
-    const bool isPan = str(p, "mode", "amp") == "pan";
-    const double depth = num(p, "depth", 0.5);
-    const double base = isPan ? 1 : 1 - depth / 2, dep = isPan ? 0 : depth / 2, dPan = isPan ? depth : 0;
-    Oscillator lfo(waveFromName(str(p, "shape", "sine")), 0);
-    for (size_t i = 0; i < b.l.size(); ++i) {
-        const double o = lfo.next(rate, sr);
-        const float g = static_cast<float>(base + dep * o);
-        const float l = b.l[i] * g, r = b.r[i] * g;
-        const StereoGains pg = stereoPanner(dPan * o, b.stereo[i / kQuantum] == 0);
-        if (b.stereo[i / kQuantum]) {
-            b.l[i] = l * pg.ll + r * pg.lr;
-            b.r[i] = l * pg.rl + r * pg.rr;
+class ChorusProc : public FxProcessor {
+public:
+    ChorusProc(const nlohmann::json& p, double sr, bool doubler) : sr_(sr), doubler_(doubler), d0_(static_cast<size_t>(0.1 * sr) + 8), d1_(static_cast<size_t>(0.1 * sr) + 8) {
+        if (doubler) {
+            a_ = num(p, "time", 18);
+            b_ = num(p, "detune", 12) / 1e3 * 0.4;
+            mix_ = num(p, "mix", 0.35);
         } else {
-            b.l[i] = l * pg.ll;
-            b.r[i] = l * pg.rr;
+            a_ = num(p, "delay", 12);
+            rate_ = num(p, "rate", 0.8);
+            b_ = num(p, "depth", 3) / 1e3;
+            mix_ = num(p, "mix", 0.4);
         }
     }
-    markStereo(b);
-}
+    void process(FxBlock& b) override {
+        wl_.resize(b.n);
+        wr_.resize(b.n);
+        for (size_t i = 0; i < b.n; ++i) {
+            const double t = static_cast<double>(b.frame0 + i) / sr_;
+            const float m = monoAtB(b, i);
+            double t0, t1;
+            if (doubler_) {
+                t0 = std::clamp(a_ / 1e3 + b_ * std::sin(2 * kPi * 0.31 * t), 0.0, 0.1);
+                t1 = std::clamp(a_ * 1.37 / 1e3 + b_ * std::sin(2 * kPi * 0.27 * t), 0.0, 0.1);
+            } else {
+                t0 = std::clamp(a_ / 1e3 + b_ * std::sin(2 * kPi * rate_ * t), 0.0, 0.1);
+                t1 = std::clamp((a_ + 3) / 1e3 + b_ * std::sin(2 * kPi * rate_ * 1.13 * t), 0.0, 0.1);
+            }
+            wl_[i] = d0_.process(m, t0 * sr_);
+            wr_[i] = d1_.process(m, t1 * sr_);
+        }
+        mixWetDryB(b, wl_.data(), wr_.data(), mix_);
+        markStereoB(b);
+    }
 
-void processLofi(const nlohmann::json& p, ChannelBuffer& b, const FxEnv& env) {
-    const double sr = env.sampleRate;
-    const double wow = num(p, "wow", 0.3) * 3e-3;
-    FracDelay wl(static_cast<size_t>(0.05 * sr) + 8), wr(static_cast<size_t>(0.05 * sr) + 8);
-    const float step = static_cast<float>(std::pow(0.5, std::max(1.0, static_cast<double>(static_cast<float>(num(p, "bits", 10)))) - 1));
-    const long down = std::max(1L, std::lround(static_cast<float>(num(p, "down", 2))));
-    Biquad hl, hr, tl, tr;
-    hl.set(FilterType::Highpass, 120, 1, 0, sr);
-    hr = hl;
-    tl.set(FilterType::Lowpass, num(p, "tone", 7000), 1, 0, sr);
-    tr = tl;
-    const size_t crackleLen = static_cast<size_t>(std::floor(sr * 3));
-    std::vector<float> cl(crackleLen), cr(crackleLen);
-    Rng rng(env.seed ^ 0x4C4F4649ull);
-    for (auto* ch : {&cl, &cr})
-        for (auto& v : *ch) v = static_cast<float>(rng.uniform() < 6e-4 ? rng.bipolar() * 0.9 : rng.bipolar() * 0.02);
-    const float ng = static_cast<float>(num(p, "noise", 0.3) * 0.25);
-    std::vector<float> ol(b.l.size()), orr(b.r.size());
-    float hold[2] = {0, 0};
-    long cnt = 0;
-    for (size_t i = 0; i < b.l.size(); ++i) {
-        const double t = static_cast<double>(i) / sr;
-        const double dly = std::clamp(0.01 + wow * std::sin(2 * kPi * 0.6 * t), 0.0, 0.05) * sr;
-        const bool st = b.stereo[i / kQuantum] != 0;
-        const float xl = wl.process(b.l[i], dly), xr = wr.process(st ? b.r[i] : b.l[i], dly);
-        if (cnt++ % down == 0) {
-            hold[0] = static_cast<float>(std::floor(xl / step + 0.5) * step);
-            hold[1] = static_cast<float>(std::floor((st ? xr : xl) / step + 0.5) * step);
-        }
-        ol[i] = tl.process(hl.process(hold[0])) + cl[i % crackleLen] * ng;
-        orr[i] = tr.process(hr.process(hold[st ? 1 : 0])) + cr[i % crackleLen] * ng;
+private:
+    double sr_;
+    bool doubler_;
+    double a_ = 0, b_ = 0, rate_ = 0, mix_ = 0.4;
+    FracDelay d0_, d1_;
+    std::vector<float> wl_, wr_;
+};
+
+class TremoloProc : public FxProcessor {
+public:
+    TremoloProc(const nlohmann::json& p, const FxEnv& env) : sr_(env.sampleRate), lfo_(waveFromName(str(p, "shape", "sine")), 0) {
+        rate_ = flag(p, "sync", true) ? 1.0 / syncTime(str(p, "div", "1/8"), env.bpm) : num(p, "rate", 5);
+        const bool isPan = str(p, "mode", "amp") == "pan";
+        const double depth = num(p, "depth", 0.5);
+        base_ = isPan ? 1 : 1 - depth / 2;
+        dep_ = isPan ? 0 : depth / 2;
+        dPan_ = isPan ? depth : 0;
     }
-    mixWetDry(b, ol, orr, num(p, "mix", 0.7));
-    markStereo(b);
-}
+    void process(FxBlock& b) override {
+        for (size_t i = 0; i < b.n; ++i) {
+            const double o = lfo_.next(rate_, sr_);
+            const float g = static_cast<float>(base_ + dep_ * o);
+            const float l = b.l[i] * g, r = b.r[i] * g;
+            const StereoGains pg = stereoPanner(dPan_ * o, b.stereo[i / kQuantum] == 0);
+            if (b.stereo[i / kQuantum]) {
+                b.l[i] = l * pg.ll + r * pg.lr;
+                b.r[i] = l * pg.rl + r * pg.rr;
+            } else {
+                b.l[i] = l * pg.ll;
+                b.r[i] = l * pg.rr;
+            }
+        }
+        markStereoB(b);
+    }
+
+private:
+    double sr_, rate_ = 5, base_ = 1, dep_ = 0, dPan_ = 0;
+    Oscillator lfo_;
+};
+
+class LofiProc : public FxProcessor {
+public:
+    LofiProc(const nlohmann::json& p, const FxEnv& env) : sr_(env.sampleRate), wl_(static_cast<size_t>(0.05 * env.sampleRate) + 8), wr_(static_cast<size_t>(0.05 * env.sampleRate) + 8) {
+        const double sr = env.sampleRate;
+        wow_ = num(p, "wow", 0.3) * 3e-3;
+        step_ = static_cast<float>(std::pow(0.5, std::max(1.0, static_cast<double>(static_cast<float>(num(p, "bits", 10)))) - 1));
+        down_ = std::max(1L, std::lround(static_cast<float>(num(p, "down", 2))));
+        hl_.set(FilterType::Highpass, 120, 1, 0, sr);
+        hr_ = hl_;
+        tl_.set(FilterType::Lowpass, num(p, "tone", 7000), 1, 0, sr);
+        tr_ = tl_;
+        crackleLen_ = static_cast<size_t>(std::floor(sr * 3));
+        cl_.resize(crackleLen_);
+        cr_.resize(crackleLen_);
+        Rng rng(env.seed ^ 0x4C4F4649ull);
+        for (auto* ch : {&cl_, &cr_})
+            for (auto& v : *ch) v = static_cast<float>(rng.uniform() < 6e-4 ? rng.bipolar() * 0.9 : rng.bipolar() * 0.02);
+        ng_ = static_cast<float>(num(p, "noise", 0.3) * 0.25);
+        mix_ = num(p, "mix", 0.7);
+    }
+    void process(FxBlock& b) override {
+        ol_.resize(b.n);
+        or_.resize(b.n);
+        for (size_t i = 0; i < b.n; ++i) {
+            const size_t at = b.frame0 + i;
+            const double t = static_cast<double>(at) / sr_;
+            const double dly = std::clamp(0.01 + wow_ * std::sin(2 * kPi * 0.6 * t), 0.0, 0.05) * sr_;
+            const bool st = b.stereo[i / kQuantum] != 0;
+            const float xl = wl_.process(b.l[i], dly), xr = wr_.process(st ? b.r[i] : b.l[i], dly);
+            if (cnt_++ % down_ == 0) {
+                hold_[0] = static_cast<float>(std::floor(xl / step_ + 0.5) * step_);
+                hold_[1] = static_cast<float>(std::floor((st ? xr : xl) / step_ + 0.5) * step_);
+            }
+            ol_[i] = tl_.process(hl_.process(hold_[0])) + cl_[at % crackleLen_] * ng_;
+            or_[i] = tr_.process(hr_.process(hold_[st ? 1 : 0])) + cr_[at % crackleLen_] * ng_;
+        }
+        mixWetDryB(b, ol_.data(), or_.data(), mix_);
+        markStereoB(b);
+    }
+
+private:
+    double sr_, wow_ = 0, mix_ = 0.7;
+    FracDelay wl_, wr_;
+    float step_ = 0, ng_ = 0;
+    long down_ = 1, cnt_ = 0;
+    Biquad hl_, hr_, tl_, tr_;
+    size_t crackleLen_ = 1;
+    std::vector<float> cl_, cr_, ol_, or_;
+    float hold_[2] = {0, 0};
+};
 
 }
 
@@ -933,7 +1231,9 @@ void convolveStereo(const std::vector<float>& inL, const std::vector<float>& inR
     std::vector<float> h0 = ir[0], h1 = ir.size() > 1 ? ir[1] : ir[0];
     for (auto& v : h0) v = static_cast<float>(v * scale);
     for (auto& v : h1) v = static_cast<float>(v * scale);
-    convolve2(inL, inR, h0, h1, outL, outR);
+    outL.assign(inL.size(), 0.0f);
+    outR.assign(inR.size(), 0.0f);
+    PartConv(h0, h1).process(inL.data(), inR.data(), inL.size(), outL.data(), outR.data());
 }
 
 class InkTune {
@@ -1137,7 +1437,7 @@ private:
     Shifter vs_[3];
 };
 
-void processTune(const nlohmann::json& p, ChannelBuffer& b, const FxEnv& env, const std::string& mode) {
+std::unique_ptr<InkTune> makeTune(const nlohmann::json& p, const FxEnv& env, const std::string& mode) {
     static const std::map<std::string, std::array<int, 12>> kScales = {
         {"major", {1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1}}, {"minor", {1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 0}}, {"harmonic", {1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 0, 1}},
         {"pmaj", {1, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0}}, {"pmin", {1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 0}}, {"blues", {1, 0, 0, 1, 0, 1, 1, 1, 0, 0, 1, 0}},
@@ -1163,21 +1463,29 @@ void processTune(const nlohmann::json& p, ChannelBuffer& b, const FxEnv& env, co
         return def;
     };
     const double gate = p.contains("gate") && !p["gate"].is_null() ? numv("gate", -55) : -55;
-    std::unique_ptr<InkTune> t;
     if (mode == "tune")
-        t = std::make_unique<InkTune>(env.sampleRate, "tune", tonic, mask, numv("speed", 0), numv("amount", 0), numv("human", 0), numv("shift", 0), p.contains("mix") && !p["mix"].is_null() ? numv("mix", 1) : 1,
-                                      std::array<int, 3>{0, 0, 0}, 0.7, 0.6, gate);
-    else
-        t = std::make_unique<InkTune>(env.sampleRate, "harm", tonic, mask, 0, 1, 0, 0, 1,
-                                      std::array<int, 3>{static_cast<int>(numv("v1", 0)), static_cast<int>(numv("v2", 0)), static_cast<int>(numv("v3", 0))}, numv("level", 0), numv("spread", 0), gate);
-    std::vector<float> oL(kQuantum), oR(kQuantum);
-    perQuantum(b, [&](size_t q0, size_t m, bool st) {
-        t->run(&b.l[q0], &b.r[q0], st ? 2 : 1, m, oL.data(), oR.data());
-        std::copy(oL.begin(), oL.begin() + static_cast<long>(m), b.l.begin() + static_cast<long>(q0));
-        std::copy(oR.begin(), oR.begin() + static_cast<long>(m), b.r.begin() + static_cast<long>(q0));
-    });
-    markStereo(b);
+        return std::make_unique<InkTune>(env.sampleRate, "tune", tonic, mask, numv("speed", 0), numv("amount", 0), numv("human", 0), numv("shift", 0), p.contains("mix") && !p["mix"].is_null() ? numv("mix", 1) : 1,
+                                         std::array<int, 3>{0, 0, 0}, 0.7, 0.6, gate);
+    return std::make_unique<InkTune>(env.sampleRate, "harm", tonic, mask, 0, 1, 0, 0, 1,
+                                     std::array<int, 3>{static_cast<int>(numv("v1", 0)), static_cast<int>(numv("v2", 0)), static_cast<int>(numv("v3", 0))}, numv("level", 0), numv("spread", 0), gate);
 }
+
+class TuneProc : public FxProcessor {
+public:
+    TuneProc(const nlohmann::json& p, const FxEnv& env, const std::string& mode) : t_(makeTune(p, env, mode)), oL_(kQuantum), oR_(kQuantum) {}
+    void process(FxBlock& b) override {
+        perQuantumB(b, [&](size_t q0, size_t m, bool st) {
+            t_->run(&b.l[q0], &b.r[q0], st ? 2 : 1, m, oL_.data(), oR_.data());
+            std::copy(oL_.begin(), oL_.begin() + static_cast<long>(m), b.l + q0);
+            std::copy(oR_.begin(), oR_.begin() + static_cast<long>(m), b.r + q0);
+        });
+        markStereoB(b);
+    }
+
+private:
+    std::unique_ptr<InkTune> t_;
+    std::vector<float> oL_, oR_;
+};
 
 bool fxSupported(const std::string& type) {
     static const char* const kTypes[] = {"eq", "filter", "drive", "delay", "reverb", "comp", "limiter", "gate", "deess", "dyneq", "transient", "duck", "mbcomp", "stereo", "chorus", "pitchfx", "tremolo", "lofi", "tune", "harm"};
@@ -1186,29 +1494,38 @@ bool fxSupported(const std::string& type) {
     return false;
 }
 
+std::unique_ptr<FxProcessor> makeFx(const FxSpec& fx, const FxEnv& env) {
+    const auto& p = fx.params;
+    const double sr = env.sampleRate;
+    if (fx.type == "eq") return std::make_unique<EqProc>(p, sr);
+    if (fx.type == "filter") return std::make_unique<FilterProc>(p, env);
+    if (fx.type == "drive") return std::make_unique<DriveProc>(p, sr);
+    if (fx.type == "delay") return std::make_unique<DelayProc>(p, env);
+    if (fx.type == "reverb") return std::make_unique<ReverbProc>(p, env);
+    if (fx.type == "comp") return std::make_unique<CompProc>(p, sr);
+    if (fx.type == "limiter") return std::make_unique<LimiterProc>(p, sr);
+    if (fx.type == "gate") return std::make_unique<GateProc>(p, sr);
+    if (fx.type == "deess") return std::make_unique<DeessProc>(p, sr);
+    if (fx.type == "dyneq") return std::make_unique<DynEqProc>(p, sr);
+    if (fx.type == "transient") return std::make_unique<TransientProc>(p, sr);
+    if (fx.type == "duck") return std::make_unique<DuckProc>(p, env);
+    if (fx.type == "mbcomp") return std::make_unique<MbcompProc>(p, sr);
+    if (fx.type == "stereo") return std::make_unique<StereoProc>(p);
+    if (fx.type == "chorus") return std::make_unique<ChorusProc>(p, sr, false);
+    if (fx.type == "pitchfx") return std::make_unique<ChorusProc>(p, sr, true);
+    if (fx.type == "tremolo") return std::make_unique<TremoloProc>(p, env);
+    if (fx.type == "lofi") return std::make_unique<LofiProc>(p, env);
+    if (fx.type == "tune" || fx.type == "harm") return std::make_unique<TuneProc>(p, env, fx.type);
+    return nullptr;
+}
+
 bool applyFx(const FxSpec& fx, ChannelBuffer b, const FxEnv& env) {
     if (!fx.on) return true;
-    const auto& p = fx.params;
-    if (fx.type == "eq") processEq(p, b, env.sampleRate);
-    else if (fx.type == "filter") processFilter(p, b, env);
-    else if (fx.type == "drive") processDrive(p, b, env.sampleRate);
-    else if (fx.type == "delay") processDelay(p, b, env);
-    else if (fx.type == "reverb") processReverb(p, b, env);
-    else if (fx.type == "comp") processComp(p, b, env.sampleRate);
-    else if (fx.type == "limiter") processLimiter(p, b, env.sampleRate);
-    else if (fx.type == "gate") processGate(p, b, env.sampleRate);
-    else if (fx.type == "deess") processDeess(p, b, env.sampleRate);
-    else if (fx.type == "dyneq") processDynEq(p, b, env.sampleRate);
-    else if (fx.type == "transient") processTransient(p, b, env.sampleRate);
-    else if (fx.type == "duck") processDuck(p, b, env);
-    else if (fx.type == "mbcomp") processMbcomp(p, b, env.sampleRate);
-    else if (fx.type == "stereo") processStereo(p, b);
-    else if (fx.type == "chorus") processChorus(p, b, env.sampleRate);
-    else if (fx.type == "pitchfx") processDoubler(p, b, env.sampleRate);
-    else if (fx.type == "tremolo") processTremolo(p, b, env);
-    else if (fx.type == "lofi") processLofi(p, b, env);
-    else if (fx.type == "tune" || fx.type == "harm") processTune(p, b, env, fx.type);
-    else return false;
+    auto proc = makeFx(fx, env);
+    if (!proc) return false;
+    FxBlock blk{b.l.data(), b.r.data(), b.stereo.data(), b.l.size(), 0};
+    proc->process(blk);
+    if (proc->marksStereo()) std::fill(b.stereo.begin(), b.stereo.end(), static_cast<uint8_t>(1));
     return true;
 }
 
