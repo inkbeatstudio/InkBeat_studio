@@ -18,7 +18,13 @@ namespace {
 
 constexpr size_t kQuantum = 128;
 
-struct Bus2 {
+struct NoteSink {
+    virtual ~NoteSink() = default;
+    virtual void addMono(size_t at, const float* x, size_t n) = 0;
+    virtual void addStereo(size_t at, const float* xl, const float* xr, size_t n) = 0;
+};
+
+struct Bus2 : NoteSink {
     std::vector<float> l, r;
     std::vector<uint8_t> stereo;
     void init(size_t n) {
@@ -32,14 +38,14 @@ struct Bus2 {
         std::fill(stereo.begin(), stereo.end(), 0);
     }
     size_t size() const { return l.size(); }
-    void addMono(size_t at, const float* x, size_t n) {
+    void addMono(size_t at, const float* x, size_t n) override {
         const size_t end = std::min(size(), at + n);
         for (size_t i = at; i < end; ++i) {
             l[i] += x[i - at];
             r[i] += x[i - at];
         }
     }
-    void addStereo(size_t at, const float* xl, const float* xr, size_t n) {
+    void addStereo(size_t at, const float* xl, const float* xr, size_t n) override {
         const size_t end = std::min(size(), at + n);
         for (size_t i = at; i < end; ++i) {
             l[i] += xl[i - at];
@@ -152,7 +158,7 @@ float krateCents(const std::vector<float>& m, size_t s0, size_t i) {
     return q >= s0 ? m[q - s0] : 0.0f;
 }
 
-void renderSynth(const Context& c, const SynthSpec& P, int pitch, double vel, double t0, double dur, Bus2& out, uint64_t noteSeed, const Note* nt = nullptr) {
+void renderSynth(const Context& c, const SynthSpec& P, int pitch, double vel, double t0, double dur, NoteSink& out, uint64_t noteSeed, const Note* nt = nullptr) {
     const double sr = c.sr;
     const double f0 = mtof(pitch);
     const int uni = std::max(1, P.unison);
@@ -320,7 +326,7 @@ std::string drumGroup(int n) {
     return "perc";
 }
 
-void renderDrum(const Context& c, const Instrument& inst, int note, double vel, double t0, Bus2& out, uint64_t noteSeed) {
+void renderDrum(const Context& c, const Instrument& inst, int note, double vel, double t0, NoteSink& out, uint64_t noteSeed) {
     const std::string grp = drumGroup(note);
     DrumPad pad;
     if (auto it = inst.pads.find(grp); it != inst.pads.end()) pad = it->second;
@@ -418,7 +424,7 @@ void renderDrum(const Context& c, const Instrument& inst, int note, double vel, 
 
 class SampleCache {
 public:
-    SampleCache(const std::filesystem::path& projectDir, const std::filesystem::path& libraryDir) : project_(projectDir), library_(libraryDir) {}
+    SampleCache(const std::filesystem::path& projectDir, const std::filesystem::path& libraryDir, double decodeRate = 0) : project_(projectDir), library_(libraryDir), decodeRate_(decodeRate) {}
     const AudioData* get(const Zone& z, RenderReport& report) {
         const std::string key = z.path.empty() ? z.file : z.path;
         if (auto it = cache_.find(key); it != cache_.end()) return it->second.get();
@@ -427,6 +433,10 @@ public:
         if (path) {
             try {
                 data = std::make_unique<AudioData>(readWav(*path));
+                if (decodeRate_ > 0 && data->frames() && std::fabs(data->sampleRate - decodeRate_) > 1e-6) {
+                    for (auto& ch : data->channels) ch = resampleSinc(ch, data->sampleRate, decodeRate_);
+                    data->sampleRate = decodeRate_;
+                }
             } catch (const std::exception& e) {
                 report.warnings.push_back(std::string("sample unreadable: ") + e.what());
             }
@@ -460,12 +470,13 @@ private:
     }
     std::filesystem::path project_, library_;
     std::map<std::string, std::unique_ptr<AudioData>> cache_;
+    double decodeRate_ = 0;
     std::set<std::string> missing_;
 };
 
 double jsFract(double x) { return x - std::floor(x); }
 
-void renderMulti(const Context& c, const MultiSpec& inst, SampleCache& samples, int pitch, double vel, double t0, double dur, Bus2& out, const Note* nt = nullptr) {
+void renderMulti(const Context& c, const MultiSpec& inst, SampleCache& samples, int pitch, double vel, double t0, double dur, NoteSink& out, const Note* nt = nullptr) {
     const int v127 = static_cast<int>(std::floor(vel * 127 + 0.5));
     const double sens = inst.vel;
     const double hr = jsFract(std::sin(t0 * 12.9898 + pitch * 78.233) * 43758.5453);
@@ -578,57 +589,82 @@ ParamTimeline automation(const std::vector<AutoPoint>& pts, double def, double f
     return p;
 }
 
-void applyStrip(const Context& c, Bus2& in, double pan, double faderGain, const ParamTimeline* autoVol, const ParamTimeline* autoPan, const ParamTimeline* autoCut, Bus2& dest, std::vector<std::pair<Bus2*, float>>* sends) {
-    const double sr = c.sr;
-    const size_t n = in.size();
-    const StereoGains mono = stereoPanner(pan, true), st = stereoPanner(pan, false);
-    const double cutDefault = std::min(20000.0, sr / 2 - 200);
-    Biquad cl, cr;
-    cl.set(FilterType::Lowpass, cutDefault, 0.5, 0, sr);
-    cr.set(FilterType::Lowpass, cutDefault, 0.5, 0, sr);
-    float lastCut = static_cast<float>(cutDefault);
-    std::vector<float> vb(kQuantum), pb(kQuantum), cb(kQuantum);
-    for (size_t q0 = 0; q0 < n; q0 += kQuantum) {
-        const size_t m = std::min(kQuantum, n - q0);
-        const double t = static_cast<double>(q0) / sr;
-        if (autoVol) autoVol->render(t, sr, m, vb.data()); else std::fill(vb.begin(), vb.begin() + m, 1.0f);
-        if (autoPan) autoPan->render(t, sr, m, pb.data()); else std::fill(pb.begin(), pb.begin() + m, 0.0f);
-        if (autoCut) autoCut->render(t, sr, m, cb.data()); else std::fill(cb.begin(), cb.begin() + m, static_cast<float>(cutDefault));
-        const bool isStereo = in.stereo[q0 / kQuantum] != 0;
-        const StereoGains& g = isStereo ? st : mono;
-        for (size_t j = 0; j < m; ++j) {
-            const size_t i = q0 + j;
-            const float x = in.l[i], y = in.r[i];
-            float l = isStereo ? x * g.ll + y * g.lr : x * g.ll;
-            float r = isStereo ? x * g.rl + y * g.rr : x * g.rr;
-            const float k = static_cast<float>(faderGain) * vb[j];
-            l *= k;
-            r *= k;
-            if (pb[j] != 0.0f) {
-                const StereoGains ap = stereoPanner(pb[j], false);
-                const float a = l, b = r;
-                l = a * ap.ll + b * ap.lr;
-                r = a * ap.rl + b * ap.rr;
-            }
-            if (cb[j] != lastCut) {
-                lastCut = cb[j];
-                cl.set(FilterType::Lowpass, lastCut, 0.5, 0, sr);
-                cr.set(FilterType::Lowpass, lastCut, 0.5, 0, sr);
-            }
-            l = sanitize(cl.process(l));
-            r = sanitize(cr.process(r));
-            dest.l[i] += l;
-            dest.r[i] += r;
-            if (sends)
-                for (auto& [bus, lvl] : *sends) {
-                    bus->l[i] += l * lvl;
-                    bus->r[i] += r * lvl;
-                }
-        }
-        if (dest.stereo.size() > q0 / kQuantum) dest.stereo[q0 / kQuantum] = 1;
-        if (sends)
-            for (auto& [bus, lvl] : *sends) bus->stereo[q0 / kQuantum] = 1;
+struct SegOut {
+    float* l;
+    float* r;
+    uint8_t* stereo;
+};
+
+class StripProc {
+public:
+    StripProc(double sr, double pan, double faderGain, const ParamTimeline* autoVol, const ParamTimeline* autoPan, const ParamTimeline* autoCut)
+        : sr_(sr), fader_(faderGain), autoVol_(autoVol), autoPan_(autoPan), autoCut_(autoCut), mono_(stereoPanner(pan, true)), st_(stereoPanner(pan, false)),
+          vb_(kQuantum), pb_(kQuantum), cb_(kQuantum) {
+        cutDefault_ = std::min(20000.0, sr / 2 - 200);
+        cl_.set(FilterType::Lowpass, cutDefault_, 0.5, 0, sr);
+        cr_.set(FilterType::Lowpass, cutDefault_, 0.5, 0, sr);
+        lastCut_ = static_cast<float>(cutDefault_);
     }
+    void process(const float* inL, const float* inR, const uint8_t* inStereo, size_t n, size_t frame0, SegOut dest, size_t destQuanta, std::vector<std::pair<SegOut, float>>* sends) {
+        for (size_t q0 = 0; q0 < n; q0 += kQuantum) {
+            const size_t m = std::min(kQuantum, n - q0);
+            const double t = static_cast<double>(frame0 + q0) / sr_;
+            if (autoVol_) autoVol_->render(t, sr_, m, vb_.data()); else std::fill(vb_.begin(), vb_.begin() + m, 1.0f);
+            if (autoPan_) autoPan_->render(t, sr_, m, pb_.data()); else std::fill(pb_.begin(), pb_.begin() + m, 0.0f);
+            if (autoCut_) autoCut_->render(t, sr_, m, cb_.data()); else std::fill(cb_.begin(), cb_.begin() + m, static_cast<float>(cutDefault_));
+            const bool isStereo = inStereo[q0 / kQuantum] != 0;
+            const StereoGains& g = isStereo ? st_ : mono_;
+            for (size_t j = 0; j < m; ++j) {
+                const size_t i = q0 + j;
+                const float x = inL[i], y = inR[i];
+                float l = isStereo ? x * g.ll + y * g.lr : x * g.ll;
+                float r = isStereo ? x * g.rl + y * g.rr : x * g.rr;
+                const float k = static_cast<float>(fader_) * vb_[j];
+                l *= k;
+                r *= k;
+                if (pb_[j] != 0.0f) {
+                    const StereoGains ap = stereoPanner(pb_[j], false);
+                    const float a = l, b = r;
+                    l = a * ap.ll + b * ap.lr;
+                    r = a * ap.rl + b * ap.rr;
+                }
+                if (cb_[j] != lastCut_) {
+                    lastCut_ = cb_[j];
+                    cl_.set(FilterType::Lowpass, lastCut_, 0.5, 0, sr_);
+                    cr_.set(FilterType::Lowpass, lastCut_, 0.5, 0, sr_);
+                }
+                l = sanitize(cl_.process(l));
+                r = sanitize(cr_.process(r));
+                dest.l[i] += l;
+                dest.r[i] += r;
+                if (sends)
+                    for (auto& [bus, lvl] : *sends) {
+                        bus.l[i] += l * lvl;
+                        bus.r[i] += r * lvl;
+                    }
+            }
+            if (destQuanta > q0 / kQuantum) dest.stereo[q0 / kQuantum] = 1;
+            if (sends)
+                for (auto& [bus, lvl] : *sends) bus.stereo[q0 / kQuantum] = 1;
+        }
+    }
+
+private:
+    double sr_, fader_;
+    const ParamTimeline *autoVol_, *autoPan_, *autoCut_;
+    StereoGains mono_, st_;
+    std::vector<float> vb_, pb_, cb_;
+    double cutDefault_ = 20000;
+    Biquad cl_, cr_;
+    float lastCut_ = 20000;
+};
+
+void applyStrip(const Context& c, Bus2& in, double pan, double faderGain, const ParamTimeline* autoVol, const ParamTimeline* autoPan, const ParamTimeline* autoCut, Bus2& dest, std::vector<std::pair<Bus2*, float>>* sends) {
+    StripProc sp(c.sr, pan, faderGain, autoVol, autoPan, autoCut);
+    std::vector<std::pair<SegOut, float>> ss;
+    if (sends)
+        for (auto& [bus, lvl] : *sends) ss.push_back({SegOut{bus->l.data(), bus->r.data(), bus->stereo.data()}, lvl});
+    sp.process(in.l.data(), in.r.data(), in.stereo.data(), in.size(), 0, SegOut{dest.l.data(), dest.r.data(), dest.stereo.data()}, dest.stereo.size(), sends ? &ss : nullptr);
 }
 
 }
@@ -700,7 +736,7 @@ private:
     std::map<std::pair<const Track*, int>, std::unique_ptr<PeriodicTables>> cache_;
 };
 
-void renderVoice(const Context& c, const Track& tr, const Voice& v, double t0, double vel, Bus2& out, VoiceBuffers& bufs, WaveCache& waves, uint64_t seed) {
+void renderVoice(const Context& c, const Track& tr, const Voice& v, double t0, double vel, NoteSink& out, VoiceBuffers& bufs, WaveCache& waves, uint64_t seed) {
     (void)vel;
     const double sr = c.sr;
     double endT = 0;
@@ -988,7 +1024,7 @@ private:
     std::map<std::string, std::unique_ptr<AudioData>> cache_;
 };
 
-void renderClips(const Context& c, const Track& t, ClipSource& sources, Bus2& out) {
+void renderClips(const Context& c, const Track& t, ClipSource& sources, NoteSink& out) {
     if (t.clips.empty() || t.audioPath.empty()) return;
     const AudioData* buf = sources.get(t.audioPath, c.sr, *c.report);
     if (!buf || !buf->frames()) return;
@@ -1071,7 +1107,7 @@ AudioData renderProject(const Project& pr, const RenderOptions& opt, RenderRepor
     }
     const bool anySolo = std::any_of(pr.tracks.begin(), pr.tracks.end(), [](const Track& t) { return t.solo; });
     std::set<std::string> only(opt.onlyTracks.begin(), opt.onlyTracks.end());
-    SampleCache samples(pr.dir, opt.libraryDir);
+    SampleCache samples(pr.dir, opt.libraryDir, pr.bufferRate);
     ClipSource clips;
     VoiceBuffers voiceBufs;
     WaveCache waveCache;
@@ -1135,6 +1171,7 @@ AudioData renderProject(const Project& pr, const RenderOptions& opt, RenderRepor
                 std::fill(trk.stereo.begin(), trk.stereo.begin() + static_cast<long>(q), 1);
                 break;
             }
+        if (opt.onTrackStereo) opt.onTrackStereo(t.id, trk.stereo);
         Bus2* dest = &master;
         if (!t.out.empty())
             if (auto it = busIn.find(t.out); it != busIn.end()) dest = it->second.get();
@@ -1229,6 +1266,337 @@ AudioData renderProject(const Project& pr, const RenderOptions& opt, RenderRepor
     }
     if (opt.progress) opt.progress(1.0);
     return out;
+}
+
+
+namespace {
+
+class ChunkStore : public NoteSink {
+public:
+    explicit ChunkStore(size_t total) : total_(total) {}
+    void addMono(size_t at, const float* x, size_t n) override {
+        const size_t end = std::min(total_, at + n);
+        for (size_t i = at; i < end;) {
+            Chunk& c = chunk(i / kFxSegment);
+            const size_t base = (i / kFxSegment) * kFxSegment, lim = std::min(end, base + kFxSegment);
+            for (; i < lim; ++i) {
+                c.l[i - base] += x[i - at];
+                c.r[i - base] += x[i - at];
+            }
+        }
+    }
+    void addStereo(size_t at, const float* xl, const float* xr, size_t n) override {
+        const size_t end = std::min(total_, at + n);
+        for (size_t i = at; i < end;) {
+            Chunk& c = chunk(i / kFxSegment);
+            const size_t base = (i / kFxSegment) * kFxSegment, lim = std::min(end, base + kFxSegment);
+            for (; i < lim; ++i) {
+                c.l[i - base] += xl[i - at];
+                c.r[i - base] += xr[i - at];
+            }
+        }
+        if (end > at)
+            for (size_t q = at / kQuantum; q <= (end - 1) / kQuantum; ++q) chunk(q * kQuantum / kFxSegment).st[(q * kQuantum % kFxSegment) / kQuantum] = 1;
+    }
+    bool take(size_t s, size_t n, float* l, float* r, uint8_t* st, bool add) {
+        const size_t ci = s / kFxSegment;
+        while (!chunks_.empty() && chunks_.begin()->first < ci) chunks_.erase(chunks_.begin());
+        auto it = chunks_.find(ci);
+        if (it == chunks_.end()) {
+            if (!add) {
+                std::fill(l, l + n, 0.0f);
+                std::fill(r, r + n, 0.0f);
+                std::fill(st, st + (n + kQuantum - 1) / kQuantum, static_cast<uint8_t>(0));
+            }
+            return false;
+        }
+        const Chunk& c = it->second;
+        for (size_t i = 0; i < n; ++i) {
+            if (add) {
+                l[i] += c.l[i];
+                r[i] += c.r[i];
+            } else {
+                l[i] = c.l[i];
+                r[i] = c.r[i];
+            }
+        }
+        for (size_t q = 0; q < (n + kQuantum - 1) / kQuantum; ++q) st[q] = add ? static_cast<uint8_t>(st[q] | c.st[q]) : c.st[q];
+        return true;
+    }
+
+private:
+    struct Chunk {
+        std::vector<float> l, r;
+        std::vector<uint8_t> st;
+    };
+    Chunk& chunk(size_t ci) {
+        auto it = chunks_.find(ci);
+        if (it == chunks_.end()) {
+            Chunk c;
+            c.l.assign(kFxSegment, 0.0f);
+            c.r.assign(kFxSegment, 0.0f);
+            c.st.assign(kFxSegment / kQuantum, 0);
+            it = chunks_.emplace(ci, std::move(c)).first;
+        }
+        return it->second;
+    }
+    size_t total_;
+    std::map<size_t, Chunk> chunks_;
+};
+
+struct FxChainRT {
+    std::vector<std::unique_ptr<FxProcessor>> procs;
+    void build(const std::vector<FxSpec>& chain, const FxEnv& env, RenderReport& report) {
+        for (const auto& fx : chain) {
+            if (!fx.on) continue;
+            auto p = makeFx(fx, env);
+            if (p) procs.push_back(std::move(p));
+        }
+        (void)report;
+    }
+    void run(float* l, float* r, uint8_t* st, size_t n, size_t frame0) {
+        for (auto& p : procs) {
+            FxBlock b{l, r, st, n, frame0};
+            p->process(b);
+        }
+    }
+};
+
+struct SegBuf {
+    std::vector<float> l, r;
+    std::vector<uint8_t> st;
+    void init() {
+        l.assign(kFxSegment, 0.0f);
+        r.assign(kFxSegment, 0.0f);
+        st.assign(kFxSegment / kQuantum + 1, 0);
+    }
+    void clear() {
+        std::fill(l.begin(), l.end(), 0.0f);
+        std::fill(r.begin(), r.end(), 0.0f);
+        std::fill(st.begin(), st.end(), 0);
+    }
+    SegOut out() { return SegOut{l.data(), r.data(), st.data()}; }
+};
+
+}
+
+struct StreamEngine::Impl {
+    struct TrackRT {
+        const Track* t = nullptr;
+        uint64_t tseed = 0;
+        std::vector<size_t> order;
+        size_t next = 0;
+        std::unique_ptr<ChunkStore> inst, clips;
+        bool clipsDone = false;
+        FxChainRT fx;
+        ParamTimeline av{1}, ap{0}, ac{20000};
+        std::unique_ptr<StripProc> strip;
+        int dest = -1;
+        std::vector<std::pair<int, float>> sends;
+        bool sc = false;
+        const std::vector<uint8_t>* stereo = nullptr;
+        SegBuf seg;
+    };
+    struct BusRT {
+        std::string id;
+        const Bus* b = nullptr;
+        FxChainRT fx;
+        std::unique_ptr<StripProc> strip;
+        SegBuf seg;
+    };
+
+    const Project& pr;
+    RenderOptions opt;
+    RenderReport& report;
+    double sr, from, end, P, bpm;
+    size_t frames = 0, pos = 0;
+    std::unique_ptr<NoiseTable> noise;
+    Context c{};
+    SampleCache samples;
+    ClipSource clipSrc;
+    VoiceBuffers voiceBufs;
+    WaveCache waveCache;
+    std::vector<std::unique_ptr<TrackRT>> tracks;
+    std::vector<std::unique_ptr<BusRT>> buses;
+    std::map<std::string, std::vector<float>> sidechains;
+    FxChainRT masterFx;
+    std::unique_ptr<StripProc> finalStrip;
+    SegBuf master, fin;
+
+    Impl(const Project& p, const RenderOptions& o, RenderReport& rep, const std::map<std::string, std::vector<uint8_t>>* stereoOverride)
+        : pr(p), opt(o), report(rep), samples(p.dir, o.libraryDir, p.bufferRate) {
+        report.warnings.insert(report.warnings.end(), pr.warnings.begin(), pr.warnings.end());
+        sr = opt.sampleRate;
+        from = opt.fromBeat ? opt.fromBeat : pr.fromBeat;
+        end = opt.toBeat ? *opt.toBeat : pr.endBeat;
+        P = pr.period;
+        bpm = pr.bpm > 0 ? pr.bpm : 60.0 / P;
+        frames = static_cast<size_t>(std::ceil(((end - from) * P + pr.tail) * sr));
+        noise = std::make_unique<NoiseTable>(sr, mixHash(opt.seed, 0x6E6F697365ull));
+        c = Context{sr, from, P, frames, opt.seed, noise.get(), &report};
+        std::map<std::string, int> busIdx;
+        std::vector<std::string> busIds;
+        for (const auto& b : pr.buses)
+            if (!b.mute) busIds.push_back(b.id);
+        std::sort(busIds.begin(), busIds.end());
+        busIds.erase(std::unique(busIds.begin(), busIds.end()), busIds.end());
+        for (const auto& id : busIds) {
+            auto br = std::make_unique<BusRT>();
+            br->id = id;
+            for (const auto& b : pr.buses)
+                if (b.id == id && !b.mute) br->b = &b;
+            br->fx.build(br->b->fx, FxEnv{sr, bpm, mixHash(opt.seed, strHash(id)), nullptr, pr.tonic, pr.minor}, report);
+            br->strip = std::make_unique<StripProc>(sr, br->b->pan, dbToGain(br->b->vol), nullptr, nullptr, nullptr);
+            br->seg.init();
+            busIdx[id] = static_cast<int>(buses.size());
+            buses.push_back(std::move(br));
+        }
+        const bool anySolo = std::any_of(pr.tracks.begin(), pr.tracks.end(), [](const Track& t) { return t.solo; });
+        std::set<std::string> only(opt.onlyTracks.begin(), opt.onlyTracks.end());
+        std::set<std::string> scSources;
+        for (const Track& t : pr.tracks)
+            for (const auto& f : t.fx)
+                if (f.on && f.type == "duck" && f.params.is_object() && f.params.contains("source") && f.params["source"].is_string())
+                    scSources.insert(f.params["source"].get<std::string>());
+        std::vector<const Track*> ord;
+        for (const Track& t : pr.tracks)
+            if (scSources.count(t.id)) ord.push_back(&t);
+        for (const Track& t : pr.tracks)
+            if (!scSources.count(t.id)) ord.push_back(&t);
+        for (const Track* tp : ord) {
+            const Track& t = *tp;
+            if (t.mute || (anySolo && !t.solo)) continue;
+            if (!only.empty() && !only.count(t.id)) continue;
+            if (t.inst.kind == InstrumentKind::Unsupported && t.clips.empty() && t.voices.empty()) continue;
+            auto tr = std::make_unique<TrackRT>();
+            tr->t = &t;
+            tr->tseed = mixHash(opt.seed, strHash(t.id));
+            for (size_t i = 0; i < t.notes.size(); ++i) tr->order.push_back(i);
+            std::stable_sort(tr->order.begin(), tr->order.end(), [&](size_t a, size_t b) { return t.notes[a].beat < t.notes[b].beat; });
+            tr->inst = std::make_unique<ChunkStore>(frames);
+            tr->clips = std::make_unique<ChunkStore>(frames);
+            tr->sc = scSources.count(t.id) > 0;
+            if (tr->sc) sidechains[t.id].assign(frames, 0.0f);
+            tr->fx.build(t.fx, FxEnv{sr, bpm, tr->tseed, &sidechains, pr.tonic, pr.minor}, report);
+            tr->av = automation(t.autoVol, 0, from, P, [](double v) { return dbToGain(v); });
+            tr->ap = automation(t.autoPan, 0, from, P, [](double v) { return v; });
+            tr->ac = automation(t.autoCut, 20000, from, P, [this](double v) { return std::min(v, sr / 2 - 200); });
+            tr->strip = std::make_unique<StripProc>(sr, t.pan, dbToGain(t.vol), &tr->av, &tr->ap, &tr->ac);
+            if (!t.out.empty())
+                if (auto it = busIdx.find(t.out); it != busIdx.end()) tr->dest = it->second;
+            for (const auto& [bid, lvl] : t.sends)
+                if (auto it = busIdx.find(bid); it != busIdx.end() && lvl > -60 && t.out != bid) tr->sends.push_back({it->second, static_cast<float>(dbToGain(lvl))});
+            if (stereoOverride)
+                if (auto it = stereoOverride->find(t.id); it != stereoOverride->end()) tr->stereo = &it->second;
+            tr->seg.init();
+            tracks.push_back(std::move(tr));
+            ++report.tracks;
+        }
+        masterFx.build(pr.masterFx, FxEnv{sr, bpm, mixHash(opt.seed, 0x4D4153ull), nullptr, pr.tonic, pr.minor}, report);
+        finalStrip = std::make_unique<StripProc>(sr, 0, dbToGain(pr.masterVol), nullptr, nullptr, nullptr);
+        master.init();
+        fin.init();
+    }
+
+    void renderNotes(TrackRT& tr, size_t horizon) {
+        const Track& t = *tr.t;
+        while (tr.next < tr.order.size()) {
+            const size_t idx = tr.order[tr.next];
+            const Note& nt = t.notes[idx];
+            if (nt.beat >= from && nt.beat < end && frameAt((nt.beat - from) * P, sr) >= horizon) break;
+            ++tr.next;
+            if (!(nt.beat >= from && nt.beat < end)) continue;
+            const double vel = nt.velocity / 127.0;
+            const double t0 = (nt.beat - from) * P, dur = nt.length * P;
+            const uint64_t ns = mixHash(tr.tseed, idx + 1);
+            NoteSink& out = *tr.inst;
+            if (nt.voice >= 0 && nt.voice < static_cast<int>(t.voices.size())) {
+                renderVoice(c, t, t.voices[static_cast<size_t>(nt.voice)], t0, vel, out, voiceBufs, waveCache, ns);
+                ++report.notes;
+                continue;
+            }
+            switch (t.inst.kind) {
+            case InstrumentKind::Synth: renderSynth(c, t.inst.synth, nt.pitch, vel, t0, dur, out, ns, &nt); break;
+            case InstrumentKind::SynthDrums: renderDrum(c, t.inst, nt.pitch, vel, t0, out, ns); break;
+            case InstrumentKind::Multi: renderMulti(c, t.inst.multi, samples, nt.pitch, vel, t0, dur, out, &nt); break;
+            default: break;
+            }
+            ++report.notes;
+        }
+        if (!tr.clipsDone) {
+            tr.clipsDone = true;
+            renderClips(c, t, clipSrc, *tr.clips);
+        }
+    }
+
+    size_t renderSeg(float* outL, float* outR) {
+        if (pos >= frames) return 0;
+        const size_t n = std::min(kFxSegment, frames - pos);
+        const size_t nq = (n + kQuantum - 1) / kQuantum;
+        const size_t horizon = std::min(frames, pos + n + kFxSegment);
+        master.clear();
+        for (auto& b : buses) b->seg.clear();
+        for (auto& trp : tracks) {
+            TrackRT& tr = *trp;
+            const Track& t = *tr.t;
+            renderNotes(tr, horizon);
+            SegBuf& s = tr.seg;
+            tr.inst->take(pos, n, s.l.data(), s.r.data(), s.st.data(), false);
+            if (t.modeGain != 1.0)
+                for (size_t i = 0; i < n; ++i) {
+                    s.l[i] *= static_cast<float>(t.modeGain);
+                    s.r[i] *= static_cast<float>(t.modeGain);
+                }
+            tr.clips->take(pos, n, s.l.data(), s.r.data(), s.st.data(), true);
+            if (tr.stereo)
+                for (size_t q = 0; q < nq; ++q) {
+                    const size_t g = pos / kQuantum + q;
+                    s.st[q] = g < tr.stereo->size() ? (*tr.stereo)[g] : 0;
+                }
+            tr.fx.run(s.l.data(), s.r.data(), s.st.data(), n, pos);
+            if (tr.sc) {
+                auto& v = sidechains[t.id];
+                for (size_t i = 0; i < n; ++i) v[pos + i] = s.st[i / kQuantum] ? 0.5f * (s.l[i] + s.r[i]) : s.l[i];
+            }
+            SegBuf& dest = tr.dest >= 0 ? buses[static_cast<size_t>(tr.dest)]->seg : master;
+            std::vector<std::pair<SegOut, float>> ss;
+            for (auto& [bi, lvl] : tr.sends) ss.push_back({buses[static_cast<size_t>(bi)]->seg.out(), lvl});
+            tr.strip->process(s.l.data(), s.r.data(), s.st.data(), n, pos, dest.out(), dest.st.size(), &ss);
+        }
+        for (auto& b : buses) {
+            b->fx.run(b->seg.l.data(), b->seg.r.data(), b->seg.st.data(), n, pos);
+            b->strip->process(b->seg.l.data(), b->seg.r.data(), b->seg.st.data(), n, pos, master.out(), master.st.size(), nullptr);
+        }
+        masterFx.run(master.l.data(), master.r.data(), master.st.data(), n, pos);
+        fin.clear();
+        finalStrip->process(master.l.data(), master.r.data(), master.st.data(), n, pos, fin.out(), fin.st.size(), nullptr);
+        for (size_t i = 0; i < n; ++i) {
+            for (int ch = 0; ch < 2; ++ch) {
+                const float x = ch ? fin.r[i] : fin.l[i];
+                if (!std::isfinite(x)) ++report.nonFinite;
+                const float y = sanitize(x);
+                (ch ? outR : outL)[i] = y;
+                report.peak = std::max(report.peak, static_cast<double>(std::fabs(y)));
+            }
+        }
+        pos += n;
+        return n;
+    }
+};
+
+StreamEngine::StreamEngine(const Project& project, const RenderOptions& options, RenderReport& report, const std::map<std::string, std::vector<uint8_t>>* stereoOverride)
+    : impl_(std::make_unique<Impl>(project, options, report, stereoOverride)) {}
+StreamEngine::~StreamEngine() = default;
+size_t StreamEngine::totalFrames() const { return impl_->frames; }
+size_t StreamEngine::position() const { return impl_->pos; }
+size_t StreamEngine::render(float* l, float* r, size_t maxFrames) {
+    size_t done = 0;
+    while (done + kFxSegment <= maxFrames || (done < maxFrames && impl_->pos + (maxFrames - done) >= impl_->frames && impl_->pos < impl_->frames)) {
+        const size_t k = impl_->renderSeg(l + done, r + done);
+        if (!k) break;
+        done += k;
+    }
+    return done;
 }
 
 }

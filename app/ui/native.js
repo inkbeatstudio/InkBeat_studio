@@ -217,6 +217,7 @@ function nativePlan(from, end) {
     period: period(),
     bpm: S.B.timing.bpm,
     bpb: S.B.timing.bpb,
+    buffer_rate: S.audio && S.audio.ctx ? S.audio.ctx.sampleRate : 0,
     tonic: S.B.key && S.B.key.tonic != null ? S.B.key.tonic : 0,
     mode: S.B.key && S.B.key.mode === "minor" ? "minor" : "major",
     from,

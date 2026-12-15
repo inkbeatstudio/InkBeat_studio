@@ -256,6 +256,22 @@ static void testMulti(const fs::path& dir) {
     CHECK(rep.missingSamples >= 1);
     CHECK(near(pitchHz(a.channels[0], 44100, 4410, 30000), 523.25, 6));
     CHECK(rep.nonFinite == 0 && rep.peak > 0.05);
+
+    AudioData up = back;
+    for (auto& ch : up.channels) ch = resampleSinc(ch, 48000, 44100);
+    up.sampleRate = 44100;
+    writeWavFloat(dir / "samples" / "tone441.wav", up);
+    json inst2 = inst;
+    inst2["zones"] = json::array({{{"file", "tone441.wav"}, {"lo", 0}, {"hi", 127}, {"root", 60}, {"s", 1}, {"r", 0.2}}});
+    json tr2 = {{"id", "keys"}, {"inst", inst2}, {"notes", json::array({json::array({0, 2, 72, 120})})}};
+    RenderReport r1, r2;
+    const auto pre = render(writePlan(dir, json::array({tr2}), json::array(), 4), r1);
+    json plan = json::parse(std::ifstream(writePlan(dir, json::array({tr}), json::array(), 4)));
+    plan["tracks"][0]["inst"]["zones"] = json::array({inst["zones"][0]});
+    plan["buffer_rate"] = 44100;
+    std::ofstream(dir / "plan_rate.json") << plan.dump();
+    const auto dec = render(dir / "plan_rate.json", r2);
+    CHECK(pre.frames() == dec.frames() && std::equal(pre.channels[0].begin(), pre.channels[0].end(), dec.channels[0].begin()));
 }
 
 static void testUnsupported(const fs::path& dir) {
@@ -531,6 +547,59 @@ static void testFxStreaming() {
     }
 }
 
+static void testStreamEngine(const fs::path& dir) {
+    writeSine(dir / "samples" / "st.wav", 330, 1.5, 44100);
+    json multi = {{"type", "multi"}, {"params", {{"gain", 1}, {"vel", 0.7}}}, {"zones", json::array({{{"file", "st.wav"}, {"lo", 0}, {"hi", 127}, {"root", 64}, {"pan", 0.4}, {"s", 1}, {"r", 0.3}}})}};
+    json notes = json::array();
+    for (int i = 0; i < 24; ++i) notes.push_back(json::array({i * 0.5, 0.4, 60 + (i * 5) % 12, 90 + i}));
+    json lead = {{"id", "lead"}, {"inst", synthInst()}, {"vol", -3}, {"pan", -0.3}, {"notes", notes}, {"sends", {{"verb", -6}}},
+                 {"auto", {{"vol", json::array({json::array({0, 0}), json::array({8, -12})})}, {"cut", json::array({json::array({2, 20000}), json::array({10, 800})})}}},
+                 {"fx", json::array({{{"type", "drive"}, {"on", true}, {"params", {{"drive", 10}, {"mix", 0.5}}}}, {{"type", "delay"}, {"on", true}, {"params", {{"feedback", 0.4}, {"mix", 0.25}}}}})}};
+    json keys = {{"id", "keys"}, {"inst", multi}, {"out", "verb"}, {"notes", json::array({json::array({1, 3, 64, 100}), json::array({5.5, 2, 67, 80})})},
+                 {"fx", json::array({{{"type", "duck"}, {"on", true}, {"params", {{"source", "lead"}, {"depth", 8}}}}, {{"type", "chorus"}, {"on", true}, {"params", {{"mix", 0.4}}}}})}};
+    json buses = json::array({{{"id", "verb"}, {"vol", -2}, {"fx", json::array({{{"type", "reverb"}, {"on", true}, {"params", {{"decay", 2.2}, {"mix", 1}, {"model", 1}}}}})}}});
+    const auto plan = writePlan(dir, json::array({keys, lead}), buses, 14);
+    {
+        json pj = json::parse(std::ifstream(plan));
+        pj["master"]["fx"] = json::array({{{"type", "comp"}, {"on", true}, {"params", {{"threshold", -18}}}}, {{"type", "limiter"}, {"on", true}, {"params", {{"gain", 3}}}}});
+        std::ofstream(plan) << pj.dump();
+    }
+    const Project pr = loadPlan(plan);
+    RenderOptions o;
+    o.sampleRate = 44100;
+    std::map<std::string, std::vector<uint8_t>> stereo;
+    o.onTrackStereo = [&](const std::string& id, const std::vector<uint8_t>& st) { stereo[id] = st; };
+    RenderReport r1;
+    const AudioData off = renderProject(pr, o, r1);
+    o.onTrackStereo = nullptr;
+    for (int mode = 0; mode < 2; ++mode) {
+        RenderReport r2;
+        StreamEngine eng(pr, o, r2, mode == 0 ? &stereo : nullptr);
+        CHECK(eng.totalFrames() == off.frames());
+        std::vector<float> l(eng.totalFrames()), r(eng.totalFrames());
+        size_t at = 0;
+        Rng pick(static_cast<uint64_t>(9 + mode));
+        while (at < eng.totalFrames()) {
+            const size_t want = 4096 * (1 + static_cast<size_t>(pick.uniform() * 3));
+            const size_t k = eng.render(l.data() + at, r.data() + at, std::min(want, eng.totalFrames() - at));
+            if (!k) break;
+            at += k;
+        }
+        CHECK(at == eng.totalFrames());
+        if (mode == 0) {
+            CHECK(std::equal(l.begin(), l.end(), off.channels[0].begin()) && std::equal(r.begin(), r.end(), off.channels[1].begin()));
+            CHECK(r2.notes == r1.notes);
+        } else {
+            double e0 = 0, e1 = 0;
+            for (size_t i = 0; i < l.size(); ++i) {
+                e0 += static_cast<double>(off.channels[0][i]) * off.channels[0][i];
+                e1 += static_cast<double>(l[i]) * l[i];
+            }
+            CHECK(e0 > 0 && std::fabs(10 * std::log10(e1 / e0)) < 1.0);
+        }
+    }
+}
+
 int main() {
     const fs::path dir = tmpDir();
     const std::vector<std::pair<const char*, std::function<void()>>> tests = {
@@ -546,6 +615,7 @@ int main() {
         {"clips", [&] { testClips(dir); }},
         {"mods", [&] { testMods(dir); }},
         {"voices", [&] { testVoices(dir); }},
+        {"stream_engine", [&] { testStreamEngine(dir); }},
     };
     for (const auto& [name, fn] : tests) {
         const int before = failures;

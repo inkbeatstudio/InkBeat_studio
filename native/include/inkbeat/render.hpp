@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -22,6 +24,7 @@ struct RenderOptions {
     bool freezeStems = false;
     std::function<bool(double)> progress;
     std::function<void(const std::string& kind, const std::string& id, const std::vector<float>& l, const std::vector<float>& r)> onStem;
+    std::function<void(const std::string& id, const std::vector<uint8_t>& stereo)> onTrackStereo;
 };
 
 struct RenderReport {
@@ -35,5 +38,18 @@ struct RenderReport {
 };
 
 AudioData renderProject(const Project& project, const RenderOptions& options, RenderReport& report);
+
+class StreamEngine {
+public:
+    StreamEngine(const Project& project, const RenderOptions& options, RenderReport& report, const std::map<std::string, std::vector<uint8_t>>* stereoOverride = nullptr);
+    ~StreamEngine();
+    size_t totalFrames() const;
+    size_t position() const;
+    size_t render(float* l, float* r, size_t maxFrames);
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
 
 }

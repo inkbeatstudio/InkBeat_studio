@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <iostream>
 #include <sstream>
+#include <map>
 #include <string>
 
 #include "inkbeat/render.hpp"
@@ -12,12 +13,13 @@
 namespace fs = std::filesystem;
 
 static int usage() {
-    std::cerr << "usage: inkbeat-render (--plan plan.json | --project DIR) --out OUT.wav [--sr 44100] [--from BEAT] [--to BEAT] [--tracks id,id] [--library DIR] [--seed N] [--report report.json] [--stems DIR] [--freeze]\n";
+    std::cerr << "usage: inkbeat-render (--plan plan.json | --project DIR) --out OUT.wav [--sr 44100] [--from BEAT] [--to BEAT] [--tracks id,id] [--library DIR] [--seed N] [--report report.json] [--stems DIR] [--freeze] [--stream | --stream-exact]\n";
     return 2;
 }
 
 int main(int argc, char** argv) {
     fs::path plan, project, out, library, reportPath, stemsDir;
+    int streamMode = 0;
     inkbeat::RenderOptions opt;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
@@ -37,6 +39,8 @@ int main(int argc, char** argv) {
             else if (a == "--report") reportPath = next();
             else if (a == "--stems") stemsDir = next();
             else if (a == "--freeze") opt.freezeStems = true;
+            else if (a == "--stream") streamMode = 1;
+            else if (a == "--stream-exact") streamMode = 2;
             else if (a == "--tracks") {
                 std::stringstream ss(next());
                 std::string id;
@@ -54,6 +58,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     nlohmann::json rep;
+    nlohmann::json streamStats;
     try {
         const auto t0 = std::chrono::steady_clock::now();
         const inkbeat::Project pr = plan.empty() ? inkbeat::loadProject(project) : inkbeat::loadPlan(plan);
@@ -72,7 +77,37 @@ int main(int argc, char** argv) {
                 stems.push_back({{"kind", kind}, {"id", id}, {"file", f.string()}, {"peak", pk}});
             };
         }
-        const inkbeat::AudioData audio = inkbeat::renderProject(pr, opt, report);
+        inkbeat::AudioData audio;
+        if (streamMode) {
+            std::map<std::string, std::vector<uint8_t>> stereo;
+            if (streamMode == 2) {
+                inkbeat::RenderOptions o2 = opt;
+                o2.onTrackStereo = [&](const std::string& id, const std::vector<uint8_t>& st) { stereo[id] = st; };
+                inkbeat::RenderReport r2;
+                inkbeat::renderProject(pr, o2, r2);
+            }
+            inkbeat::StreamEngine eng(pr, opt, report, streamMode == 2 ? &stereo : nullptr);
+            audio.sampleRate = opt.sampleRate;
+            audio.channels.assign(2, std::vector<float>(eng.totalFrames()));
+            size_t at = 0;
+            double worst = 0, sum = 0;
+            size_t segs = 0, late = 0;
+            const double budget = 4096.0 / opt.sampleRate * 1000;
+            while (at < eng.totalFrames()) {
+                const auto s0 = std::chrono::steady_clock::now();
+                const size_t k = eng.render(audio.channels[0].data() + at, audio.channels[1].data() + at, std::min<size_t>(eng.totalFrames() - at, 4096));
+                const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - s0).count();
+                if (!k) break;
+                at += k;
+                worst = std::max(worst, ms);
+                sum += ms;
+                ++segs;
+                if (ms > budget) ++late;
+            }
+            streamStats = {{"segments", segs}, {"segment_ms", budget}, {"max_ms", worst}, {"avg_ms", segs ? sum / static_cast<double>(segs) : 0}, {"late", late}};
+        } else {
+            audio = inkbeat::renderProject(pr, opt, report);
+        }
         inkbeat::writeWavFloat(out, audio);
         const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         rep = {{"ok", true},
@@ -85,7 +120,8 @@ int main(int argc, char** argv) {
                {"non_finite", report.nonFinite},
                {"peak", report.peak},
                {"warnings", report.warnings},
-               {"stems", stems}};
+               {"stems", stems},
+               {"stream", streamStats}};
     } catch (const std::exception& e) {
         rep = {{"ok", false}, {"error", e.what()}};
     }
