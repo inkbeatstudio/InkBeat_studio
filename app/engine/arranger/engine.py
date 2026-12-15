@@ -312,6 +312,9 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
             ns = [[a, b, p + mod["semitones"] if a >= mod["start_tick"] else p, v] for a, b, p, v in ns]
         ns = PT.humanize(C, ns, r)
         ns = _clean(ns, r, spec["total_ticks"], spec["ppq"])
+        if section_ids is not None:
+            spans = [(x["start_tick"], x["end_tick"]) for x in secs if x["id"] in section_ids]
+            ns = [n for n in ns if any(a0 <= n[0] < b0 for a0, b0 in spans)]
         out.append({"role": r, "notes": ns})
     return out
 

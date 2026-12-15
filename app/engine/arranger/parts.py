@@ -209,16 +209,17 @@ def bass(C: Ctx, s: dict, style: str) -> list:
         kicks = C.kicks.get(s["start_bar"] + b) or []
         nxt_c = C.chord(t0 + C.bar)
         if style.startswith("808"):
-            hits = sorted(set(kicks)) if kicks else [t0, t0 + 10 * st16]
+            hits = sorted(h for h in set(kicks) if t0 <= h < t0 + C.bar) if kicks else []
+            hits = hits or [t0, t0 + 10 * st16]
             if style == "808_sparse":
                 hits = hits[:2]
             for i, h in enumerate(hits):
                 end = hits[i + 1] if i + 1 < len(hits) else t0 + C.bar
-                ln = max(st16 * 2, end - h - st16 // 2)
+                ln = max(min(st16 * 2, end - h), end - h - st16 // 2)
                 p = root
                 ch = C.chord(h)
                 p = low + (ch["root"] - low) % 12
-                if style in ("808", "808_drill", "808_pop") and i == len(hits) - 1 and C.rng.random() < 0.35 + 0.3 * C.complexity and b % 2 == 1:
+                if style in ("808", "808_drill", "808_pop") and i == len(hits) - 1 and C.rng.random() < 0.35 + 0.3 * C.complexity and b % 2 == 1 and ln >= st16 * 2:
                     _n(out, h, ln // 2, p, 108)
                     _n(out, h + ln // 2, ln - ln // 2, p + (12 if C.rng.random() < 0.6 else 7), 100)
                     continue
@@ -511,7 +512,155 @@ def _score(notes, lo, hi) -> float:
     return sc
 
 
+CELLS = {
+    "sparse": [[(0, 4)], [(0, 2), (2, 2)], [(0, 3)], [(2, 2)], [(0, 4)], [(0, 2)]],
+    "mid": [[(0, 2), (2, 2)], [(0, 3), (3, 1)], [(0, 1), (1, 1), (2, 2)], [(2, 2)], [(0, 2), (3, 1)], [(1, 1), (2, 2)], [(0, 4)], [(0, 2), (2, 1), (3, 1)]],
+    "busy": [[(0, 1), (1, 1), (2, 1), (3, 1)], [(0, 2), (2, 1), (3, 1)], [(0, 1), (1, 1), (2, 2)], [(1, 1), (2, 1), (3, 1)], [(0, 2), (2, 2)], [(0, 1), (2, 1), (3, 1)]],
+}
+STRUCTS = [("A", "A2", "A", "B"), ("A", "B", "A", "B2"), ("A", "A2", "B", "C"), ("A", "B", "A", "C"), ("A", "A", "B", "B2")]
+STRUCT_W = [0.3, 0.2, 0.2, 0.2, 0.1]
+SHAPE_D = [-3, -2, -1, 0, 1, 2, 3]
+SHAPE_W = [0.04, 0.1, 0.25, 0.22, 0.25, 0.1, 0.04]
+
+
+def _gen_rhythm(C: Ctx, steps: int, density: str) -> list:
+    beats = max(1, steps // 4)
+    out = []
+    for b in range(beats):
+        cells = CELLS[density]
+        cell = C.rng.choice(cells)
+        if b == 0 and cell and cell[0][0] > 1 and C.rng.random() < 0.6:
+            cell = [(0, 2), (2, 2)]
+        out += [(b * 4 + st, ln) for st, ln in cell]
+    if len(out) > 2 and C.rng.random() < 0.35:
+        out = [x for x in out if x[0] < steps - 4] or out
+    fixed = []
+    for i, (st, ln) in enumerate(out):
+        nxt = out[i + 1][0] if i + 1 < len(out) else steps
+        fixed.append((st, max(1, min(4 if density != "sparse" else 8, max(ln, nxt - st if nxt - st <= 3 else ln)))))
+    return fixed or [(0, 4)]
+
+
+def _shape(C: Ctx, n: int, contour: int) -> list:
+    out, cum = [0], 0
+    for _ in range(1, n):
+        w = list(SHAPE_W)
+        if contour > 0:
+            w = [x * (1.35 if d > 0 else 0.8 if d < 0 else 1) for x, d in zip(w, SHAPE_D)]
+        elif contour < 0:
+            w = [x * (1.35 if d < 0 else 0.8 if d > 0 else 1) for x, d in zip(w, SHAPE_D)]
+        d = C.rng.choices(SHAPE_D, weights=w)[0]
+        if not -4 <= cum + d <= 5:
+            d = -d
+        cum += d
+        out.append(cum)
+    return out
+
+
+def _vary(C: Ctx, shape: list) -> list:
+    out = list(shape)
+    k = max(1, len(out) // 3)
+    for i in range(len(out) - k, len(out)):
+        out[i] = max(-4, min(5, out[i] + C.rng.choice([-2, -1, 1, 2])))
+    return out
+
+
+def _scale_line(C: Ctx, lo: int, hi: int) -> list:
+    return [n for n in range(max(0, lo - 12), min(127, hi + 12) + 1) if n % 12 in C.scale]
+
+
+def _realize(C: Ctx, t0: int, rhythm, shape, anchor: int, lo: int, hi: int, energy: float, cadence: str | None) -> list:
+    line = _scale_line(C, lo, hi)
+    i0 = min(range(len(line)), key=lambda i: abs(line[i] - anchor))
+    notes = []
+    for k, ((st, ln), d) in enumerate(zip(rhythm, shape)):
+        at = t0 + st * C.s16
+        c = C.chord(at)
+        tones = T.chord_pcs(c["root"], c["quality"])
+        p = line[max(0, min(len(line) - 1, i0 + d))]
+        strong = st % 4 == 0
+        last = k == len(rhythm) - 1
+        if last and cadence == "full":
+            p = T.nearest(p, [C.tonic, (C.tonic + (3 if C.mode == "minor" else 4)) % 12], lo, hi)
+        elif last and cadence == "half":
+            p = T.nearest(p, [(C.tonic + 7) % 12, (C.tonic + 2) % 12], lo, hi)
+        elif strong and p % 12 not in tones:
+            q = T.nearest(p, tones, lo, hi)
+            if abs(q - p) <= 2:
+                p = q
+        p = max(lo, min(hi, p))
+        v = 96 if strong else 84
+        du = ln * C.s16 - 18
+        if last and cadence:
+            du = max(du, 4 * C.s16 - 18)
+        notes.append([at, du, p, int(v * (0.82 + 0.18 * energy))])
+    return notes
+
+
 def melody(C: Ctx, s: dict, style: str, lo: int, hi: int, memory: dict, register: int = 0) -> list:
+    if style in ("ballad", "theme", "oriental"):
+        return melody_classic(C, s, style, lo, hi, memory, register)
+    key = s["kind"]
+    e = s["energy"]
+    steps = C.steps()
+    center = (lo + hi) // 2 + register
+    if key in ("verse", "intro", "breakdown", "bridge") and e < 0.7:
+        center -= 4
+    if key in ("chorus", "postchorus"):
+        center += 1
+    plan = memory.get(key)
+    if plan is None:
+        main_rng = C.rng
+        C.rng = random.Random(main_rng.getrandbits(31) ^ (sum(ord(ch) * (i + 1) for i, ch in enumerate(key)) * 7919))
+        for _ in range(12):
+            main_rng.random()
+        bank = RHYTHMS.get(style) or RHYTHMS["pop"]
+        if key == "postchorus" and style not in ("ballad", "theme"):
+            bank = RHYTHMS["hook"]
+        dens = "busy" if (e > 0.75 and C.complexity > 0.55) else "sparse" if (e < 0.5 or key in ("intro", "breakdown")) else "mid"
+        if key == "verse" and dens == "busy":
+            dens = "mid"
+
+        def rh():
+            return fit_rhythm(C.rng.choice(bank), steps) if C.rng.random() < 0.45 else _gen_rhythm(C, steps, dens)
+
+        ra, rb = rh(), rh()
+        tries = 0
+        while rb == ra and tries < 4:
+            rb, tries = rh(), tries + 1
+        rc = [x for x in rb if x[0] < steps // 2] or rb[:1]
+        struct = C.rng.choices(STRUCTS, weights=STRUCT_W)[0]
+        ca = C.rng.choice([1, -1, 1])
+        sa = _shape(C, len(ra), ca)
+        sb = _shape(C, len(rb), -ca)
+        plan = {"ra": ra, "rb": rb, "rc": rc, "struct": struct, "sa": sa, "sa2": _vary(C, sa), "sb": sb, "sb2": _vary(C, sb),
+                "sc": [min(x, 1) for x in _shape(C, len(rc), -1)], "lift": C.rng.choice([2, 3, 4])}
+        memory[key] = plan
+        C.rng = main_rng
+    out = []
+    bars = s["bars"]
+    anchor = T.nearest(center, [C.tonic, (C.tonic + 7) % 12, (C.tonic + (3 if C.mode == "minor" else 4)) % 12], lo, hi)
+    for b, t0 in C.sec_bars(s):
+        pos = b % 4
+        letter = plan["struct"][pos]
+        end_full = b == bars - 1
+        end_half = pos == 3 and not end_full and (b // 4) % 2 == 0
+        if (pos == 3 and end_full) or (letter == "C"):
+            rhythm, shape = plan["rc"], plan["sc"]
+        elif letter in ("A", "A2"):
+            rhythm, shape = plan["ra"], plan["sa2" if letter == "A2" else "sa"]
+        else:
+            rhythm, shape = plan["rb"], plan["sb2" if letter == "B2" else "sb"]
+        c = C.chord(t0)
+        tones = T.chord_pcs(c["root"], c["quality"])
+        base = anchor + (plan["lift"] if letter in ("B", "B2") else 0)
+        bar_anchor = T.nearest(base, tones, lo, hi) if abs(T.nearest(base, tones, lo, hi) - base) <= 2 else base
+        cad = "full" if end_full else "half" if end_half else None
+        out.extend(_realize(C, t0, rhythm, shape[: len(rhythm)] + [shape[-1]] * max(0, len(rhythm) - len(shape)), bar_anchor, lo, hi, e, cad))
+    return out
+
+
+def melody_classic(C: Ctx, s: dict, style: str, lo: int, hi: int, memory: dict, register: int = 0) -> list:
     rh_bank = RHYTHMS.get(style) or RHYTHMS["pop"]
     key = s["kind"]
     e = s["energy"]
