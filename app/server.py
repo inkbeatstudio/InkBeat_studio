@@ -28,6 +28,14 @@ from .engine import project as P
 UI_DIR = Path(__file__).resolve().parent / "ui"
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 ** 3
+app.config["MAX_FORM_MEMORY_SIZE"] = 512 * 1024 ** 2
+
+
+class _BigFormRequest(app.request_class):
+    max_form_memory_size = 512 * 1024 ** 2
+
+
+app.request_class = _BigFormRequest
 
 JOBS: dict[str, P.Job] = {}
 QUEUE: "queue.Queue[P.Job]" = queue.Queue()

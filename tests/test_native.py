@@ -263,3 +263,16 @@ def test_auto_balance_levels_and_headroom(tmp_path, monkeypatch):
     for t in spec["tracks"]:
         assert -40.0 <= t["mix"]["vol"] <= 10.0
     assert set(res["tracks"]) <= set(rep)
+
+
+def test_native_check_accepts_large_plan_field():
+    from app.server import app
+
+    c = app.test_client()
+    c.get("/", headers={"Host": "127.0.0.1:47800"})
+    big = "x" * (3 * 1024 * 1024)
+    import io
+
+    r = c.post("/api/project/nope/native/check", data={"plan": big, "file": (io.BytesIO(b"RIFF"), "w.wav")},
+               headers={"Host": "127.0.0.1:47800", "Origin": "http://127.0.0.1:47800", "Sec-Fetch-Site": "same-origin"}, content_type="multipart/form-data")
+    assert r.status_code != 413
