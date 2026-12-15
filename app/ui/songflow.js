@@ -52,6 +52,7 @@ function flowLayout() {
   const k = FLOW_STEPS[FLOW.step][0];
   applyLayout({ ...(keep || {}), side: k === "sound", dock: k === "sound", tab: k === "sound" ? "fx" : undefined }, { silent: true });
   UIP.layout = keep;
+  FLOW.laid = true;
 }
 function flowGo(i) {
   FLOW.step = Math.max(0, Math.min(FLOW_STEPS.length - 1, i));
@@ -151,7 +152,10 @@ function postCreateBar() {
     if (typeof S !== "undefined" && S && S.B) {
       flowRender();
       if (homeLevel() === "beginner" && flowOn()) flowLayout();
-      else if (UIP.layout && typeof applyLayout === "function") applyLayout(UIP.layout, { silent: true });
+      else if (FLOW.laid && UIP.layout && typeof applyLayout === "function") {
+        FLOW.laid = false;
+        applyLayout(UIP.layout, { silent: true });
+      }
     }
   };
   const _view = MENUS["Вигляд"];

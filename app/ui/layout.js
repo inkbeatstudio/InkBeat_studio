@@ -275,7 +275,33 @@ const MENUS = {
   bar.innerHTML = Object.keys(MENUS).map((k) => `<button data-menu="${k}">${k}</button>`).join("");
   const brand = $(".brand");
   brand.after(bar);
-  const fit = () => bar.classList.toggle("scrollable", bar.scrollWidth > bar.clientWidth + 2 && bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 2);
+  const more = document.createElement("button");
+  more.className = "menubar-more";
+  more.hidden = true;
+  more.textContent = "»";
+  more.setAttribute("aria-label", tr("Інші меню"));
+  more.dataset.hint = tr("Меню, які не вмістилися у вікно");
+  bar.after(more);
+  const hiddenMenus = () => {
+    const r = bar.getBoundingClientRect();
+    return [...bar.querySelectorAll("[data-menu]")].filter((b) => { const q = b.getBoundingClientRect(); return q.right > r.right + 1 || q.left < r.left - 1; });
+  };
+  const fit = () => {
+    bar.classList.toggle("scrollable", bar.scrollWidth > bar.clientWidth + 2 && bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 2);
+    more.hidden = !hiddenMenus().length;
+  };
+  more.onclick = (e) => {
+    e.stopPropagation();
+    const r = more.getBoundingClientRect();
+    menu({ clientX: r.left, clientY: r.bottom + 4 }, hiddenMenus().map((b) => [b.dataset.menu + " ›", () => {
+      const items = MENUS[b.dataset.menu]();
+      menu({ clientX: r.left, clientY: r.bottom + 4 }, items);
+      const m = $("#ctxmenu");
+      if (m) m.classList.add("menubar-drop");
+    }]));
+    const m = $("#ctxmenu");
+    if (m) m.classList.add("menubar-drop");
+  };
   bar.addEventListener("wheel", (e) => { if (bar.scrollWidth > bar.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { bar.scrollLeft += e.deltaY; e.preventDefault(); fit(); } }, { passive: false });
   bar.addEventListener("scroll", fit);
   addEventListener("resize", fit);
@@ -470,3 +496,9 @@ async function deskPaths(fn) {
     return null;
   }
 }
+setTimeout(() => {
+  if (UIP.bigTold || innerWidth < 2800 || (devicePixelRatio || 1) > 1.25) return;
+  UIP.bigTold = true;
+  saveUI();
+  toast(tr("Екран дуже великий, а інтерфейс дрібний. Збільшити: Ctrl + (кілька разів), повернути: Ctrl 0."));
+}, 4000);

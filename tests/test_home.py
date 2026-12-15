@@ -120,3 +120,13 @@ def test_context_menus_and_keyboard_wiring():
     assert 'sec.addEventListener("contextmenu"' in (UI / "home.js").read_text(encoding="utf-8")
     mods = (UI / "modules.js").read_text(encoding="utf-8")
     assert "const first = busy();" in mods
+
+
+def test_small_screen_guards():
+    lay = (UI / "layout.js").read_text(encoding="utf-8")
+    assert "menubar-more" in lay and "hiddenMenus" in lay
+    flow = (UI / "songflow.js").read_text(encoding="utf-8")
+    assert "FLOW.laid = true" in flow and "if (FLOW.laid" in flow
+    css = (UI / "style.css").read_text(encoding="utf-8")
+    assert "@media (max-height: 620px) { .tips-bar { display: none; }" in css
+    assert (ROOT / "tools" / "ui_responsive.py").exists()
