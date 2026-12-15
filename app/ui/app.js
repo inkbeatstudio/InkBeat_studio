@@ -50,6 +50,7 @@ const api = {
   }
 };
 function toast(msg, err = false, action = null) {
+  if (err && /^(Скасовано|Cancelled)\.?$/.test(String(msg).trim())) err = false;
   const t = document.createElement("div");
   t.className = "toast" + (err ? " err" : "");
   t.textContent = msg;
@@ -500,6 +501,7 @@ async function openProject(pid) {
   S.undo = [];
   S.redo = [];
   S.selClips = new Set();
+  S.selTracks = new Set();
   S.B = B;
   S.playBeat = 0;
   show("project");

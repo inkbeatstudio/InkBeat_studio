@@ -84,6 +84,8 @@ def _write(d: dict) -> None:
 def public(job: dict) -> dict:
     out = {k: job.get(k) for k in ("id", "kind", "title", "pid", "status", "progress", "stage", "error", "created", "finished", "cancellable", "detail")}
     out["source"] = "proc"
+    if job.get("status") in ACTIVE:
+        out["idle"] = round(max(0.0, time.time() - float(job.get("moved") or job.get("created") or time.time())), 1)
     return out
 
 
@@ -208,6 +210,8 @@ class Task(dict):
     def __setitem__(self, key, value):
         prev = self.get(key)
         super().__setitem__(key, value)
+        if key in ("progress", "stage") and value != prev:
+            dict.__setitem__(self, "moved", time.time())
         if key == "status" and value != prev:
             _transition(self, prev, value)
         elif key == "error" and value and self.get("status") == "error" and self.get("_err_pending"):

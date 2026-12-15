@@ -690,14 +690,17 @@ def project_process(pid):
     d = _pdir(pid)
     data = request.get_json(force=True) or {}
     jid = uuid.uuid4().hex[:10]
-    job = _new_job(jid)
+    job = _new_job(jid, cancellable=True)
 
     def work():
         try:
             p = P.load_project(pid)
             job["result"] = PR.run_op(d, p, data["base"], data.get("source"), data["op"], data.get("params", {}),
-                                      progress=lambda f: job.__setitem__("progress", float(f)))
+                                      progress=_prog(job))
             job["status"] = "done"
+        except JobCancelled:
+            job["status"] = "cancelled"
+            job["error"] = "Скасовано."
         except Exception as e:
             job["status"] = "error"
             job["error"] = _friendly(e)
@@ -717,7 +720,7 @@ def project_lyrics_sync(pid):
         return jsonify({"error": "Потрібен модуль «Синхронізація тексту». Він встановлюється автоматично; стан видно в Налаштування → Додаткові модулі."}), 400
     lines = [str(x) for x in data.get("lines") or []]
     jid = uuid.uuid4().hex[:10]
-    job = _new_job(jid)
+    job = _new_job(jid, cancellable=True)
 
     def work():
         try:
@@ -725,7 +728,7 @@ def project_lyrics_sync(pid):
             base, source = data["base"], data.get("source")
             V = PR.Versions(d)
             y, sr = P.load_audio(V.path(source) if source else d / "stems" / f"{Path(base).name}.wav")
-            rows = lyricsync.sync(y, sr, lines, data.get("lang") or None, lambda f: job.__setitem__("progress", float(f)))
+            rows = lyricsync.sync(y, sr, lines, data.get("lang") or None, _prog(job))
             tm = P.timing(p)
             for r in rows:
                 if r["t0"] is not None:
@@ -733,6 +736,9 @@ def project_lyrics_sync(pid):
                     r["wb"] = [[round(P.sec_to_beat(a, tm), 4), round(P.sec_to_beat(b, tm), 4)] for a, b in r["ws"]]
             job["result"] = {"lines": rows}
             job["status"] = "done"
+        except JobCancelled:
+            job["status"] = "cancelled"
+            job["error"] = "Скасовано."
         except Exception as e:
             job["status"] = "error"
             job["error"] = _friendly(e)
@@ -844,7 +850,7 @@ def project_slice(pid):
     d = _pdir(pid)
     data = request.get_json(force=True) or {}
     jid = uuid.uuid4().hex[:10]
-    job = _new_job(jid)
+    job = _new_job(jid, cancellable=True)
 
     def work():
         try:
@@ -860,11 +866,14 @@ def project_slice(pid):
             sid = "slice" + uuid.uuid4().hex[:6]
             out = lib_dir(d) / sid
             sl = CR.slice_audio(y, sr, out, f"_instruments/{sid}", float(data.get("sensitivity", 0.5)), int(data.get("max", 32)),
-                                lambda f: job.__setitem__("progress", float(f)), cuts=data.get("cuts"))
+                                _prog(job), cuts=data.get("cuts"))
             for s_ in sl:
                 s_["start"] += a
             job["result"] = {"slices": sl}
             job["status"] = "done"
+        except JobCancelled:
+            job["status"] = "cancelled"
+            job["error"] = "Скасовано."
         except Exception as e:
             job["status"] = "error"
             job["error"] = _friendly(e)
@@ -983,7 +992,7 @@ def project_to_notes(pid):
     d = _pdir(pid)
     data = request.get_json(force=True) or {}
     jid = uuid.uuid4().hex[:10]
-    job = _new_job(jid)
+    job = _new_job(jid, cancellable=True)
 
     def work():
         try:
@@ -997,7 +1006,7 @@ def project_to_notes(pid):
             if a is not None and b is not None and float(b) > float(a):
                 off = max(0.0, float(a))
                 y = y[:, int(off * sr): int(float(b) * sr)]
-            prog = lambda f: job.__setitem__("progress", float(f))
+            prog = _prog(job)
             if data.get("kind") == "drums":
                 notes = CR.beatbox_notes(y, sr, float(data.get("sensitivity", 0.5)), prog)
             else:
@@ -1006,6 +1015,9 @@ def project_to_notes(pid):
                 n[0] += off
             job["result"] = {"notes": notes, "bpm": CR.estimate_bpm(y, sr) if data.get("kind") == "drums" and len(notes) > 4 else None}
             job["status"] = "done"
+        except JobCancelled:
+            job["status"] = "cancelled"
+            job["error"] = "Скасовано."
         except Exception as e:
             job["status"] = "error"
             job["error"] = _friendly(e)
@@ -1416,12 +1428,15 @@ def album_build():
 
     data = request.get_json(force=True) or {}
     jid = uuid.uuid4().hex[:10]
-    job = _new_job(jid)
+    job = _new_job(jid, cancellable=True)
 
     def work():
         try:
-            job["result"] = AL.build(data.get("pids") or [], data, progress=lambda x: job.__setitem__("progress", float(x)))
+            job["result"] = AL.build(data.get("pids") or [], data, progress=_prog(job))
             job["status"] = "done"
+        except JobCancelled:
+            job["status"] = "cancelled"
+            job["error"] = "Скасовано."
         except Exception as e:
             job["status"] = "error"
             job["error"] = _friendly(e)
@@ -1447,6 +1462,14 @@ def album_open():
 
 class JobCancelled(Exception):
     pass
+
+
+def _prog(job):
+    def f(x):
+        if job.get("cancel"):
+            raise JobCancelled("Скасовано.")
+        job["progress"] = float(x)
+    return f
 
 
 @app.post("/api/process/<jid>/cancel")
@@ -3096,12 +3119,15 @@ def project_pitchmap(pid):
     if not src.exists():
         abort(404)
     jid = uuid.uuid4().hex[:10]
-    job = _new_job(jid)
+    job = _new_job(jid, cancellable=True)
 
     def work():
         try:
-            job["result"] = VO.pitch_map(d, src, progress=lambda f: job.__setitem__("progress", float(f)))
+            job["result"] = VO.pitch_map(d, src, progress=_prog(job))
             job["status"] = "done"
+        except JobCancelled:
+            job["status"] = "cancelled"
+            job["error"] = "Скасовано."
         except Exception as e:
             job["status"] = "error"
             job["error"] = _friendly(e)
@@ -3125,12 +3151,15 @@ def make_report():
 
 def _job_thread(fn):
     jid = uuid.uuid4().hex[:10]
-    job = _new_job(jid)
+    job = _new_job(jid, cancellable=True)
 
     def work():
         try:
-            job["result"] = fn(lambda f: job.__setitem__("progress", float(f)))
+            job["result"] = fn(_prog(job))
             job["status"] = "done"
+        except JobCancelled:
+            job["status"] = "cancelled"
+            job["error"] = "Скасовано."
         except Exception as e:
             job["status"] = "error"
             job["error"] = _friendly(e) if not isinstance(e, (ValueError, RuntimeError)) else str(e)

@@ -116,3 +116,40 @@ def test_ui_wiring():
     assert "/api/tasks" in js and "//" not in js.replace("://", "") and "/*" not in js
     run = (ROOT / "run.py").read_text(encoding="utf-8")
     assert run.count("    recover_tasks(server_mod)\n    app.run(") == 2
+
+
+def test_formerly_blocking_jobs_are_cancellable(monkeypatch):
+    from app.engine import album as AL
+    from app.server import app
+
+    def slow(pids, data, progress):
+        for i in range(400):
+            progress(i / 400)
+            time.sleep(0.01)
+        return {"ok": True}
+
+    monkeypatch.setattr(AL, "build", slow)
+    c = app.test_client()
+    c.get("/", headers=HOST)
+    r = c.post("/api/album/build", json={"pids": []}, headers=OWN)
+    assert r.status_code == 200, r.get_data(as_text=True)[:300]
+    jid = r.get_json()["job"]
+    assert _wait(lambda: c.get(f"/api/process/{jid}", headers=OWN).get_json()["progress"] > 0)
+    lst = c.get("/api/tasks", headers=OWN).get_json()["tasks"]
+    me = next(d for d in lst if d["id"] == jid)
+    assert me["cancellable"] is True and me["idle"] < 5
+    assert c.post(f"/api/tasks/{jid}/cancel", headers=OWN).get_json()["ok"]
+    assert _wait(lambda: c.get(f"/api/process/{jid}", headers=OWN).get_json()["status"] == "cancelled")
+
+
+def test_task_idle_tracks_progress(tmp_path, monkeypatch):
+    from app.engine import tasks as TM
+
+    monkeypatch.setattr(TM, "home", lambda: tmp_path)
+    t = TM.new("idle1", kind="x", cancellable=True)
+    dict.__setitem__(t, "moved", time.time() - 300)
+    assert TM.public(t)["idle"] >= 299
+    t["progress"] = 0.5
+    assert TM.public(t)["idle"] < 2
+    t["status"] = "done"
+    assert "idle" not in TM.public(t)

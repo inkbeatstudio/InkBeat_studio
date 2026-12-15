@@ -32,12 +32,14 @@ function tasksRender() {
   list.innerHTML = TASKS.items.slice(0, 40).map((d) => {
     const act = d.status === "running" || d.status === "queued";
     const pct = Math.round((d.progress || 0) * 100);
+    const stall = act && d.status === "running" && (d.idle || 0) >= 120;
     const sub = act ? (d.stage || "") : d.status === "done" ? `${taskAgo(d.finished)} · ${taskDuration(d)}` : (d.error || "");
     return `<div class="tk-item st-${d.status}" data-id="${escapeHtml(d.id)}">
       <div class="tk-row"><b>${escapeHtml(d.title || "Обробка")}</b><span class="tk-st">${TASK_STATUS[d.status] || escapeHtml(d.status || "")}</span></div>
       ${d.detail ? `<div class="tk-detail" data-notr>${escapeHtml(d.detail)}</div>` : ""}
       ${act ? `<div class="tk-bar"><i style="width:${pct}%"></i></div>` : ""}
       <div class="tk-row tk-sub"><span>${escapeHtml(sub)}</span><span>${act ? `${pct}% · ${taskDuration(d)}` : ""}</span></div>
+      ${stall ? `<div class="small tk-stall">${escapeHtml(tr("Без змін уже"))} ${Math.floor(d.idle / 60)} ${escapeHtml(tr("хв"))}. ${escapeHtml(tr(d.cancellable ? "Деякі кроки довгі без проміжного прогресу; якщо чекати не хочете — скасуйте й повторіть." : "Деякі кроки довгі без проміжного прогресу. Цю задачу не можна скасувати — дочекайтеся завершення."))}</div>` : ""}
       <div class="tk-acts">${act && d.cancellable ? `<button class="btn ghost sm" data-k="cancel">Скасувати</button>` : ""}${d.status === "done" && d.pid ? `<button class="btn ghost sm" data-k="open">Відкрити проєкт</button>` : ""}</div>
     </div>`;
   }).join("");

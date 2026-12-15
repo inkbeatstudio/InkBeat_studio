@@ -139,7 +139,7 @@ function renderHeads() {
   for (const t of tracksAll()) {
     const m = mt(t.id);
     const h = document.createElement("div");
-    h.className = "lane-head" + (S.sel === t.id ? " sel" : "") + (t.enabled ? "" : " off");
+    h.className = "lane-head" + (S.sel === t.id ? " sel" : "") + (selMulti().has(t.id) ? " msel" : "") + (t.enabled ? "" : " off");
     h.style.height = laneHeight(t) + "px";
     const src = modeOf(t);
     const srcLabel = { audio: "ОРИГ", midi: "MIDI", both: "РАЗОМ" }[src];
@@ -164,8 +164,9 @@ function renderHeads() {
       if (b) {
         e.stopPropagation();
         if (b.classList.contains("lh-more")) return trackMenu(t, e);
-        if (b.classList.contains("m")) m.mute = !m.mute;
-        else if (b.classList.contains("s")) m.solo = !m.solo;
+        const group = selMulti().has(t.id) ? [...selMulti()] : [t.id];
+        if (b.classList.contains("m")) { const v = !m.mute; group.forEach((id) => { mt(id).mute = v; }); }
+        else if (b.classList.contains("s")) { const v = !m.solo; group.forEach((id) => { mt(id).solo = v; }); }
         else if (b.classList.contains("src")) {
           const order = ["audio", "midi", "both"];
           m.mode = order[(order.indexOf(src) + 1) % 3];
@@ -183,14 +184,71 @@ function renderHeads() {
         renderDock();
         return;
       }
+      if (e.ctrlKey || e.metaKey || e.shiftKey) return selPick(t.id, e.shiftKey);
+      if (S.selTracks.size) { S.selTracks.clear(); renderHeads(); }
       selectTrack(t.id);
     });
     h.addEventListener("contextmenu", (e) => {
       e.preventDefault();
+      if (selMulti().size > 1 && selMulti().has(t.id)) return multiTrackMenu(e);
       trackMenu(t, e);
     });
     box.appendChild(h);
   }
+}
+function selMulti() {
+  if (!S.selTracks) S.selTracks = new Set();
+  const ids = new Set(tracksAll().map((t) => t.id));
+  for (const id of [...S.selTracks]) if (!ids.has(id)) S.selTracks.delete(id);
+  return S.selTracks;
+}
+function selPick(id, range) {
+  const set = selMulti(), all = tracksAll().map((t) => t.id);
+  if (S.sel && !set.size) set.add(S.sel);
+  if (range && S.sel) {
+    const a = all.indexOf(S.sel), b = all.indexOf(id);
+    if (a >= 0 && b >= 0) for (let i = Math.min(a, b); i <= Math.max(a, b); i++) set.add(all[i]);
+  } else if (set.has(id) && set.size > 1) set.delete(id);
+  else set.add(id);
+  if (set.size === 1) set.clear();
+  renderHeads();
+  if (set.size && !UIP.mselTold) {
+    UIP.mselTold = true;
+    saveUI();
+    toast(`${tr("Вибрано доріжок")}: ${set.size}. ${tr("Правий клік — дії для всіх, Esc — зняти виділення.")}`);
+  }
+}
+function multiTrackMenu(e) {
+  const ids = [...selMulti()], ts = ids.map(findT).filter(Boolean), n = ts.length;
+  const each = (label, fn) => () => { pushUndo(label); ts.forEach((t) => fn(mt(t.id), t)); afterEdit(true); applyGains(); };
+  const genOnly = ts.every((t) => t.gen || t.clone);
+  menu(e, [
+    [`${tr("Вибрано доріжок")}: ${n}`, () => {}, "ctx-info"],
+    [tr("Вимкнути звук усіх"), each("вимкнути звук", (m) => { m.mute = true; })],
+    [tr("Увімкнути звук усіх"), each("увімкнути звук", (m) => { m.mute = false; })],
+    [tr("Соло для вибраних"), each("соло", (m) => { m.solo = true; })],
+    [tr("Зняти соло"), each("соло", (m) => { m.solo = false; })],
+    null,
+    [tr("Тихіше на 3 дБ"), each("гучність", (m) => { m.vol = Math.max(-60, (m.vol || 0) - 3); })],
+    [tr("Гучніше на 3 дБ"), each("гучність", (m) => { m.vol = Math.min(12, (m.vol || 0) + 3); })],
+    [tr("Гучність 0 дБ"), each("гучність", (m) => { m.vol = 0; })],
+    [tr("Очистити ефекти"), each("очистити ефекти", (m) => { m.fx = []; })],
+    typeof groupCreate === "function" ? [tr("Об'єднати в групу…"), () => { const nm = prompt(tr("Назва групи:"), tr("Група")); if (nm) groupCreate(ids, nm.trim()); }] : null,
+    genOnly ? [`${tr("Видалити вибрані доріжки")} (${n})`, () => {
+      pushUndo("видалити доріжки");
+      const del = new Set(ids);
+      S.mix.gens = (S.mix.gens || []).filter((g) => !del.has(g.id));
+      S.mix.clones = (S.mix.clones || []).filter((c) => !del.has(c.id));
+      ids.forEach((id) => { delete S.mix.tracks[id]; });
+      if (del.has(S.sel)) S.sel = null;
+      S.selTracks.clear();
+      _tracksKey = "";
+      afterEdit(true);
+      toast(`${tr("Видалено доріжок")}: ${n}. ${tr("Скасувати — Ctrl+Z.")}`);
+    }, "danger"] : null,
+    null,
+    [tr("Зняти виділення") + " (Esc)", () => { S.selTracks.clear(); renderHeads(); }],
+  ].filter((x, i, a) => x !== null || (a[i - 1] !== null && a.slice(i + 1).some(Boolean))));
 }
 function onSelectTrack() {
   renderDock();
@@ -2335,6 +2393,7 @@ document.addEventListener("keydown", (e) => {
   } else if (e.key === "+" || e.key === "=") setZoom(S.ppb * 1.25);
   else if (e.key === "-") setZoom(S.ppb / 1.25);
   else if (k === "escape") {
+    if (S.selTracks && S.selTracks.size) { S.selTracks.clear(); renderHeads(); closeMenu(); return; }
     if (!S.selClips.size && S.sel) { S.sel = null; onSelectTrack(); renderHeads(); renderTrackForm(); layout(); }
     S.selClips.clear();
     closeMenu();

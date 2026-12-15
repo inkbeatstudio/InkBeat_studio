@@ -130,3 +130,11 @@ def test_small_screen_guards():
     css = (UI / "style.css").read_text(encoding="utf-8")
     assert "@media (max-height: 620px) { .tips-bar { display: none; }" in css
     assert (ROOT / "tools" / "ui_responsive.py").exists()
+
+
+def test_track_multiselect_wiring():
+    ed = (UI / "editor.js").read_text(encoding="utf-8")
+    for k in ("function selMulti", "function selPick", "function multiTrackMenu", "msel", "S.selTracks.clear()"):
+        assert k in ed
+    assert "S.selTracks = new Set()" in (UI / "app.js").read_text(encoding="utf-8")
+    assert "tk-stall" in (UI / "tasks.js").read_text(encoding="utf-8")
