@@ -13,7 +13,7 @@ OutFile "${OUTDIR}/InkBeat-Setup-${APPVER}.exe"
 !endif
 InstallDir "$LOCALAPPDATA\Programs\InkBeat"
 InstallDirRegKey HKCU "Software\InkBeat" "InstallDir"
-RequestExecutionLevel user
+RequestExecutionLevel admin
 ManifestDPIAware true
 SetCompressor /SOLID lzma
 BrandingText "InkBeat ${APPVER}"
@@ -64,13 +64,14 @@ VIAddVersionKey "LegalCopyright" "InkBeat"
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW DarkPage
 !insertmacro MUI_PAGE_COMPONENTS
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW DarkPage
-!define MUI_DIRECTORYPAGE_TEXT_TOP "InkBeat буде встановлено в цю папку. Права адміністратора не потрібні. Ваші проєкти зберігаються окремо — у «Документи\InkBeat Projects»."
+!define MUI_DIRECTORYPAGE_TEXT_TOP "InkBeat буде встановлено в цю папку. Встановлення йде з правами адміністратора, щоб без окремих запитів поставити компоненти Windows (WebView2, Visual C++); сама програма запускається зі звичайними правами. Ваші проєкти зберігаються окремо — у «Документи\InkBeat Projects»."
 !insertmacro MUI_PAGE_DIRECTORY
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW DarkPage
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_TITLE "InkBeat готовий"
 !define MUI_FINISHPAGE_TEXT "Програму встановлено. Ярлик InkBeat — на робочому столі та в меню «Пуск».$\r$\n$\r$\nПерший запуск може тривати до хвилини."
-!define MUI_FINISHPAGE_RUN "$INSTDIR\InkBeat.exe"
+!define MUI_FINISHPAGE_RUN
+!define MUI_FINISHPAGE_RUN_FUNCTION RunAsUser
 !define MUI_FINISHPAGE_RUN_TEXT "Запустити InkBeat"
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW DarkFinish
 !insertmacro MUI_PAGE_FINISH
@@ -276,6 +277,28 @@ SectionEnd
 
 Function .onInit
   SetShellVarContext current
+  UserInfo::GetAccountType
+  Pop $0
+  ${If} $0 != "admin"
+    MessageBox MB_ICONSTOP|MB_OK "Для встановлення InkBeat потрібні права адміністратора. Запустіть інсталятор ще раз і погодьтеся на запит Windows." /SD IDOK
+    Quit
+  ${EndIf}
+  UserInfo::GetName
+  Pop $1
+  System::Call 'wtsapi32::WTSQuerySessionInformationW(p 0, i -1, i 5, *p .r2, *i .r3) i .r4'
+  ${If} $4 != 0
+    System::Call '*$2(&w256 .r5)'
+    System::Call 'wtsapi32::WTSFreeMemory(p r2)'
+    ${If} $5 != ""
+    ${AndIf} $5 != $1
+      MessageBox MB_ICONEXCLAMATION|MB_OK "Інсталятор запущено від імені облікового запису «$1», а у Windows працює «$5». Тоді InkBeat встановився б для «$1», і «$5» його не побачив би.$\r$\n$\r$\nУвійдіть у Windows як адміністратор («$5» має бути адміністратором) або попросіть адміністратора встановити InkBeat у його обліковому записі." /SD IDOK
+      Quit
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
+Function RunAsUser
+  Exec '"$WINDIR\explorer.exe" "$INSTDIR\InkBeat.exe"'
 FunctionEnd
 
 Section "Uninstall"

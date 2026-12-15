@@ -161,3 +161,11 @@ def test_design_tokens_in_css():
     lay = (UI / "layout.js").read_text(encoding="utf-8")
     assert '"--amber-rgb"' in lay
     assert (ROOT / "docs" / "DESIGN_SYSTEM.md").exists()
+
+
+def test_installer_elevation_and_unelevated_launch():
+    nsi = (ROOT / "installer" / "setup.nsi").read_text(encoding="utf-8")
+    assert "RequestExecutionLevel admin" in nsi and "RequestExecutionLevel user" not in nsi
+    assert "MUI_FINISHPAGE_RUN_FUNCTION RunAsUser" in nsi and '"$WINDIR\\explorer.exe" "$INSTDIR\\InkBeat.exe"' in nsi
+    assert "WTSQuerySessionInformationW" in nsi and "UserInfo::GetAccountType" in nsi
+    assert "RequestExecutionLevel user" in (ROOT / "installer" / "launcher.nsi").read_text(encoding="utf-8")
