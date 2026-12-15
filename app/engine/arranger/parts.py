@@ -572,6 +572,12 @@ def _scale_line(C: Ctx, lo: int, hi: int) -> list:
 def _realize(C: Ctx, t0: int, rhythm, shape, anchor: int, lo: int, hi: int, energy: float, cadence: str | None) -> list:
     line = _scale_line(C, lo, hi)
     i0 = min(range(len(line)), key=lambda i: abs(line[i] - anchor))
+    if shape:
+        top, bot = max(shape), min(shape)
+        while i0 + top < len(line) and line[i0 + top] > hi and i0 + bot - 1 >= 0 and line[i0 + bot - 1] >= lo:
+            i0 -= 1
+        while i0 + bot >= 0 and line[max(0, i0 + bot)] < lo and i0 + top + 1 < len(line) and line[i0 + top + 1] <= hi:
+            i0 += 1
     notes = []
     for k, ((st, ln), d) in enumerate(zip(rhythm, shape)):
         at = t0 + st * C.s16
@@ -584,10 +590,19 @@ def _realize(C: Ctx, t0: int, rhythm, shape, anchor: int, lo: int, hi: int, ener
             p = T.nearest(p, [C.tonic, (C.tonic + (3 if C.mode == "minor" else 4)) % 12], lo, hi)
         elif last and cadence == "half":
             p = T.nearest(p, [(C.tonic + 7) % 12, (C.tonic + 2) % 12], lo, hi)
-        elif strong and p % 12 not in tones:
-            q = T.nearest(p, tones, lo, hi)
-            if abs(q - p) <= 2:
-                p = q
+        elif st % 8 == 0 and p % 12 not in tones:
+            prev = notes[-1][2] if notes else None
+            dirn = 0 if prev is None or k == 0 else (1 if d > shape[k - 1] else -1 if d < shape[k - 1] else 0)
+            cands = [q for q in range(p - 2, p + 3) if q % 12 in tones and lo <= q <= hi]
+            if dirn and prev is not None:
+                keep = [q for q in cands if (q - prev) * dirn > 0]
+                cands = keep or cands
+            if cands:
+                p = min(cands, key=lambda q: abs(q - p))
+        while p > hi and p - 12 >= lo:
+            p -= 12
+        while p < lo and p + 12 <= hi:
+            p += 12
         p = max(lo, min(hi, p))
         v = 96 if strong else 84
         du = ln * C.s16 - 18
@@ -598,7 +613,7 @@ def _realize(C: Ctx, t0: int, rhythm, shape, anchor: int, lo: int, hi: int, ener
 
 
 def melody(C: Ctx, s: dict, style: str, lo: int, hi: int, memory: dict, register: int = 0) -> list:
-    if style in ("ballad", "theme", "oriental"):
+    if style == "oriental":
         return melody_classic(C, s, style, lo, hi, memory, register)
     key = s["kind"]
     e = s["energy"]
@@ -606,7 +621,7 @@ def melody(C: Ctx, s: dict, style: str, lo: int, hi: int, memory: dict, register
     center = (lo + hi) // 2 + register
     if key in ("verse", "intro", "breakdown", "bridge") and e < 0.7:
         center -= 4
-    if key in ("chorus", "postchorus"):
+    if key in ("chorus", "postchorus", "drop"):
         center += 1
     plan = memory.get(key)
     if plan is None:
@@ -620,9 +635,11 @@ def melody(C: Ctx, s: dict, style: str, lo: int, hi: int, memory: dict, register
         dens = "busy" if (e > 0.75 and C.complexity > 0.55) else "sparse" if (e < 0.5 or key in ("intro", "breakdown")) else "mid"
         if key == "verse" and dens == "busy":
             dens = "mid"
+        if style in ("ballad", "theme"):
+            dens = "mid" if key in ("chorus", "drop") and (style == "theme" or e >= 0.8) else "sparse"
 
         def rh():
-            return fit_rhythm(C.rng.choice(bank), steps) if C.rng.random() < 0.45 else _gen_rhythm(C, steps, dens)
+            return fit_rhythm(C.rng.choice(bank), steps) if C.rng.random() < (0.85 if style == "ballad" else 0.6 if style == "theme" else 0.45) else _gen_rhythm(C, steps, dens)
 
         ra, rb = rh(), rh()
         tries = 0

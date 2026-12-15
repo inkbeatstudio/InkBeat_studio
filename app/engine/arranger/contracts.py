@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 
 SCHEMA_VERSION = 1
-ENGINE_VERSION = "1.5.0"
+ENGINE_VERSION = "1.5.1"
 PPQ = 960
 ROLES = ("drums", "perc", "bass", "chords", "pad", "arp", "lead", "counter", "fx")
 ROLE_NAMES = {"drums": "Барабани", "perc": "Перкусія", "bass": "Бас", "chords": "Акорди", "pad": "Пад", "arp": "Арпеджіо",

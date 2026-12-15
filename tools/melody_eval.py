@@ -2,7 +2,7 @@ import sys, os, statistics, json
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from app.engine import arranger as A
 from app.engine.arranger import theory as T, contracts as K
-PRESETS = ["Світовий поп-хіт", "Трап", "Ліричний R&B", "Український поп-хіт", "Денс-поп", "Рок"]
+PRESETS = ["Світовий поп-хіт", "Трап", "Ліричний R&B", "Український поп-хіт", "Денс-поп", "Рок", "Фортепіанна балада", "Кіно і трейлер"]
 def stats(spec):
     lead = next((t for t in spec["tracks"] if t["role"] == "lead"), None)
     if not lead: return None
