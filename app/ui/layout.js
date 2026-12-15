@@ -56,6 +56,7 @@ function applyLook() {
   const a = ACCENTS[UIP.accent] || ACCENTS.amber;
   root.style.setProperty("--amber", a[0]);
   root.style.setProperty("--amber-d", a[1]);
+  root.style.setProperty("--amber-rgb", [1, 3, 5].map((i) => parseInt(a[0].slice(i, i + 2), 16)).join(", "));
   b.classList.toggle("compact", !!UIP.compact || (UIP.autoCompact !== false && innerHeight < 680));
   b.classList.toggle("no-hints", !UIP.hints);
   b.classList.toggle("no-motion", !UIP.motion);

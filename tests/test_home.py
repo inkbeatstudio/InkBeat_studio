@@ -146,3 +146,18 @@ def test_l10n_tool_and_menu_labels():
     assert '"Вигляд": "View"' in lay and "b.textContent + \" ›\"" in lay
     i18n = (UI / "i18n.js").read_text(encoding="utf-8")
     assert '"ГБ": "GB"' in i18n and "ГБ|МБ|КБ" in i18n
+
+
+def test_design_tokens_in_css():
+    css = (UI / "style.css").read_text(encoding="utf-8")
+    root_end = css.index("}")
+    body = [l for l in css[root_end:].split("\n") if "body.theme-" not in l and ".look-" not in l and "@keyframes" not in l]
+    lits = ("#8b91a3", "#e9ebf1", "#15171d", "#1a1d25", "#242833", "#2f3442", "#ffb547", "#4fd1c5", "#4ade80", "#1a1205", "#c7cbd6")
+    bad = [l for l in body if any(re.search(re.escape(x) + r"(?![0-9a-fA-F])", l, re.I) and (", " + x) not in l for x in lits)]
+    assert bad == []
+    assert not re.search(r"border-radius: ?(5|7|9|11)px", css[root_end:])
+    for v in ("--amber-rgb", "--on-accent", "--warn", "--r-md", "--fs-md"):
+        assert v + ":" in css[:root_end]
+    lay = (UI / "layout.js").read_text(encoding="utf-8")
+    assert '"--amber-rgb"' in lay
+    assert (ROOT / "docs" / "DESIGN_SYSTEM.md").exists()
