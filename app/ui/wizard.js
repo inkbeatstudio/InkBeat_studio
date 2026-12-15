@@ -150,5 +150,5 @@ async function wizExplore() {
 (function wizardUI() {
   const help = MENUS["Довідка"];
   MENUS["Довідка"] = () => { const a = help(); a.splice(1, 0, ["Майстер: з чого почати…", openWizard]); return a; };
-  setTimeout(() => { if (!UIP.wizDone && S.view === "home" && !document.querySelector(".modal:not([hidden])")) openWizard(); }, 1200);
+  setTimeout(() => { if (!UIP.wizDone && S.view === "home" && !document.querySelector(".modal:not([hidden])")) (typeof openWelcome === "function" ? openWelcome : openWizard)(); }, 1200);
 })();

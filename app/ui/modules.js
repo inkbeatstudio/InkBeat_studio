@@ -135,6 +135,7 @@ async function xmmStart() {
   if (!st || !st.auto || !st.auto.enabled || XMM.skip) { setTimeout(xmChipWatch, 3000); return; }
   if (!xmmMissing(st).length) { setTimeout(xmChipWatch, 30000); return; }
   if (!st.auto.running) await api.post("/api/modules/extra/auto/on", {}).catch(() => {});
+  if (!UIP.wizDone || document.querySelector(".modal:not([hidden])")) { XMM.skip = true; setTimeout(xmChipWatch, 3000); return; }
   XMM.order = ["engine", ...(st.install || st.order || Object.keys(st.models))];
   XMM.titles = Object.fromEntries(XMM.order.map((k) => [k, k === "engine" ? tr("Обчислювальний рушій") : tr(st.models[k].title)]));
   XMM.wasMissing = new Set(xmmMissing(st));

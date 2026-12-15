@@ -42,9 +42,17 @@ def test_home_wiring_and_levels():
     assert order == sorted(order)
     js = (UI / "home.js").read_text(encoding="utf-8")
     assert "//" not in js.replace("://", "") and "/*" not in js
-    for k in ("create", "analyze", "voice", "new", "open", "demo"):
+    for k in ("surprise", "sbuild", "analyze", "voice", "new", "open", "demo", "song"):
         assert f'data-k="{k}"' in js
-    assert re.findall(r'^  \["(beginner|assisted|pro)", "', js, re.M) == ["beginner", "assisted", "pro"]
+    for k in ("inst-go", "inst-adv"):
+        assert f'data-k="{k}"' in js or f'"{k}"' in js
+    assert idx.index("/ui/home.js") < idx.index("/ui/songflow.js")
+    lv = js[js.index("HOME_LEVELS"):]
+    lv = lv[:lv.index("];")]
+    assert re.findall(r'^  \["(beginner|assisted|pro)", "', lv, re.M) == ["beginner", "assisted", "pro"]
+    wl = js[js.index("const WELCOME"):]
+    wl = wl[:wl.index("];")]
+    assert re.findall(r'^  \["(beginner|assisted|pro)", "', wl, re.M) == ["beginner", "assisted", "pro"]
     css = (UI / "style.css").read_text(encoding="utf-8")
     for sel in ("#mode-new", "#mode-song", "#mode-pad", "#mode-beatbox"):
         assert sel in css and f'id="{sel[1:]}"' in idx
@@ -77,3 +85,23 @@ def test_beginner_editor_hides_only_existing_controls():
     home = (UI / "home.js").read_text(encoding="utf-8")
     assert '"Темп (BPM)", "Швидкість музики (BPM)"' in home and 'setLevel("assisted")' in home
     assert 'MENUS["Вигляд"]' in home
+
+
+def test_welcome_flow_and_postcreate_wiring():
+    home = (UI / "home.js").read_text(encoding="utf-8")
+    flow = (UI / "songflow.js").read_text(encoding="utf-8")
+    wiz = (UI / "wizard.js").read_text(encoding="utf-8")
+    mods = (UI / "modules.js").read_text(encoding="utf-8")
+    for code in (home, flow):
+        assert "//" not in code.replace("://", "") and "/*" not in code
+    assert re.findall(r'data-wl="(\w+)"', home) or "data-wl" in home
+    assert "openWelcome" in wiz and "openWizard" in wiz
+    assert "UIP.wizDone" in mods
+    for k in ("music", "voice", "sound", "export"):
+        assert f'"{k}"' in flow
+    for fn in ("function flowStart", "function postCreateBar", "function flowRender", "function flowLayout"):
+        assert fn in flow
+    assert "/api/arrange/generate" in home and "/api/process/" in home
+    en = (UI / "i18n_en.js").read_text(encoding="utf-8")
+    texts = set(re.findall(r'tr\("([^"]+)"\)', flow))
+    assert [t for t in texts if f'"{t}":' not in en] == []

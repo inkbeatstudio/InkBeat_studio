@@ -275,5 +275,10 @@ def match(text: str | None, preset: str | None = None) -> str:
     return "ua_pop"
 
 
+def has_genre(text: str | None) -> bool:
+    low = (text or "").lower()
+    return any(any(w in low for w in words) for words, _ in KEYWORDS)
+
+
 def get(pid: str) -> dict:
     return copy.deepcopy(PROFILES.get(pid) or PROFILES["ua_pop"])

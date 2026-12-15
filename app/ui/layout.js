@@ -211,7 +211,7 @@ function layoutItems() {
 }
 const MENUS = {
   "Файл": () => [
-    ["Новий розбір", () => show("home")],
+    ["Новий розбір", () => { show("home"); if (typeof homeAnalyze === "function") homeAnalyze(); }],
     ["Відкрити пісню з диска…", () => openFromDisk("mix")],
     ["Відкрити стеми з диска…", () => openFromDisk("stems")],
     ["Відкрити папку зі стемами…", openFolderFromDisk],

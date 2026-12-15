@@ -44,6 +44,16 @@ def parse(text: str) -> dict:
         out["energy"] = 0.45
     if any(w in low for w in ("енергійн", "агресив", "потужн", "важк", "aggressive", "energetic", "hard", "heavy", "бойов")):
         out["energy"] = 0.9
+    if any(w in low for w in ("мрійлив", "dreamy", "ейфорі")):
+        out.setdefault("energy", 0.55)
+    if any(w in low for w in ("сумн", "темн", "меланхол", "трагі", "sad", "dark", "melanchol")):
+        out["mode"] = "minor"
+    elif any(w in low for w in ("радісн", "весел", "світл", "щаслив", "happy", "joyful", "bright")):
+        out["mode"] = "major"
+    if any(w in low for w in ("радісн", "весел", "щаслив", "happy", "joyful")):
+        out.setdefault("energy", 0.8)
+    if any(w in low for w in ("темн", "dark")):
+        out.setdefault("energy", 0.7)
     if any(w in low for w in ("простий", "простіш", "мінімал", "minimal", "simple")):
         out["complexity"] = 0.3
     if any(w in low for w in ("складн", "насичен", "багат", "complex", "rich")):

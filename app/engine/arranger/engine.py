@@ -25,22 +25,26 @@ def resolve(req: dict) -> dict:
     text = str(req.get("prompt") or "")[: K.LIMITS["prompt"]]
     parsed = PP.parse(text)
     seed = int(req.get("seed") if req.get("seed") not in (None, "") else random.randrange(1, 2 ** 31 - 1)) & 0x7FFFFFFF
-    surprise = bool(req.get("surprise")) and not text.strip() and not (req.get("preset") or req.get("profile"))
+    surprise = bool(req.get("surprise")) and not PR.has_genre(text) and not (req.get("preset") or req.get("profile"))
     rs = random.Random(seed ^ 0x53555250)
     pid = rs.choice(sorted(PR.PROFILES)) if surprise else PR.match(text, req.get("preset") or req.get("profile"))
     prof = PR.get(pid)
     if surprise:
-        req = {**req, "energy": req.get("energy") if req.get("energy") is not None else round(rs.uniform(0.5, 0.95), 2),
+        req = {**req, "energy": req.get("energy") if req.get("energy") is not None else parsed.get("energy", round(rs.uniform(0.5, 0.95), 2)),
                "complexity": req.get("complexity") if req.get("complexity") is not None else round(rs.uniform(0.35, 0.8), 2)}
     rng = random.Random(seed)
     bpm_given = req.get("bpm") or parsed.get("bpm")
     key_txt = req.get("key") or parsed.get("key")
+    want_mode = req.get("mode") or parsed.get("mode")
     if key_txt in (None, "", "auto"):
         rk = random.Random(seed ^ 0x6B657973)
-        if rk.random() < 0.55:
+        names = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
+        if want_mode in ("major", "minor"):
+            pool = [k for k in prof["keys"] if k.endswith(want_mode)]
+            key_txt = rk.choice(pool) if pool and rk.random() < 0.55 else f"{rk.choice(names)} {want_mode}"
+        elif rk.random() < 0.55:
             key_txt = rk.choice(prof["keys"])
         else:
-            names = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
             key_txt = f"{rk.choice(names)} {rk.choice(prof['modes'])}"
     tonic, mode = T.parse_key(key_txt, (9, prof["modes"][0]))
     meter = req.get("meter")

@@ -108,9 +108,68 @@ async function homeRefresh() {
   }
 }
 function homeAnalyze() {
-  const target = $("#view-home .hero");
-  if (target) target.scrollIntoView({ behavior: UIP.motion ? "smooth" : "auto", block: "start" });
+  document.body.classList.add("hm-an");
+  const v = $("#view-home");
+  if (v) v.scrollTop = 0;
   if (typeof setMode === "function") setMode("mix");
+}
+function homeAnalyzeBack() {
+  document.body.classList.remove("hm-an");
+  const v = $("#view-home");
+  if (v) v.scrollTop = 0;
+}
+const HM_MOODS = [["", "Будь-який"], ["енергійний", "Енергійний"], ["спокійний", "Спокійний"], ["радісний", "Радісний"], ["сумний", "Сумний"], ["темний", "Темний"], ["мрійливий", "Мрійливий"]];
+const HM_DUR = [[60, "1 хв"], [90, "1,5 хв"], [120, "2 хв"], [180, "3 хв"]];
+function homeInstHtml() {
+  const st = UIP.hmInst || {};
+  const names = typeof SG_PRESETS !== "undefined" ? SG_PRESETS.map((x) => x.n) : [];
+  return `<div class="hm-inst-head"><b>${escapeHtml(tr("Створити інструментал"))}</b><span class="muted small">${escapeHtml(tr("Результат — редагований проєкт: ноти, інструменти, ефекти й мікс. Усе можна змінити."))}</span></div>
+    <label>${escapeHtml(tr("Жанр"))}<select id="hm-genre"><option value="">${escapeHtml(tr("Будь-який"))}</option>${names.map((n) => `<option value="${escapeHtml(n)}" ${st.genre === n ? "selected" : ""}>${escapeHtml(tr(n))}</option>`).join("")}</select></label>
+    <div class="hm-moods" role="radiogroup" aria-label="${escapeHtml(tr("Настрій"))}"><span class="muted small">${escapeHtml(tr("Настрій"))}</span>${HM_MOODS.map(([k, l]) => `<button class="chip ${(st.mood || "") === k ? "on" : ""}" data-mood="${k}" role="radio" aria-checked="${(st.mood || "") === k}">${escapeHtml(tr(l))}</button>`).join("")}</div>
+    <label>${escapeHtml(tr("Тривалість"))}<select id="hm-dur">${HM_DUR.map(([v, l]) => `<option value="${v}" ${(st.dur || 120) === v ? "selected" : ""}>${escapeHtml(tr(l))}</option>`).join("")}</select></label>
+    <div class="hm-inst-act"><button class="btn primary" data-k="inst-go">${escapeHtml(tr("Створити"))}</button><button class="btn ghost sm" data-k="inst-adv" data-hint="${escapeHtml(tr("Темп, тональність, розмір, партії, якість, кількість варіантів і звук"))}">${escapeHtml(tr("Розширені налаштування…"))}</button></div>
+    <div class="hm-inst-run" id="hm-run" hidden><div class="hm-bar"><i></i></div><span class="small" id="hm-run-t"></span><button class="btn ghost sm" data-k="inst-stop">${escapeHtml(tr("Скасувати"))}</button></div>`;
+}
+const HMJ = { job: null, stop: false, last: null };
+async function homeRunArrange(req) {
+  if (HMJ.job) return toast(tr("Композиція вже створюється."), true);
+  const box = $("#hm-run"), bar = box && box.querySelector(".hm-bar i"), txt = $("#hm-run-t");
+  const show = (f, t) => { if (!box) return; box.hidden = false; bar.style.width = Math.round(Math.max(0.03, f) * 100) + "%"; txt.textContent = tr(t || "Створюю…"); };
+  HMJ.stop = false;
+  show(0.02, "Створюю композицію…");
+  $$("[data-k='inst-go'],[data-k='surprise']").forEach((b) => b.disabled = true);
+  try {
+    const r = await api.post("/api/arrange/generate", req);
+    if (r.error) throw new Error(r.error);
+    HMJ.job = r.job;
+    let j;
+    for (;;) {
+      await new Promise((x) => setTimeout(x, 300));
+      j = await api.get(`/api/process/${r.job}`);
+      show(j.progress || 0, j.stage);
+      if (j.status === "done") break;
+      if (j.status === "cancelled") { toast(tr("Створення скасовано.")); return; }
+      if (j.status === "error") throw new Error(j.error || tr("Не вдалося."));
+    }
+    const p = j.result.projects[0];
+    const prev = HMJ.last;
+    HMJ.last = { req, pid: p.pid, title: p.title, prev: prev && prev.req === req ? prev.pid : null };
+    await arrOpen(p.pid, null, null);
+    if (typeof postCreateBar === "function") postCreateBar();
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    HMJ.job = null;
+    if (box) box.hidden = true;
+    $$("[data-k='inst-go'],[data-k='surprise']").forEach((b) => b.disabled = false);
+  }
+}
+function homeInstReq() {
+  const st = UIP.hmInst || {};
+  const req = { preset: st.genre || null, prompt: st.mood || "", seconds: st.dur || 120, quality: UIP.arrQuality || "studio", variants: 1, sound: "best", taste: true, history: true };
+  if (!req.preset && !req.prompt) Object.assign(req, { surprise: true, preset: null });
+  if (!req.preset && req.prompt) req.surprise = true;
+  return req;
 }
 function homeCreate() {
   if (typeof openSongStudio === "function") openSongStudio({ task: "arrange" });
@@ -130,33 +189,50 @@ function homeBuild() {
   sec.id = "hm";
   sec.className = "hm";
   sec.innerHTML = `<div class="hm-top">
-      <div class="hm-id"><h1>InkBeat Studio</h1><p class="lead">${escapeHtml(tr("Музична студія на вашому комп'ютері: створюйте редаговані композиції, розбирайте пісні на доріжки й ноти, записуйте та зводьте голос. Працює без інтернету."))}</p></div>
-      <div class="hm-mode"><span class="muted small">${escapeHtml(tr("Режим роботи"))}</span>${homeLevelPicker()}<span class="muted small hm-level-desc"></span></div>
+      <div class="hm-id"><h1>InkBeat Studio</h1><p class="lead">${escapeHtml(tr("Музична студія на вашому комп'ютері. Працює без інтернету."))}</p></div>
+      <div class="hm-top-act"><button class="btn primary hm-surprise" data-k="surprise" data-hint="${escapeHtml(tr("Жанр, настрій, темп і тональність програма вибере сама. Вийде редагований інструментал"))}">${escapeHtml(tr("Здивуй мене"))}</button><span class="muted small">${escapeHtml(tr("Інструментал одним натиском, без налаштувань"))}</span></div>
     </div>
     <div class="hm-restore" id="hm-restore" hidden><span class="hm-restore-text"></span><button class="btn ghost sm" data-k="recovery">${escapeHtml(tr("Центр відновлення"))}</button></div>
-    <div class="hm-main">
-      <button class="hm-card hm-create" data-k="create"><span class="hm-n">1</span><b>${escapeHtml(tr("Створити музику"))}</b><span>${escapeHtml(tr("Опишіть жанр і настрій або натисніть «Здивуй мене» — вийде редагований проєкт з нотами, інструментами й міксом."))}</span><em class="lvl-hint">${escapeHtml(tr("Підходить, навіть якщо ви не знаєте теорії музики."))}</em></button>
-      <button class="hm-card hm-analyze" data-k="analyze"><span class="hm-n">2</span><b>${escapeHtml(tr("Розібрати аудіо"))}</b><span>${escapeHtml(tr("Готова пісня або стеми → окремі доріжки, MIDI-ноти, темп, тональність і акорди."))}</span><em class="lvl-hint">${escapeHtml(tr("Перетягніть файл у поле нижче або натисніть сюди."))}</em></button>
-      <button class="hm-card hm-voice" data-k="voice"><span class="hm-n">3</span><b>${escapeHtml(tr("Записати голос"))}</b><span>${escapeHtml(tr("Під свій мінус, під новий біт або під метроном: дублі, відлік, природна обробка."))}</span><em class="lvl-hint">${escapeHtml(tr("Знадобиться мікрофон; навушники допоможуть уникнути відлуння."))}</em></button>
+    <div class="hm-grid">
+      <section class="hm-inst" id="hm-inst">${homeInstHtml()}</section>
+      <div class="hm-tasks">
+        <button class="hm-card" data-k="sbuild"><b>${escapeHtml(tr("Пісня з мого тексту"))}</b><span>${escapeHtml(tr("Текст → форма пісні, інструментал і мелодія під ваш голос зі складами під нотами. Далі запис і зведення."))}</span><em>${escapeHtml(tr("Результат: редагований проєкт"))}</em></button>
+        <button class="hm-card" data-k="voice"><b>${escapeHtml(tr("Записати голос"))}</b><span>${escapeHtml(tr("Під свій мінус, новий біт або метроном: запис по фразах, дублі, тренер і автозведення."))}</span><em>${escapeHtml(tr("Потрібен мікрофон"))}</em></button>
+        <button class="hm-card" data-k="analyze"><b>${escapeHtml(tr("Розібрати аудіо"))}</b><span>${escapeHtml(tr("Готова пісня → окремі доріжки, MIDI-ноти, темп, тональність і акорди."))}</span><em>${escapeHtml(tr("Результат: редагований проєкт"))}</em></button>
+        <button class="hm-card" data-k="open"><b>${escapeHtml(tr("Відкрити проєкт"))}</b><span>${escapeHtml(tr("Усі ваші проєкти, пошук і відновлення."))}</span></button>
+        <button class="hm-card" data-k="demo"><b>${escapeHtml(tr("Демопроєкт"))}</b><span>${escapeHtml(tr("Готовий біт, щоб покрутити все самому з підказками."))}</span></button>
+      </div>
     </div>
-    <div class="hm-quick">
-      <button class="btn ghost" data-k="new">${escapeHtml(tr("Порожній проєкт"))}</button>
-      <button class="btn ghost" data-k="open">${escapeHtml(tr("Відкрити проєкт"))}</button>
-      <button class="btn ghost" data-k="demo">${escapeHtml(tr("Спробувати демопроєкт"))}</button>
-      <button class="btn ghost" data-k="song">${escapeHtml(tr("Пісня з тексту"))}</button>
-      <button class="btn ghost" data-k="sbuild" data-hint="${escapeHtml(tr("Текст пісні → форма, інструментал і вокальна мелодія під ваш голос з підписаними складами. Усе редагується нотами"))}">${escapeHtml(tr("Мелодія й мінус під мій текст"))}</button>
-      <button class="btn ghost" data-k="pad">${escapeHtml(tr("Лончпад"))}</button>
-      <button class="btn ghost" data-k="beatbox">${escapeHtml(tr("Бітбокс і лупи"))}</button>
-      <button class="btn ghost lvl-pro-only" data-k="settings">${escapeHtml(tr("Налаштування"))}</button>
+    <div class="hm-more"><span class="muted small">${escapeHtml(tr("Ще"))}:</span>
+      <button class="btn ghost sm" data-k="new">${escapeHtml(tr("Порожній проєкт"))}</button>
+      <button class="btn ghost sm" data-k="song" data-hint="${escapeHtml(tr("Модуль генерації пісень створює готовий аудіофайл з вокалом. Його не можна редагувати нотами — лише розібрати на доріжки"))}">${escapeHtml(tr("Готовий трек з тексту (аудіо)"))}</button>
+      <button class="btn ghost sm" data-k="pad">${escapeHtml(tr("Лончпад"))}</button>
+      <button class="btn ghost sm" data-k="beatbox">${escapeHtml(tr("Бітбокс і лупи"))}</button>
+      <span class="hm-mode"><span class="muted small">${escapeHtml(tr("Режим"))}:</span>${homeLevelPicker()}</span>
     </div>
-    <div class="hm-recent-wrap"><h3>${escapeHtml(tr("Останні проєкти"))}</h3><div id="hm-recent" class="hm-recent"></div></div>
-    <h2 class="hm-sep">${escapeHtml(tr("Розібрати аудіо"))}</h2>`;
+    <div class="hm-recent-wrap"><h3>${escapeHtml(tr("Останні проєкти"))}</h3><div id="hm-recent" class="hm-recent"></div></div>`;
   home.insertBefore(sec, home.firstElementChild);
+  const back = document.createElement("div");
+  back.className = "hm-anback";
+  back.innerHTML = `<button class="btn ghost sm" data-k="back">← ${escapeHtml(tr("На головну"))}</button><b>${escapeHtml(tr("Розбір аудіо"))}</b><span class="muted small">${escapeHtml(tr("Перетягніть пісню або стеми в поле нижче"))}</span>`;
+  sec.after(back);
+  back.querySelector("[data-k=back]").onclick = homeAnalyzeBack;
   document.body.classList.add("hm-on");
+  const inst = $("#hm-inst", sec);
+  inst.addEventListener("change", () => {
+    UIP.hmInst = { ...(UIP.hmInst || {}), genre: $("#hm-genre", sec).value, dur: +$("#hm-dur", sec).value };
+    saveUI();
+  });
   sec.addEventListener("click", async (e) => {
     const b = e.target.closest("button");
     if (!b) return;
     if (b.dataset.lvl) return setLevel(b.dataset.lvl);
+    if (b.dataset.mood != null) {
+      UIP.hmInst = { ...(UIP.hmInst || {}), mood: b.dataset.mood };
+      saveUI();
+      $$("[data-mood]", sec).forEach((x) => { x.classList.toggle("on", x === b); x.setAttribute("aria-checked", x === b); });
+      return;
+    }
     const k = b.dataset.k, row = b.closest(".hm-proj");
     if (row) {
       const pid = row.dataset.pid;
@@ -182,7 +258,13 @@ function homeBuild() {
       saveUI();
       return homeRenderRecent();
     }
-    if (k === "create") return homeCreate();
+    if (k === "surprise") return homeRunArrange({ surprise: true, prompt: "", preset: null, seconds: (UIP.hmInst || {}).dur || 120, quality: UIP.arrQuality || "studio", variants: 1, sound: "best", taste: true, history: true });
+    if (k === "inst-go") return homeRunArrange(homeInstReq());
+    if (k === "inst-stop") {
+      if (HMJ.job) api.post(`/api/process/${HMJ.job}/cancel`, {}).catch(() => {});
+      return;
+    }
+    if (k === "inst-adv") return homeCreate();
     if (k === "analyze") return homeAnalyze();
     if (k === "voice") return homeVoice();
     if (k === "new") return $("#mode-new").click();
@@ -192,11 +274,28 @@ function homeBuild() {
     if (k === "sbuild") return openSongBuilder();
     if (k === "pad") return $("#mode-pad").click();
     if (k === "beatbox") return $("#mode-beatbox").click();
-    if (k === "settings") return openSettings("ui");
     if (k === "recovery") return openRecovery();
   });
   applyLevel();
   homeRefresh();
+}
+const WELCOME = [
+  ["beginner", "Я тільки починаю", "Покроково: музика → голос → звучання → експорт. На кожному кроці — лише потрібні кнопки й зрозумілі назви."],
+  ["assisted", "Трохи знаю, як роблять музику", "Повний редактор нот, інструментів і міксу з підказками та рекомендаціями."],
+  ["pro", "Я працюю в DAW", "Усі панелі, параметри, маршрутизація, плагіни й гарячі клавіші без підказок."],
+];
+function openWelcome() {
+  const m = wizBox(`<p class="wiz-lead">${escapeHtml(tr("Ласкаво просимо! Виберіть, як вам зручніше працювати — це змінює лише вигляд, не ваші проєкти. Перемкнути можна будь-коли внизу головної сторінки."))}</p>
+    <div class="wl-opts">${WELCOME.map(([k, t, d]) => `<button class="wl-opt" data-wl="${k}"><b>${escapeHtml(tr(t))}</b><span>${escapeHtml(tr(d))}</span></button>`).join("")}</div>
+    <div class="wiz-foot"><button class="btn ghost sm" data-wl="skip">${escapeHtml(tr("Пропустити й почати"))}</button></div>`, false);
+  $$("[data-wl]", m).forEach((b) => b.onclick = () => {
+    const k = b.dataset.wl;
+    m.hidden = true;
+    UIP.wizDone = true;
+    saveUI();
+    if (k !== "skip") setLevel(k, true);
+    if (k === "beginner" && typeof flowStart === "function") flowStart();
+  });
 }
 (function homeInit() {
   homeBuild();
@@ -204,6 +303,7 @@ function homeBuild() {
   show = function(v) {
     const r = _show.apply(this, arguments);
     if (v === "home") homeRefresh();
+    else document.body.classList.remove("hm-an");
     return r;
   };
   const _setUi = setUi;
