@@ -60,6 +60,7 @@ function applyLook() {
   b.classList.toggle("compact", !!UIP.compact || (UIP.autoCompact !== false && innerHeight < 680));
   b.classList.toggle("no-hints", !UIP.hints);
   b.classList.toggle("no-motion", !UIP.motion);
+  if (typeof cvRefresh === "function") cvRefresh();
 }
 function applyLayout(L, opts = {}) {
   L = Object.assign({}, LAYOUT_DEF, L);

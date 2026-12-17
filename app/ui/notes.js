@@ -86,22 +86,22 @@ function renderNotesTab(el, T) {
     const dpr = devicePixelRatio || 1, { w, h, gh } = geo();
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
     const c = cv.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    c.fillStyle = "#0e1014"; c.fillRect(0, 0, w, h);
+    c.fillStyle = CVP.rollBg; c.fillRect(0, 0, w, h);
     const rows = Math.ceil(gh / PR.rowH) + 1;
     for (let r = 0; r < rows; r++) {
       const p = PR.top - r, y = RUL + r * PR.rowH;
       const black = [1, 3, 6, 8, 10].includes(((p % 12) + 12) % 12);
       c.fillStyle = hmRowColor(p, black, drums); c.fillRect(KB, y, w - KB, PR.rowH);
-      if (((p % 12) + 12) % 12 === 0) { c.fillStyle = "#262a34"; c.fillRect(KB, y + PR.rowH - 1, w - KB, 1); }
+      if (((p % 12) + 12) % 12 === 0) { c.fillStyle = CVP.oct; c.fillRect(KB, y + PR.rowH - 1, w - KB, 1); }
     }
     const bpb = S.B.timing.bpb, b0 = PR.x0, b1 = xb(w);
     const step = PR.ppb > 120 ? 0.25 : PR.ppb > 50 ? 0.5 : 1;
     for (let b = Math.floor(tmM(b0) / step) * step, mE = tmM(b1); b <= mE; b += step) {
       const x = Math.round(bx(tmU(b))), bar = Math.abs(b / bpb - Math.round(b / bpb)) < 1e-6, beat = Math.abs(b - Math.round(b)) < 1e-6;
-      c.fillStyle = bar ? "#2c313d" : beat ? "#1d2028" : "#171a20"; c.fillRect(x, RUL, 1, gh + VEL);
-      if (bar) { c.fillStyle = "#8b91a3"; c.font = "10px ui-monospace,Consolas"; c.fillText(String(Math.round(b / bpb) + 1), x + 3, 11); }
+      c.fillStyle = bar ? CVP.bar : beat ? CVP.beat : CVP.sub; c.fillRect(x, RUL, 1, gh + VEL);
+      if (bar) { c.fillStyle = CVP.label; c.font = "10px ui-monospace,Consolas"; c.fillText(String(Math.round(b / bpb) + 1), x + 3, 11); }
     }
-    c.fillStyle = "#0a0b0e"; c.fillRect(0, 0, w, RUL); c.fillRect(0, RUL + gh, w, 1);
+    c.fillStyle = CVP.ruler; c.fillRect(0, 0, w, RUL); c.fillRect(0, RUL + gh, w, 1);
     for (const s of secList()) { const x0 = bx(s.start), x1 = bx(s.end); if (x1 < KB || x0 > w) continue; c.fillStyle = s.color + "55"; c.fillRect(Math.max(KB, x0), 0, x1 - Math.max(KB, x0), 3); }
     if (!drums) hmPaintRollChords(c, bx, w, KB, RUL + 1);
     const ns = notes(), col = t.color;
@@ -110,18 +110,18 @@ function renderNotesTab(el, T) {
       if (x + ww < KB || x > w || y < RUL - PR.rowH || y > RUL + gh) return;
       const sel = PR.sel.has(i);
       c.globalAlpha = 0.55 + 0.45 * (n[3] / 127);
-      c.fillStyle = sel ? "#ffb547" : col; c.fillRect(Math.max(KB, x), y + 1, ww - Math.max(0, KB - x), PR.rowH - 2);
+      c.fillStyle = sel ? CVP.accent : col; c.fillRect(Math.max(KB, x), y + 1, ww - Math.max(0, KB - x), PR.rowH - 2);
       c.globalAlpha = 1;
-      if (sel) { c.strokeStyle = "#fff"; c.strokeRect(Math.max(KB, x) + 0.5, y + 1.5, ww - Math.max(0, KB - x) - 1, PR.rowH - 3); }
-      if (lane === "vel") { const vx = Math.max(KB, x), vh = (n[3] / 127) * (VEL - 8); c.fillStyle = sel ? "#ffb547" : col; c.fillRect(vx, RUL + gh + VEL - 3 - vh, 3, vh); }
+      if (sel) { c.strokeStyle = CVP.sel; c.strokeRect(Math.max(KB, x) + 0.5, y + 1.5, ww - Math.max(0, KB - x) - 1, PR.rowH - 3); }
+      if (lane === "vel") { const vx = Math.max(KB, x), vh = (n[3] / 127) * (VEL - 8); c.fillStyle = sel ? CVP.accent : col; c.fillRect(vx, RUL + gh + VEL - 3 - vh, 3, vh); }
     });
     if (typeof prExtra === "function") prExtra(c, t, { bx, py, KB, RUL, w, gh, ns });
     if (lane !== "vel") {
       const y0 = RUL + gh + 4, H = VEL - 8, ev = ccEv(false) || [];
       const vy = (v) => lane === "pb" ? y0 + H / 2 - v * H / 2 : y0 + H - v * H;
-      if (lane === "pb") { c.fillStyle = "#262a34"; c.fillRect(KB, y0 + H / 2, w - KB, 1); }
+      if (lane === "pb") { c.fillStyle = CVP.oct; c.fillRect(KB, y0 + H / 2, w - KB, 1); }
       c.fillStyle = lane === "64" ? "rgba(79,209,197,.35)" : "rgba(255,181,71,.3)";
-      c.strokeStyle = lane === "64" ? "#4fd1c5" : "#ffb547";
+      c.strokeStyle = lane === "64" ? CVP.playhead : CVP.accent;
       c.lineWidth = 1.5;
       c.beginPath();
       let prevV = 0;
@@ -139,16 +139,16 @@ function renderNotesTab(el, T) {
       c.lineWidth = 1;
       for (const [x, v] of xs) if (x >= KB && x <= w) { c.fillStyle = c.strokeStyle; c.fillRect(x - 1.5, vy(v) - 1.5, 3, 3); }
     }
-    c.fillStyle = "#4b5160"; c.font = "10px sans-serif"; c.fillText(CC_LANES[lane][0].toLowerCase(), KB + 4, RUL + gh + 12);
+    c.fillStyle = CVP.off; c.font = "10px sans-serif"; c.fillText(CC_LANES[lane][0].toLowerCase(), KB + 4, RUL + gh + 12);
     for (let r = 0; r < rows; r++) {
       const p = PR.top - r, y = RUL + r * PR.rowH, pc = ((p % 12) + 12) % 12, black = [1, 3, 6, 8, 10].includes(pc);
       c.fillStyle = drums ? "#1b1e26" : black ? "#1b1e26" : "#d9dce3"; c.fillRect(0, y, KB - 2, PR.rowH - 1);
-      if (drums) { if (DRUM_NAMES[p]) { c.fillStyle = "#c7cbd6"; c.font = "9px sans-serif"; c.fillText(DRUM_NAMES[p], 3, y + PR.rowH - 2); } }
-      else if (pc === 0) { c.fillStyle = "#333"; c.font = "9px ui-monospace,Consolas"; c.fillText("C" + (Math.floor(p / 12) - 1), 3, y + PR.rowH - 2); }
+      if (drums) { if (DRUM_NAMES[p]) { c.fillStyle = CVP.text2; c.font = "9px sans-serif"; c.fillText(DRUM_NAMES[p], 3, y + PR.rowH - 2); } }
+      else if (pc === 0) { c.fillStyle = CVP.ckey; c.font = "9px ui-monospace,Consolas"; c.fillText("C" + (Math.floor(p / 12) - 1), 3, y + PR.rowH - 2); }
     }
-    c.fillStyle = "#0e1014"; c.fillRect(0, RUL + gh, KB, VEL);
-    const px = bx(S.playBeat); if (px > KB && px < w) { c.fillStyle = "#4fd1c5"; c.fillRect(px, 0, 1.5, h); }
-    if (drag && drag.kind === "rect") { c.strokeStyle = "#ffb547"; c.setLineDash([4, 3]); c.strokeRect(drag.x0, drag.y0, drag.x - drag.x0, drag.y - drag.y0); c.setLineDash([]); }
+    c.fillStyle = CVP.rollBg; c.fillRect(0, RUL + gh, KB, VEL);
+    const px = bx(S.playBeat); if (px > KB && px < w) { c.fillStyle = CVP.playhead; c.fillRect(px, 0, 1.5, h); }
+    if (drag && drag.kind === "rect") { c.strokeStyle = CVP.accent; c.setLineDash([4, 3]); c.strokeRect(drag.x0, drag.y0, drag.x - drag.x0, drag.y - drag.y0); c.setLineDash([]); }
     info();
   }
   function hit(x, y) {

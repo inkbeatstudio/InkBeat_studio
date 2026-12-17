@@ -625,11 +625,11 @@ function openHarmony() {
   hmRender();
 }
 function hmRowColor(p, black, drums) {
-  if (!HM_UI.scaleOn || drums || !S.B) return black ? "#121419" : "#16181e";
+  if (!HM_UI.scaleOn || drums || !S.B) return black ? CVP.rowB : CVP.rowW;
   const pc = ((p % 12) + 12) % 12, k = hmKey();
-  if (pc === k.tonic) return "#1b2620";
-  if (hmInScale(p)) return black ? "#161a20" : "#1a1e25";
-  return "#0f1013";
+  if (pc === k.tonic) return CVP.tonic;
+  if (hmInScale(p)) return black ? CVP.inB : CVP.inW;
+  return CVP.out;
 }
 function hmChordAt(b) {
   return chordList().find((c) => c.label !== "N" && c.root != null && b >= c.start - 1e-4 && b < c.end - 1e-4) || null;

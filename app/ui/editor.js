@@ -1,4 +1,34 @@
 "use strict";
+const CVP = { rollBg: "#0e1014", ruler: "#0a0b0e", bar: "#2c313d", beat: "#1d2028", sub: "#171a20", oct: "#262a34", label: "#8b91a3", off: "#4b5160", text2: "#c7cbd6", ckey: "#333333",
+  playhead: "#4fd1c5", accent: "#ffb547", sel: "#ffffff", bg: "#0c0d11", tBar: "#262a34", tBeat: "#191c23", tSub: "#14161b", tRuler: "#1f232c", mute: "#3a3f4f",
+  rowW: "#16181e", rowB: "#121419", inW: "#1a1e25", inB: "#161a20", tonic: "#1b2620", out: "#0f1013", veil: "rgba(255,255,255,.025)" };
+function cvHex(c) {
+  c = String(c || "").trim();
+  if (/^#[0-9a-f]{3}$/i.test(c)) c = "#" + [...c.slice(1)].map((x) => x + x).join("");
+  const m = /^#([0-9a-f]{6})$/i.exec(c);
+  if (m) return [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
+  const r = /rgba?\(([^)]+)\)/.exec(c);
+  return r ? r[1].split(",").slice(0, 3).map((x) => +x) : null;
+}
+function cvMix(a, b, t) {
+  const x = cvHex(a), y = cvHex(b);
+  if (!x || !y) return a;
+  return "#" + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, "0")).join("");
+}
+function cvRefresh() {
+  const cs = getComputedStyle(document.body), v = (k, d) => (cs.getPropertyValue(k) || "").trim() || d;
+  const bg = v("--bg", "#0c0d11"), bg2 = v("--bg2", "#111318"), panel = v("--panel", "#15171d"), panel2 = v("--panel2", "#1a1d25"), line = v("--line", "#242833"),
+    line2 = v("--line2", "#2f3442"), muted = v("--muted", "#8b91a3"), dim = v("--dim", "#5d6374"), text = v("--text", "#e9ebf1");
+  Object.assign(CVP, {
+    rollBg: cvMix(bg, bg2, 0.4), ruler: cvMix(bg, "#000000", 0.2), bar: cvMix(line, line2, 0.75), beat: cvMix(bg2, line, 0.5), sub: cvMix(bg2, line, 0.2),
+    oct: cvMix(line, line2, 0.15), label: muted, off: cvMix(dim, bg, 0.25), text2: v("--text2", "#c7cbd6"), ckey: cvMix(line2, dim, 0.3),
+    playhead: v("--teal", "#4fd1c5"), accent: v("--amber", "#ffb547"), sel: text, bg, tBar: cvMix(line, line2, 0.15), tBeat: cvMix(bg2, line, 0.35),
+    tSub: cvMix(bg, bg2, 0.6), tRuler: cvMix(bg2, line, 0.6), mute: cvMix(line2, dim, 0.2),
+    rowW: cvMix(panel, panel2, 0.2), rowB: cvMix(bg2, panel, 0.2), inW: panel2, inB: cvMix(panel, panel2, 0.25),
+    tonic: cvMix(cvMix(panel, panel2, 0.3), v("--green", "#4ade80"), 0.08), out: cvMix(bg, bg2, 0.6),
+  });
+  if (typeof draw === "function" && typeof S !== "undefined" && S.B) try { draw(); } catch (e) {}
+}
 const uid = (p) => p + Math.random().toString(36).slice(2, 9);
 const period = () => S.B.timing.period;
 const timingKey = () => `${S.B.timing.bpm.toFixed(4)}|${S.B.timing.pad.toFixed(4)}`;
@@ -492,14 +522,14 @@ function drawBody() {
   for (let b = Math.floor(tmM(b0) / step) * step, mE = tmM(b1); b <= mE; b += step) {
     const x = Math.round(beatToX(tmU(b)));
     const isBar = Math.abs(b / bpb - Math.round(b / bpb)) < 1e-6, isBeat = Math.abs(b - Math.round(b)) < 1e-6;
-    ctx.fillStyle = isBar ? "#262a34" : isBeat ? "#191c23" : "#14161b";
+    ctx.fillStyle = isBar ? CVP.tBar : isBeat ? CVP.tBeat : CVP.tSub;
     ctx.fillRect(x, 0, 1, h);
   }
   let y = 0;
   for (const t of tracksAll()) {
     const lh = laneHeight(t), m = mt(t.id);
     if (S.sel === t.id) {
-      ctx.fillStyle = "rgba(255,255,255,.025)";
+      ctx.fillStyle = CVP.veil;
       ctx.fillRect(0, y, w, lh);
     }
     const ah = autoH(t), ch2 = lh - ah;
@@ -508,16 +538,16 @@ function drawBody() {
     if (t.is_drums) drawDrumsArr(ctx, t, notes, y, ch2, b0, b1);
     else drawNotesArr(ctx, t, notes, y, ch2, b0, b1);
     if (ah) drawAuto(ctx, t, y + ch2, ah, w, b0, b1);
-    ctx.fillStyle = "#1f232c";
+    ctx.fillStyle = CVP.tRuler;
     ctx.fillRect(0, y + lh - 1, w, 1);
     y += lh;
   }
   if (S.sel && S.drag && S.drag.ghostX != null) {
-    ctx.fillStyle = "#ffb547";
+    ctx.fillStyle = CVP.accent;
     ctx.fillRect(S.drag.ghostX, 0, 1, h);
   }
   const px = beatToX(S.playBeat);
-  ctx.fillStyle = "#4fd1c5";
+  ctx.fillStyle = CVP.playhead;
   ctx.fillRect(Math.round(px), 0, 1.5, h);
 }
 function clipX(c) {
@@ -532,18 +562,18 @@ function drawClip(ctx, t, c, y, lh, w) {
   ctx.fillStyle = c.mute ? "rgba(90,96,112,.10)" : t.color + (sel ? "26" : "14");
   roundRect(ctx, x0, top, Math.max(3, x1 - x0), hh, 5);
   ctx.fill();
-  ctx.strokeStyle = sel ? "#ffb547" : t.color + "55";
+  ctx.strokeStyle = sel ? CVP.accent : t.color + "55";
   ctx.lineWidth = sel ? 1.5 : 1;
   ctx.stroke();
   ctx.lineWidth = 1;
-  ctx.fillStyle = c.mute ? "#3a3f4f" : t.color + (sel ? "aa" : "66");
+  ctx.fillStyle = c.mute ? CVP.mute : t.color + (sel ? "aa" : "66");
   ctx.save();
   ctx.beginPath();
   roundRect(ctx, x0, top, Math.max(3, x1 - x0), 12, 5);
   ctx.clip();
   ctx.fillRect(x0, top, x1 - x0, 12);
   if (x1 - x0 > 40) {
-    ctx.fillStyle = "#0c0d11";
+    ctx.fillStyle = CVP.bg;
     ctx.font = "600 9px " + getComputedStyle(document.body).fontFamily;
     ctx.fillText(`${t.name}${c.gain ? ` ${c.gain > 0 ? "+" : ""}${c.gain.toFixed(1)} дБ` : ""}${c.mute ? " (вимк.)" : ""}`, Math.max(x0, 0) + 5, top + 9);
   }
@@ -551,7 +581,7 @@ function drawClip(ctx, t, c, y, lh, w) {
   const pk = S.audio && S.audio.peaks[srcKey(t)];
   if (pk && t.has_audio && !mt(t.id).hideWave) {
     const mid = top + 12 + (hh - 12) / 2, amp = (hh - 14) * 0.45 * Math.pow(10, c.gain / 20);
-    ctx.fillStyle = c.mute ? "#3a3f4f88" : t.color + (sel ? "55" : "38");
+    ctx.fillStyle = c.mute ? CVP.mute + "88" : t.color + (sel ? "55" : "38");
     const xa = Math.max(0, x0), xb = Math.min(w, x1);
     for (let x = xa; x < xb; x += 2) {
       const ta = c.src + (x - x0) / S.ppb * period(), tb = ta + 2 / S.ppb * period();
@@ -583,7 +613,7 @@ function drawClip(ctx, t, c, y, lh, w) {
     ctx.stroke();
   }
   if (sel) {
-    ctx.fillStyle = "#ffb547";
+    ctx.fillStyle = CVP.accent;
     ctx.fillRect(fiX - 3, top + 12, 6, 6);
     ctx.fillRect(foX - 3, top + 12, 6, 6);
   }
@@ -598,7 +628,7 @@ function drawNotesArr(ctx, t, notes, y, lh, b0, b1) {
   lo -= 1;
   hi += 1;
   const span = Math.max(12, hi - lo + 1), pad = 16, usable = lh - pad - 6, nh = Math.max(2, Math.min(9, usable / span - 0.5));
-  const col = t.enabled ? t.color : "#4b5160", mode = modeOf(t);
+  const col = t.enabled ? t.color : CVP.off, mode = modeOf(t);
   for (const n of notes) {
     if (n[0] + n[1] < b0 || n[0] > b1) continue;
     const x = beatToX(n[0]), ww = Math.max(2, n[1] * S.ppb - 1), yy = y + pad + (1 - (n[2] - lo) / span) * usable - nh / 2;
@@ -612,7 +642,7 @@ function drawDrumsArr(ctx, t, notes, y, lh, b0, b1) {
   const rows = DRUM_ROWS.length, pad = 16, rh = (lh - pad - 4) / rows;
   ctx.font = "10px " + getComputedStyle(document.body).fontFamily;
   DRUM_LABELS.forEach((l, i) => {
-    ctx.fillStyle = "#4b5160";
+    ctx.fillStyle = CVP.off;
     ctx.fillText(l, 4, y + pad + rh * i + rh / 2 + 3);
   });
   for (const n of notes) {
@@ -620,7 +650,7 @@ function drawDrumsArr(ctx, t, notes, y, lh, b0, b1) {
     const r = DRUM_ROWS.findIndex((g) => g.includes(n[2]));
     if (r < 0) continue;
     ctx.globalAlpha = 0.35 + 0.65 * (n[3] / 127);
-    ctx.fillStyle = n[2] === 46 ? "#ffd27a" : t.enabled ? t.color : "#4b5160";
+    ctx.fillStyle = n[2] === 46 ? "#ffd27a" : t.enabled ? t.color : CVP.off;
     ctx.fillRect(beatToX(n[0]), y + pad + rh * r + 1, Math.max(2, Math.min(7, S.ppb * 0.18)), rh - 2);
   }
   ctx.globalAlpha = 1;

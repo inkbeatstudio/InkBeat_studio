@@ -1045,3 +1045,23 @@ def test_trap_kit_kick_is_short_and_808_boom_on_35():
     assert "36:100" in kits and "35:100" in kits and kits["36:100"] != kits["35:100"]
     js = (ROOT / "app" / "ui" / "beats.js").read_text(encoding="utf-8")
     assert 'n === 35 ? "kick2"' in js and 'g === "kick2" ? P.kick' in js
+
+
+def test_canvas_palette_follows_theme_and_first_time_tips():
+    ui = ROOT / "app" / "ui"
+    ed = (ui / "editor.js").read_text(encoding="utf-8")
+    notes = (ui / "notes.js").read_text(encoding="utf-8")
+    assert "function cvRefresh()" in ed and "getComputedStyle(document.body)" in ed
+    for old in ('"#0e1014"; c.fillRect(0, 0, w, h)', '"#2c313d" : beat ? "#1d2028"', '"#262a34" : isBeat ? "#191c23"'):
+        assert old not in notes and old not in ed
+    assert "cvRefresh()" in (ui / "layout.js").read_text(encoding="utf-8")
+    harm = (ui / "harmony.js").read_text(encoding="utf-8")
+    assert "CVP.tonic" in harm and "#1b2620" not in harm
+    tips = (ui / "ctxtips.js").read_text(encoding="utf-8")
+    for k in ('wrap("renderNotesTab"', 'wrap("renderMixerDock"', "UIP.seenTips", "UIP.ctxTips"):
+        assert k in tips
+    assert "//" not in tips.replace("://", "")
+    idx = (ui / "index.html").read_text(encoding="utf-8")
+    assert idx.index("/ui/workmode.js") < idx.index("/ui/ctxtips.js")
+    en = (ui / "i18n_en.js").read_text(encoding="utf-8")
+    assert '"Підказки при першому відкритті":' in en
