@@ -160,23 +160,30 @@ def render(plan: dict, project_dir: Path, out_wav: Path, sr: int = 44100, cancel
                 args.append("--freeze")
         flags = 0x08000000 if sys.platform == "win32" else 0
         t0 = time.perf_counter()
-        proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=flags)
-        while proc.poll() is None:
-            if cancel and cancel():
-                proc.kill()
-                proc.wait()
-                raise InterruptedError("cancelled")
-            if time.perf_counter() - t0 > timeout:
-                proc.kill()
-                proc.wait()
-                raise TimeoutError("native render timed out")
-            time.sleep(0.02)
+        err_file = Path(tmp) / "stderr.txt"
+        with open(err_file, "wb") as ef:
+            proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=ef, creationflags=flags)
+            _wait(proc, t0, cancel, timeout)
         rep_file = Path(tmp) / "report.json"
-        rep = json.loads(rep_file.read_text(encoding="utf-8")) if rep_file.exists() else {"ok": False, "error": proc.stderr.read().decode("utf-8", "replace")}
+        rep = json.loads(rep_file.read_text(encoding="utf-8")) if rep_file.exists() else {"ok": False, "error": err_file.read_text(encoding="utf-8", errors="replace")}
     rep["wall_seconds"] = round(time.perf_counter() - t0, 3)
     if not rep.get("ok"):
         raise RuntimeError(rep.get("error") or "native render failed")
     return rep
+
+
+def _wait(proc, t0, cancel, timeout):
+    try:
+        while proc.poll() is None:
+            if cancel and cancel():
+                raise InterruptedError("cancelled")
+            if time.perf_counter() - t0 > timeout:
+                raise TimeoutError("native render timed out")
+            time.sleep(0.02)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
 
 
 _UA = [

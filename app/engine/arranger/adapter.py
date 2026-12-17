@@ -51,6 +51,24 @@ PACKS = {
     42: [("vsco_strings", "vc_sus")],
     56: [("vsco_brass", "tpt")],
     60: [("vsco_brass", "horn")],
+    1: [("gmreal", "bright"), ("salamander", "grand")],
+    2: [("gmreal", "egrand")],
+    5: [("jrhodes", "st"), ("gmreal", "ep1")],
+    9: [("vsco_perc", "glock")],
+    12: [("vsco_perc", "marimba")],
+    13: [("vsco_perc", "xylo")],
+    26: [("shinyguitar", "electric")],
+    40: [("vsco_strings", "solo_vln")],
+    43: [("vsco_strings", "cb_sus")],
+    44: [("vsco_strings", "vln_trem"), ("gmreal", "trem")],
+    45: [("vsco_strings", "vln_pizz"), ("gmreal", "pizz")],
+    46: [("vsco_strings", "harp")],
+    57: [("vsco_brass", "tbn")],
+    58: [("vsco_brass", "tuba")],
+    65: [("weresax", "alto_forte")],
+    67: [("bearsax", "solo")],
+    104: [("gmreal", "sitar")],
+    111: [("gmreal", "shanai")],
 }
 SECTION = {48: [("vsco_strings", "vc_sus", 0, 52), ("vsco_strings", "vla_sus", 53, 61), ("vsco_strings", "vln_sus", 62, 127)],
            49: [("vsco_strings", "vc_sus", 0, 52), ("vsco_strings", "vla_sus", 53, 61), ("vsco_strings", "vln_sus", 62, 127)]}
@@ -285,8 +303,23 @@ def commit(spec: dict, progress=None) -> dict:
             say(0.3, "Вирівнюю гучність партій…")
             from . import audio_score as AS
 
+            msg = ["Вирівнюю гучність партій…"]
+
+            def stop():
+                try:
+                    say(0.3, msg[0])
+                except BaseException:
+                    return True
+                return False
+
+            def step(k):
+                msg[0] = "Вирівнюю гучність партій: вимірюю звучання…"
+                say(0.3, msg[0])
+
             try:
-                AS.balance(spec, pdir)
+                AS.balance(spec, pdir, cancel=stop, step=step)
+            except InterruptedError:
+                say(0.3, msg[0])
             except Exception:
                 pass
         gens, tracks = gens_and_tracks(spec, pdir, reasons, period, end_beats)

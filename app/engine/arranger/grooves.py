@@ -23,6 +23,22 @@ OWN = {
     "breaks": {"gb": None, "perc": "shaker", "pats": [
         {"k": "x.........x.....|..x.......x.....", "s": "....x.......x...|....x..x....x...", "h": "x.x.x.x.x.x.x.x.|x.x.x.x.x.x.x.x.", "o": "..............x.|..............x."},
         {"k": "x.x.......x.....|..x...x...x.....", "s": "....x.......x..x|....x.......x...", "h": "x.x.x.x.x.x.x.x.|x.x.x.x.x.x.xxx."}]},
+    "hardrock": {"gb": None, "perc": "tamb", "pats": [
+        {"k": "x.......x.x.....|x.......x.x.....", "s": "....x.......x...|....x.......x...", "o": "x.x.x.x.x.x.x.x.|x.x.x.x.x.x.x.x."},
+        {"k": "x.x.....x.x.....|x.x.....x...x.x.", "s": "....x.......x...|....x.......x...", "y": "x.x.x.x.x.x.x.x.|x.x.x.x.x.x.x.x."}],
+                 "soft": {"k": "x.......x.......", "h": "x.x.x.x.x.x.x.x."}},
+    "indierock": {"gb": None, "perc": "tamb", "pats": [
+        {"k": "x...x...x...x...|x...x...x...x...", "s": "....x.......x...|....x.......x...", "h": "..x...x...x...x.|..x...x...x...x."},
+        {"k": "x.....x.x.......|x.....x.x...x...", "s": "....x.......x...|....x.......x...", "h": "x.x.x.x.x.x.x.x.|x.x.x.x.x.x.x.x."}],
+                  "soft": {"k": "x.......x.......", "r": "....x.......x..."}},
+    "punk": {"gb": None, "perc": "tamb", "pats": [
+        {"k": "x.......x.......|x.......x.x.....", "s": "....x.......x...|....x.......x...", "h": "x.x.x.x.x.x.x.x.|x.x.x.x.x.x.x.x."},
+        {"k": "x...x...x...x...|x...x...x...x...", "s": "..x...x...x...x.|..x...x...x...x.", "y": "x.x.x.x.x.x.x.x.|x.x.x.x.x.x.x.x."}],
+             "soft": {"k": "x.......x.......", "h": "x.x.x.x.x.x.x.x."}},
+    "metal": {"gb": None, "perc": "tamb", "pats": [
+        {"k": "x.x.x.x.x.x.x.x.|x.x.x.x.x.x.x.x.", "s": "....x.......x...|....x.......x...", "y": "x...x...x...x...|x...x...x...x..."},
+        {"k": "xxxxxxxxxxxxxxxx|xxxxxxxxxxxxxxxx", "s": "....x.......x...|....x.......x...", "o": "x...x...x...x...|x...x...x...x..."}],
+              "soft": {"k": "x.......x.......", "y": "x...x...x...x..."}},
     "trap_slow": {"gb": "trap", "perc": "snap"},
     "chill": {"gb": "lofi", "perc": "shaker"},
     "cine": {"gb": "cinematic", "perc": "thump"},
@@ -63,7 +79,7 @@ def lanes(style: str) -> dict:
     return {"pats": clean, "perc": perc, "perc_note": PERC.get(perc, 70), "soft": soft}
 
 
-GHOST_STYLES = ("pop", "rock", "folk", "ballad", "rnb", "boombap", "lofi", "breaks", "garage", "dnb", "liquid", "afro", "afrohouse", "latin", "chill", "halftime")
+GHOST_STYLES = ("pop", "rock", "hardrock", "indierock", "folk", "ballad", "rnb", "boombap", "lofi", "breaks", "garage", "dnb", "liquid", "afro", "afrohouse", "latin", "chill", "halftime")
 STRAIGHT = ("house", "techno", "techhouse", "trance", "edm", "synthwave")
 
 

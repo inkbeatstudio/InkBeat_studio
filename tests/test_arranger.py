@@ -821,7 +821,7 @@ def test_generate_respects_manual_automation(monkeypatch):
 
     calls = []
     real = AS.balance
-    monkeypatch.setattr(AS, "balance", lambda spec, pdir: calls.append(1) or real(spec, pdir))
+    monkeypatch.setattr(AS, "balance", lambda spec, pdir, **kw: calls.append(1) or real(spec, pdir, **kw))
     c = _client()
     for flag, want in ((False, 0), (True, 1)):
         calls.clear()
@@ -844,3 +844,81 @@ def test_workmode_wiring():
     for m in re.finditer(r'\["\w+", "([^"]+)", "([^"]+)"\]', js):
         texts |= {m.group(1), m.group(2)}
     assert [t for t in texts if f'"{t}":' not in en] == []
+
+
+def test_loudness_is_k_weighted_bs1770():
+    import numpy as np
+    from app.engine.arranger import audio_score as AS
+
+    sr = 48000
+    t = np.arange(sr * 3) / sr
+    x = 0.1 * np.sin(2 * np.pi * 997 * t)
+    assert abs(AS.loudness(x[None, :], sr) - (-23.01)) < 0.15
+    low = 0.1 * np.sin(2 * np.pi * 30 * t)
+    assert AS.loudness(low[None, :], sr) < -26.0
+    clicks = np.zeros(sr * 4)
+    clicks[:: sr // 4] = 0.9
+    assert AS.loudness(np.stack([clicks, clicks]), sr) < -30.0
+
+
+def test_plan_balance_limits_moves_and_keeps_perc_under_drums():
+    from app.engine.arranger import audio_score as AS
+
+    spec = {"tracks": [{"id": "d", "role": "drums", "mix": {"vol": -2.0}}, {"id": "p", "role": "perc", "mix": {"vol": -10.0}},
+                       {"id": "b", "role": "bass", "mix": {"vol": -3.0}}, {"id": "l", "role": "lead", "mix": {"vol": -5.0}}]}
+    res = AS.plan_balance(spec, {"d": -9.0, "p": -45.0, "b": -16.0, "l": -40.0})
+    moves = {k: v["to"] - v["from"] - res["trim_db"] for k, v in res["tracks"].items()}
+    assert all(abs(m) <= AS.BAL_MAX + 0.5 for m in moves.values())
+    pred = {k: {"d": -9.0, "p": -45.0, "b": -16.0, "l": -40.0}[k] + v["to"] - v["from"] for k, v in res["tracks"].items()}
+    assert pred["p"] <= pred["d"] - AS.BAL_PERC_GAP + 0.5
+    spec2 = {"tracks": [{"id": "d", "role": "drums", "mix": {"vol": -2.0}}, {"id": "p", "role": "perc", "mix": {"vol": -10.0}}]}
+    res2 = AS.plan_balance(spec2, {"d": -30.0, "p": -20.0})
+    p2 = {k: {"d": -30.0, "p": -20.0}[k] + v["to"] - v["from"] for k, v in res2["tracks"].items()}
+    assert p2["p"] <= p2["d"] - AS.BAL_PERC_GAP + 0.5
+
+
+def test_trap_has_no_bells_sparse_perc_and_clean_drums():
+    from app.engine.arranger import engine as E
+
+    seen = set()
+    for seed in range(1, 9):
+        spec = E.generate({"preset": "Трап", "seconds": 120, "seed": seed})
+        tr = {t["role"]: t for t in spec["tracks"]}
+        for r in ("lead", "arp", "chords", "pad"):
+            if r in tr:
+                ref = tr[r]["instrument_ref"]
+                assert ref.get("preset") != "Дзвіночок (FM)" and ref.get("program") not in (9, 10, 14, 112)
+                seen.add((r, ref.get("name") or ref.get("preset")))
+        assert not any(f[0] == "drive" for f in tr["drums"]["fx"])
+        if "perc" in tr:
+            assert len(tr["perc"]["notes"]) < 160
+    assert len({n for r, n in seen if r == "lead"}) >= 3
+
+
+def test_rock_genres_exist_and_sound_like_rock():
+    from app.engine.arranger import engine as E, profiles as PR
+
+    for name, pid in (("Рок", "rock"), ("Хард-рок", "hardrock"), ("Інді-рок", "indierock"), ("Поп-панк", "poppunk"), ("Метал", "metal")):
+        assert PR.match(None, name) == pid
+        spec = E.generate({"preset": name, "seconds": 60, "seed": 3})
+        assert not spec["warnings"], (name, spec["warnings"])
+        refs = {t["role"]: t["instrument_ref"] for t in spec["tracks"]}
+        assert refs["chords"].get("program") in (27, 29, 30)
+        assert refs["drums"]["engine"] == "gmkit"
+        lo, hi = PR.PROFILES[pid]["bpm"]
+        assert lo <= spec["bpm"] <= hi
+    assert PR.match("важкий метал про війну") == "metal" and PR.match("інді-рок про літо") == "indierock" and PR.match("рок про дорогу") == "rock"
+    assert PR.match("поп-рок гімн") == "poprock" and PR.match("поп-панк") == "poppunk"
+    metal = E.generate({"preset": "Метал", "seconds": 90, "seed": 2})
+    kicks = [n for t in metal["tracks"] if t["role"] == "drums" for n in t["notes"] if n["pitch"] == 36]
+    assert len(kicks) > 200
+
+
+def test_audio_probe_is_reused_by_balance(monkeypatch):
+    from app.engine.arranger import audio_score as AS, engine as E
+
+    spec = E.generate({"preset": "Трап", "seconds": 30, "seed": 4})
+    spec["audio_probe"] = {"sig": AS.probe_sig(spec), "loud": {t["id"]: -20.0 for t in spec["tracks"]}}
+    monkeypatch.setattr(AS, "_measure", lambda *a, **k: (_ for _ in ()).throw(AssertionError("rendered")))
+    res = AS.balance(spec)
+    assert res["reused"] and "audio_probe" not in spec and spec["balance"] is res

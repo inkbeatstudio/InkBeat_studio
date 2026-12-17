@@ -437,8 +437,21 @@ def generate_best(req: dict, pool: list | None = None, candidates: int | None = 
         for j, (sp, _) in enumerate(top):
             if progress:
                 progress(j / k, f"Порівнюю звучання найкращих варіантів: {j + 1} з {k}…")
+            def stop(j=j):
+                if not progress:
+                    return False
+                try:
+                    progress(j / k, f"Порівнюю звучання найкращих варіантів: {j + 1} з {k}…")
+                except BaseException:
+                    return True
+                return False
+
             try:
-                r = AS.score_spec(sp)
+                r = AS.score_spec(sp, cancel=stop)
+            except InterruptedError:
+                if progress:
+                    progress(j / k, "")
+                r = None
             except Exception:
                 r = None
             if r is None:
@@ -452,6 +465,9 @@ def generate_best(req: dict, pool: list | None = None, candidates: int | None = 
             for (sp, _), r, f in zip(top, res, final):
                 heard.append({"seed": sp["seed"], "final": round(f, 4), **{key: float(v) for key, v in r.items() if key in ("score", "clarity", "low_end", "tilt", "contrast", "headroom", "peak")}})
     spec, sc = best
+    for (sp, _), r in zip(top if heard else [], res if heard else []):
+        if sp is spec and r.get("loud"):
+            spec["audio_probe"] = {"sig": r["probe"], "loud": r["loud"]}
     spec["selection"] = {"candidates": tried, "chosen": spec["seed"], "hook": sc["hook"], "novelty": sc["novelty"], "contour": sc["contour"]}
     if "taste" in sc:
         spec["selection"]["taste"] = sc["taste"]
@@ -466,6 +482,15 @@ def generate_best(req: dict, pool: list | None = None, candidates: int | None = 
     return spec
 
 
+def _pick_inst(prof: dict, role: str, seed: int) -> dict:
+    import zlib
+
+    alts = (prof.get("alts") or {}).get(role)
+    if not alts:
+        return prof["inst"][role]
+    return alts[zlib.crc32(f"{seed}:{role}".encode()) % len(alts)]
+
+
 def generate(req: dict) -> dict:
     spec = plan(req)
     prof = PR.get(spec["genre"])
@@ -476,7 +501,7 @@ def generate(req: dict) -> dict:
         r = p["role"]
         if not p["notes"]:
             continue
-        inst = dict(overrides.get(r) or prof["inst"][r])
+        inst = dict(overrides.get(r) or _pick_inst(prof, r, spec["seed"]))
         mix = dict(MP.ROLE_MIX[r])
         tid = f"arr_{r}"
         tracks.append({"id": tid, "role": r, "name": K.ROLE_NAMES[r], "color": K.ROLE_COLORS[r], "instrument_ref": inst,

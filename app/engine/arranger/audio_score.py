@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import tempfile
+import time
 from functools import lru_cache
 from pathlib import Path
 
@@ -160,7 +161,7 @@ def metrics(mix: np.ndarray, stems: dict, roles: dict, spec: dict, sr: int) -> d
     return {"score": round(score, 4), **{k: round(v, 4) for k, v in parts.items()}, "tilt_db_oct": round(slope, 2), "peak": round(peak, 3)}
 
 
-def score_spec(spec: dict, work_dir: Path | None = None) -> dict | None:
+def score_spec(spec: dict, work_dir: Path | None = None, cancel=None, timeout: float = 120.0) -> dict | None:
     from .. import native_render as NR
     import soundfile as sf
 
@@ -170,7 +171,7 @@ def score_spec(spec: dict, work_dir: Path | None = None) -> dict | None:
         tmp = Path(tmp)
         wd = work_dir or tmp
         plan, _ = plan_from_spec(spec, wd)
-        rep = NR.render(plan, wd, tmp / "mix.wav", sr=SR, stems_dir=tmp / "stems", timeout=300.0)
+        rep = NR.render(plan, wd, tmp / "mix.wav", sr=SR, stems_dir=tmp / "stems", timeout=timeout, cancel=cancel)
         if not rep.get("ok", True) and rep.get("error"):
             return None
         mix, sr = sf.read(str(tmp / "mix.wav"), dtype="float32", always_2d=True)
@@ -181,73 +182,142 @@ def score_spec(spec: dict, work_dir: Path | None = None) -> dict | None:
                 x, _ = sf.read(st["file"], dtype="float32", always_2d=True)
                 stems[str(st["id"])] = x.T
         out = metrics(mix.T, stems, roles, spec, sr)
+        out["loud"] = {sid: round(lv, 2) for sid, x in stems.items() if (lv := loudness(x, sr)) is not None}
+        out["probe"] = probe_sig(spec)
         out["render_seconds"] = rep.get("seconds")
         out["warnings"] = len(rep.get("warnings") or [])
         return out
 
 
 BAL_REF = -15.0
-BAL_PEAK = -2.0
+BAL_MIX = -17.0
+BAL_MAX = 4.0
+BAL_PERC_GAP = 6.0
+BAL_BUDGET = 150.0
+
+
+def _biquads(sr: int):
+    import math
+
+    K = math.tan(math.pi * 1681.974450955533 / sr)
+    Q = 0.7071752369554196
+    Vh = 10 ** (3.999843853973347 / 20)
+    Vb = Vh ** 0.4996667741545416
+    a0 = 1 + K / Q + K * K
+    shelf = (np.array([(Vh + Vb * K / Q + K * K) / a0, 2 * (K * K - Vh) / a0, (Vh - Vb * K / Q + K * K) / a0]),
+             np.array([1.0, 2 * (K * K - 1) / a0, (1 - K / Q + K * K) / a0]))
+    K = math.tan(math.pi * 38.13547087602444 / sr)
+    Q = 0.5003270373238773
+    a0 = 1 + K / Q + K * K
+    hp = (np.array([1.0, -2.0, 1.0]), np.array([1.0, 2 * (K * K - 1) / a0, (1 - K / Q + K * K) / a0]))
+    return [shelf, hp]
+
+
+def loudness(x: np.ndarray, sr: int) -> float | None:
+    from scipy.signal import lfilter
+
+    x = np.atleast_2d(np.asarray(x, dtype=np.float64))
+    for b, a in _biquads(sr):
+        x = lfilter(b, a, x, axis=1)
+    blk, hop = int(0.4 * sr), int(0.1 * sr)
+    n = x.shape[1]
+    if n < blk:
+        return None
+    p2 = (x ** 2).sum(axis=0)
+    cs = np.concatenate(([0.0], np.cumsum(p2)))
+    starts = np.arange(0, n - blk + 1, hop)
+    z = (cs[starts + blk] - cs[starts]) / blk
+    lk = -0.691 + 10 * np.log10(z + 1e-20)
+    z = z[lk > -70.0]
+    if not z.size:
+        return None
+    rel = -0.691 + 10 * np.log10(z.mean()) - 10.0
+    z = z[-0.691 + 10 * np.log10(z) > rel]
+    return float(-0.691 + 10 * np.log10(z.mean()))
 
 
 def _loud(x: np.ndarray, sr: int) -> float | None:
-    x = np.atleast_2d(x)
-    m = x.mean(axis=0) if x.shape[0] > 1 else x[0]
-    blk = int(0.4 * sr)
-    n = m.size // blk
-    if n < 1:
-        return None
-    e = (m[: n * blk].reshape(n, blk) ** 2).mean(axis=1)
-    e = e[e > 1e-9]
-    if not e.size:
-        return None
-    top = np.sort(e)[e.size // 2:]
-    return float(10 * np.log10(top.mean()))
+    return loudness(x, sr)
 
 
-def balance(spec: dict, work_dir: Path | None = None) -> dict | None:
+def probe_sig(spec: dict) -> str:
+    import hashlib
+
+    rows = [[t["id"], t.get("instrument_ref"), len(t.get("notes") or []), t.get("fx"), t["mix"].get("vol"), t.get("sends")] for t in spec.get("tracks") or []]
+    return hashlib.sha1(json.dumps(rows, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()[:16]
+
+
+def _measure(spec: dict, work_dir: Path | None, cancel, budget: float) -> dict | None:
     from .. import native_render as NR
-    from .mixplan import TARGET_DB
     import soundfile as sf
 
-    if not NR.binary() or not spec.get("tracks"):
-        return None
     with tempfile.TemporaryDirectory(prefix="inkbeat_bal_") as tmp:
         tmp = Path(tmp)
         wd = work_dir or tmp
         plan, _ = plan_from_spec(spec, wd)
         plan["master"] = {"vol": 0, "fx": []}
-        rep = NR.render(plan, wd, tmp / "a.wav", sr=SR, stems_dir=tmp / "s1", timeout=300.0)
+        rep = NR.render(plan, wd, tmp / "a.wav", sr=SR, stems_dir=tmp / "s1", timeout=budget, cancel=cancel)
         if rep.get("error"):
             return None
-        idx = {str(st["id"]): st["file"] for st in rep.get("stems") or [] if st.get("kind") == "track"}
-        changes = {}
-        for t in spec["tracks"]:
-            f = idx.get(str(t["id"]))
-            if not f:
-                continue
-            x, sr = sf.read(f, dtype="float32", always_2d=True)
-            lv = _loud(x.T, sr)
-            if lv is None:
-                continue
-            want = BAL_REF + TARGET_DB.get(t["role"], -8.0)
-            nv = round(max(-30.0, min(6.0, t["mix"]["vol"] + want - lv)) * 2) / 2
-            changes[t["id"]] = {"from": t["mix"]["vol"], "to": nv, "loud": round(lv, 1)}
-            t["mix"]["vol"] = nv
-        plan2, _ = plan_from_spec(spec, wd)
-        plan2["master"] = {"vol": 0, "fx": []}
-        rep2 = NR.render(plan2, wd, tmp / "b.wav", sr=SR, timeout=300.0)
-        if rep2.get("error"):
-            return {"tracks": changes}
-        mix, _ = sf.read(str(tmp / "b.wav"), dtype="float32", always_2d=True)
-        peak = float(np.max(np.abs(mix))) if mix.size else 0.0
-        pk_db = 20 * np.log10(peak + 1e-9)
-        mv = round(min(6.0, max(-24.0, BAL_PEAK - pk_db)) * 2) / 2
-        for t in spec["tracks"]:
-            t["mix"]["vol"] = round(max(-40.0, min(10.0, t["mix"]["vol"] + mv)) * 2) / 2
-            if t["id"] in changes:
-                changes[t["id"]]["to"] = t["mix"]["vol"]
-        spec["master_vol"] = 0.0
-        out = {"tracks": changes, "mix_peak_db": round(pk_db, 2), "trim_db": mv, "mix_loud": round((_loud(mix.T, SR) or -99) + mv, 1)}
-        spec["balance"] = out
+        out = {}
+        for st in rep.get("stems") or []:
+            if st.get("kind") == "track":
+                x, sr = sf.read(st["file"], dtype="float32", always_2d=True)
+                lv = loudness(x.T, sr)
+                if lv is not None:
+                    out[str(st["id"])] = round(lv, 2)
         return out
+
+
+def plan_balance(spec: dict, loud: dict) -> dict:
+    from .mixplan import TARGET_DB
+
+    tracks = [t for t in spec["tracks"] if str(t["id"]) in loud]
+    new, pred = {}, {}
+    for t in tracks:
+        lv = loud[str(t["id"])]
+        want = BAL_REF + TARGET_DB.get(t["role"], -8.0)
+        d = max(-BAL_MAX, min(BAL_MAX, want - lv))
+        new[t["id"]] = t["mix"]["vol"] + d
+        pred[t["id"]] = lv + d
+    drums = [pred[t["id"]] for t in tracks if t["role"] == "drums"]
+    if drums:
+        cap = max(drums) - BAL_PERC_GAP
+        for t in tracks:
+            if t["role"] in ("perc", "fx") and pred[t["id"]] > cap:
+                new[t["id"]] -= pred[t["id"]] - cap
+                pred[t["id"]] = cap
+    total = 10 * np.log10(sum(10 ** (v / 10) for v in pred.values())) if pred else BAL_MIX
+    trim = min(6.0, max(-24.0, BAL_MIX - total))
+    changes = {}
+    for t in tracks:
+        nv = round(max(-40.0, min(10.0, new[t["id"]] + trim)) * 2) / 2
+        changes[t["id"]] = {"from": t["mix"]["vol"], "to": nv, "loud": loud[str(t["id"])]}
+    return {"tracks": changes, "trim_db": round(trim, 2), "mix_loud": round(total + trim, 1)}
+
+
+def balance(spec: dict, work_dir: Path | None = None, cancel=None, step=None, budget: float = BAL_BUDGET) -> dict | None:
+    from .. import native_render as NR
+
+    if not spec.get("tracks"):
+        return None
+    probe = spec.get("audio_probe") or {}
+    loud = probe.get("loud") if probe.get("sig") == probe_sig(spec) else None
+    reused = loud is not None
+    if loud is None:
+        if not NR.binary():
+            return None
+        if step:
+            step(1)
+        loud = _measure(spec, work_dir, cancel, budget)
+        if not loud:
+            return None
+    out = plan_balance(spec, loud)
+    for t in spec["tracks"]:
+        if t["id"] in out["tracks"]:
+            t["mix"]["vol"] = out["tracks"][t["id"]]["to"]
+    spec["master_vol"] = 0.0
+    out["reused"] = reused
+    spec.pop("audio_probe", None)
+    spec["balance"] = out
+    return out

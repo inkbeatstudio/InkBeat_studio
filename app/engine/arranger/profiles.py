@@ -134,8 +134,12 @@ ARCH = {
                          "arp": syn("Плак"), "lead": syn("Суперсо-лід"), "counter": syn("Скляний пад"), "fx": syn("Райзер (шум)")}),
     "trap": dict(bpm=(138, 146), modes=("minor",), keys=["C minor", "F minor", "G# minor", "A minor"], swing=0.0, form="beat", hr=2,
                  prog={"minor": "trap_minor", "major": "trap_minor"}, drums="trap", bass="808", chords="bells_sparse", pad="hold", arp="none", lead="trap", counter="pad_top",
-                 inst={"drums": kit("trap", "trap", 25), "perc": kit("trap", None, 25), "bass": syn("808 з глайдом"), "chords": gm(0, 0, "Grand Piano"), "pad": gm(52, 0, "Concert Choir"),
-                       "arp": syn("Дзвіночок (FM)"), "lead": syn("Дзвіночок (FM)"), "counter": gm(49, 0, "Slow Strings"), "fx": syn("Удар (імпакт)")}),
+                 inst={"drums": kit("trap", "trap", 25), "perc": kit("trap", None, 25), "bass": syn("808 з глайдом"), "chords": gm(0, 0, "Grand Piano"), "pad": syn("Темний пад"),
+                       "arp": gm(45, 0, "Pizzicato Strings"), "lead": gm(0, 0, "Grand Piano"), "counter": gm(49, 0, "Slow Strings"), "fx": syn("Удар (імпакт)")},
+                 alts={"lead": [gm(0, 0, "Grand Piano"), gm(73, 0, "Flute"), gm(46, 0, "Harp"), gm(24, 0, "Nylon Guitar"), syn("Плак")],
+                       "chords": [gm(0, 0, "Grand Piano"), gm(4, 0, "Tine Electric Piano"), gm(49, 0, "Slow Strings")],
+                       "arp": [gm(45, 0, "Pizzicato Strings"), gm(46, 0, "Harp"), gm(24, 0, "Nylon Guitar"), syn("Плак")],
+                       "pad": [syn("Темний пад"), gm(49, 0, "Slow Strings"), syn("Теплий пад")]}),
     "dnb": dict(bpm=(172, 175), modes=("minor",), keys=["F minor", "A minor", "D minor"], swing=0.0, form="bass", hr=2,
                 prog={"minor": "edm_minor", "major": "edm_minor"}, drums="dnb", bass="reese", chords="pad_stabs", pad="hold", arp="pluck16", lead="hook", counter="none",
                 inst={"drums": kit("electro", "dnb", 24), "perc": kit("perc", None, 24), "bass": syn("Reese"), "chords": syn("Аналогові струнні"), "pad": syn("Ембієнт"),
@@ -147,7 +151,8 @@ ARCH = {
     "rock": dict(bpm=(120, 140), modes=("major", "minor"), keys=["E minor", "D major", "A major", "B minor"], swing=0.0, form="song", hr=1,
                  prog={"minor": "rock_minor", "major": "rock_major"}, drums="rock", bass="rock8", chords="power", pad="hold", arp="none", lead="rock", counter="gtr_lead",
                  inst={"drums": gmkit(16, "Power"), "perc": gmkit(16, "Power"), "bass": gm(34, 0, "Pick Bass"), "chords": gm(30, 0, "Distortion Guitar"), "pad": gm(48, 0, "Fast Strings"),
-                       "arp": gm(27, 0, "Clean Guitar"), "lead": gm(29, 0, "Overdrive Guitar"), "counter": gm(27, 0, "Clean Guitar"), "fx": syn("Удар (імпакт)")}),
+                       "arp": gm(27, 0, "Clean Guitar"), "lead": gm(29, 0, "Overdrive Guitar"), "counter": gm(27, 0, "Clean Guitar"), "fx": syn("Удар (імпакт)")},
+                 alts={"pad": [gm(48, 0, "Fast Strings"), syn("Орган"), syn("Теплий пад")], "counter": [gm(27, 0, "Clean Guitar"), syn("Орган"), gm(49, 0, "Slow Strings")]}),
     "rnb": dict(bpm=(70, 86), modes=("minor", "major"), keys=["Eb major", "F minor", "Bb major"], swing=0.12, form="chill", hr=1,
                 prog={"minor": "jazzy_minor", "major": "jazzy"}, drums="rnb", bass="rnb", chords="rhodes", pad="hold", arp="none", lead="soul", counter="pad_top",
                 inst={"drums": kit("808", "rnb", 25), "perc": kit("808", None, 25), "bass": syn("808"), "chords": gm(4, 0, "Tine Electric Piano"), "pad": syn("Теплий пад"),
@@ -178,9 +183,13 @@ ARCH = {
 def P(arch, name, **over):
     d = copy.deepcopy(ARCH[arch])
     inst = over.pop("inst", None)
+    alts = over.pop("alts", None)
     d.update(over)
     if inst:
         d["inst"].update(inst)
+        d["alts"] = {r: v for r, v in (d.get("alts") or {}).items() if r not in inst}
+    if alts:
+        d["alts"] = {**(d.get("alts") or {}), **alts}
     d["arch"] = arch
     d["name"] = name
     return d
@@ -192,6 +201,16 @@ PROFILES = {
                inst={"lead": gm(75, 0, "Pan Flute"), "counter": gm(52, 0, "Concert Choir"), "chords": syn("Арфа (синт)"), "pad": syn("Ембієнт")}, lead="folk"),
     "ua_rap": P("trap", "Український реп", bpm=(86, 94), drums="boombap", bass="808_sparse", inst={"chords": gm(0, 0, "Grand Piano"), "drums": kit("808", "boombap", 25)}, swing=0.08),
     "poprock": P("rock", "Поп-рок гімн"),
+    "rock": P("rock", "Рок", bpm=(118, 136), keys=["E minor", "A minor", "D major", "G major"]),
+    "hardrock": P("rock", "Хард-рок", bpm=(104, 126), modes=("minor",), keys=["E minor", "A minor", "D minor"], drums="hardrock",
+                  inst={"chords": gm(30, 0, "Distortion Guitar"), "lead": gm(29, 0, "Overdrive Guitar"), "counter": gm(30, 0, "Distortion Guitar"), "pad": syn("Орган")}),
+    "indierock": P("rock", "Інді-рок", bpm=(120, 138), keys=["D major", "A major", "B minor", "F# minor"], drums="indierock", chords="strum",
+                   inst={"chords": gm(27, 0, "Clean Guitar"), "lead": gm(27, 0, "Clean Guitar"), "arp": gm(27, 0, "Clean Guitar"), "counter": gm(29, 0, "Overdrive Guitar"),
+                         "pad": syn("Теплий пад")}),
+    "poppunk": P("rock", "Поп-панк", bpm=(160, 180), modes=("major",), keys=["D major", "E major", "A major"], drums="punk"),
+    "metal": P("rock", "Метал", bpm=(132, 160), modes=("minor",), keys=["E minor", "D minor", "C# minor"], drums="metal", bass="eighths_drive",
+               inst={"chords": gm(30, 0, "Distortion Guitar"), "lead": gm(30, 0, "Distortion Guitar"), "counter": gm(29, 0, "Overdrive Guitar"), "pad": gm(52, 0, "Concert Choir"),
+                     "arp": gm(30, 0, "Distortion Guitar")}),
     "rnb": P("rnb", "Ліричний R&B"),
     "indie_folk": P("folk", "Інді-фолк"),
     "dance_pop": P("pop", "Світовий поп-хіт", bass="disco", inst={"chords": syn("Акорд-стаб"), "bass": syn("Аналоговий бас"), "counter": gm(48, 0, "Fast Strings")}, chords="stab_disco"),
@@ -240,7 +259,7 @@ PROFILES = {
 
 PRESET_MAP = {
     "Український поп-хіт": "ua_pop", "Етно-електроніка": "ethno", "Український реп": "ua_rap", "Поп-рок гімн": "poprock", "Ліричний R&B": "rnb",
-    "Інді-фолк": "indie_folk", "Світовий поп-хіт": "dance_pop", "Синтвейв 80-х": "synthwave", "Реггетон": "reggaeton", "Афробіти": "afrobeats",
+    "Інді-фолк": "indie_folk", "Рок": "rock", "Хард-рок": "hardrock", "Інді-рок": "indierock", "Поп-панк": "poppunk", "Метал": "metal", "Світовий поп-хіт": "dance_pop", "Синтвейв 80-х": "synthwave", "Реггетон": "reggaeton", "Афробіти": "afrobeats",
     "K-pop": "kpop", "Клубний хаус": "house", "Тек-хаус": "techhouse", "Мелодик техно": "melodic_techno", "Техно": "techno", "Афро-хаус": "afrohouse",
     "Транс": "trance", "Фестивальний EDM": "edm", "Діп-хаус": "deephouse", "UK garage": "ukgarage", "Кальянний реп": "lounge_rap", "Трап": "trap",
     "Дрилл": "drill", "Фонк": "phonk", "Бум-бек": "boombap", "Емо-реп": "emorap", "Драм-енд-бейс": "dnb", "Ліквід DnB": "liquid", "Нейрофанк": "neuro",
@@ -256,7 +275,8 @@ KEYWORDS = [
     (("мелодик техно", "melodic techno"), "melodic_techno"), (("техно", "techno"), "techno"), (("афро-хаус", "afro house"), "afrohouse"), (("діп", "deep house"), "deephouse"),
     (("гараж", "garage", "2-step"), "ukgarage"), (("хаус", "house"), "house"), (("транс", "trance"), "trance"), (("edm", "фестиваль", "big room"), "edm"),
     (("синтвейв", "synthwave", "retrowave", "80-х", "80s"), "synthwave"), (("реггетон", "регетон", "reggaeton", "латин"), "reggaeton"), (("афро", "afrobeat"), "afrobeats"),
-    (("k-pop", "кпоп", "к-поп"), "kpop"), (("рок", "rock"), "poprock"), (("r&b", "rnb", "ар-н-бі", "соул", "soul"), "rnb"), (("фолк", "folk", "акустич"), "indie_folk"),
+    (("k-pop", "кпоп", "к-поп"), "kpop"), (("метал", "metal", "металкор"), "metal"), (("панк", "punk"), "poppunk"), (("хард-рок", "хард рок", "hard rock"), "hardrock"),
+    (("інді-рок", "інді рок", "indie rock", "інді"), "indierock"), (("поп-рок", "pop rock", "гімн"), "poprock"), (("рок", "rock"), "rock"), (("r&b", "rnb", "ар-н-бі", "соул", "soul"), "rnb"), (("фолк", "folk", "акустич"), "indie_folk"),
     (("етно", "ethno", "народн"), "ethno"), (("лоу-фай", "лофай", "lo-fi", "lofi"), "lofi"), (("чіл", "chill", "ембієнт", "ambient"), "chillout"),
     (("кіно", "трейлер", "cinematic", "оркестр", "orchestra", "епічн", "epic"), "cinematic"), (("балад", "ballad", "фортепіан", "піаніно", "piano"), "ballad"),
     (("поп", "pop"), "ua_pop"),

@@ -116,7 +116,7 @@ def drums(C: Ctx, s: dict, nxt: dict | None, groove: dict, pick: int) -> list:
             out[:] = [x for x in out if not (x[2] == 42 and start <= x[0] < start + n * stp)]
             for k in range(n):
                 _n(out, start + k * stp, stp, 42, 52 + int(30 * k / max(1, n - 1)))
-        if style in ("ballad", "folk", "rock", "pop", "synthwave") and e >= 0.5 and not lastbar and (b + 1) % 8 == 0:
+        if style in ("ballad", "folk", "rock", "pop", "synthwave", "hardrock", "indierock", "punk", "metal") and e >= 0.5 and not lastbar and (b + 1) % 8 == 0:
             _n(out, t0 + (steps - 2) * st16, st16, 38, 70)
             _n(out, t0 + (steps - 1) * st16, st16, 38, 84)
         C.kicks.setdefault(s["start_bar"] + b, kicks)
@@ -158,18 +158,42 @@ def _fill(C: Ctx, t0: int, s: dict, nxt: dict, style: str) -> list:
     return out
 
 
+PERC_PATS = {
+    "shaker": ["x.x.x.x.x.x.x.x.", "x.x.x.x.x.x.xxx."],
+    "tamb": ["....x.......x...", "....x.......x.x."],
+    "cowbell": ["x.....x.....x...", "x.....x...x.x..."],
+    "conga": ["...x..x....x.x..", "x..x..x...x.x..."],
+    "bongo": ["x.x...x.x.x...x.", "x.x...x.x.xx..x."],
+    "click": ["......x.......x.", "..x.......x...x."],
+    "sparse": ["..............x.", "......x.........", "..........x....."],
+}
+PERC_KIND = {70: "shaker", 54: "tamb", 56: "cowbell", 63: "conga", 64: "conga", 60: "bongo", 37: "click", 39: "click", 75: "click", 76: "click", 77: "click",
+             81: "sparse", 41: "sparse"}
+PERC_SPARSE_STYLES = ("trap", "trap_slow", "drill", "phonk", "boombap", "halftime", "cine")
+
+
 def perc(C: Ctx, s: dict, groove: dict) -> list:
     out = []
     note = groove["perc_note"]
     e = s["energy"]
-    if e < 0.55 and s["kind"] != "intro":
+    style = C.p.get("drums")
+    sparse_style = style in PERC_SPARSE_STYLES
+    if e < (0.72 if sparse_style else 0.55) and s["kind"] != "intro":
         return out
-    dens = 2 if e > 0.85 else 4
+    kind = "sparse" if sparse_style else PERC_KIND.get(note, "click")
+    pats = PERC_PATS[kind]
     for b, t0 in C.sec_bars(s):
         if s["kind"] == "intro" and b < s["bars"] // 2:
             continue
-        for i in range(0, C.steps(), dens // 2 if dens == 2 else 2):
-            v = 66 if i % 4 else 80
+        if sparse_style and b % 2 == 0 and e < 0.9:
+            continue
+        bar_s = pats[(b + (s.get("index") or 0)) % len(pats)]
+        if C.steps() != 16:
+            bar_s = (bar_s * 2)[:C.steps()] if C.steps() > 16 else bar_s[:C.steps()]
+        for i, ch in enumerate(bar_s):
+            if ch != "x":
+                continue
+            v = 62 if i % 4 else 76
             _n(out, t0 + i * C.s16, C.s16, note, int(v * (0.8 + 0.2 * e)))
     return out
 

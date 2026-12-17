@@ -22,7 +22,7 @@ def chain(role: str, arch: str, inst: dict) -> list:
     if role == "drums":
         if acoustic:
             return [["transient", "Більше кімнати" if arch in ("ballad", "folk", "cine") else "Панчеві барабани"], ["eq", "Барабани: чисто"], ["comp", "Барабани: удар"]]
-        return [["transient", "Панчеві барабани"], ["eq", "Барабани: чисто"], ["comp", "Барабани: удар"]] + ([["drive", "Барабани: агресія"]] if arch in ("trap", "dubstep", "dnb", "techno") else [])
+        return [["transient", "Панчеві барабани"], ["eq", "Барабани: чисто"], ["comp", "Барабани: удар"]] + ([["drive", "Барабани: агресія"]] if arch in ("dubstep", "dnb", "techno") else [])
     if role == "perc":
         return [["eq", "Барабани: чисто"]]
     if role == "bass":
