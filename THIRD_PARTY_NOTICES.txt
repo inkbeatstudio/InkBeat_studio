@@ -475,3 +475,9 @@ https://github.com/nlohmann/json — full license text: native/third_party/inclu
 miniaudio 0.11.21 — public domain (Unlicense) or MIT No Attribution, at the user's choice,
 © 2023 David Reid. https://github.com/mackron/miniaudio — license text:
 native/third_party/include/miniaudio/LICENSE
+
+
+Groove MIDI Dataset v1.0.0
+Copyright Google LLC. Licensed under the Creative Commons Attribution 4.0 International License (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
+Source: https://magenta.tensorflow.org/datasets/groove
+InkBeat Studio uses two-bar drum patterns derived from this dataset (hit positions, velocities and timing offsets, file app/engine/data/gmd_grooves.json). Changes: patterns were cut into two-bar windows, quantised to sixteenth notes with the timing offset stored separately, mapped to General MIDI drum notes, deduplicated and thinned.

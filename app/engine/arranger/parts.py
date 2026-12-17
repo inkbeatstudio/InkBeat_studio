@@ -53,8 +53,16 @@ def drums(C: Ctx, s: dict, nxt: dict | None, groove: dict, pick: int) -> list:
     e = s["energy"]
     kind = s["kind"]
     pats = groove["pats"]
-    pat = pats[pick % len(pats)]
-    alt = pats[(pick + 1) % len(pats)]
+    human = bool(groove.get("human"))
+    if human:
+        n = len(pats)
+        lo_i = max(0, int((min(0.999, e) - 0.3) * n))
+        hi_i = max(lo_i, min(n - 1, int((min(0.999, e) + 0.3) * n)))
+        idx = lo_i + ((C.spec["seed"] * 2654435761 + pick * 40503) & 0xFFFFFFFF) % (hi_i - lo_i + 1)
+        pat, alt = pats[idx], pats[min(n - 1, idx + 1) if idx + 1 < n else max(0, idx - 1)]
+    else:
+        pat = pats[pick % len(pats)]
+        alt = pats[(pick + 1) % len(pats)]
     st16 = C.s16
     steps = C.steps()
     style = C.p.get("drums")
@@ -66,6 +74,8 @@ def drums(C: Ctx, s: dict, nxt: dict | None, groove: dict, pick: int) -> list:
         half = b % 2
         kicks = []
         for lane, strs in p.items():
+            if lane.startswith("_"):
+                continue
             bar_s = strs[half]
             if steps != 16:
                 bar_s = (bar_s * 2)[:steps] if steps > 16 else bar_s[:steps]
@@ -103,6 +113,9 @@ def drums(C: Ctx, s: dict, nxt: dict | None, groove: dict, pick: int) -> list:
                 if sparse:
                     v = int(v * 0.85)
                 v = int(v * (0.86 + 0.18 * e))
+                if human and lane in p.get("_vel", {}) and i < 16:
+                    v = max(14, int(p["_vel"][lane][half][i] * (0.82 + 0.22 * e) * (0.85 if sparse else 1.0)))
+                    at += int(round(p["_off"][lane][half][i] * st16 * (0.5 + 0.5 * C.human)))
                 ln = st16 if lane != "o" else st16 * 2
                 _n(out, at, ln, note, v)
                 if lane == "k":
@@ -812,11 +825,12 @@ def humanize(C: Ctx, notes: list, role: str) -> list:
     rnd = random.Random(C.spec["seed"] * 7919 + sum(map(ord, role)))
     st16 = C.s16
     out = []
+    live = role == "drums" and getattr(C, "human_drums", False)
     for st, du, p, v in notes:
         pos = (st // st16) % 2 if st % st16 == 0 else 0
-        sw = int(C.swing * st16) if pos == 1 else 0
-        jitter = 0 if role in ("fx",) else int(rnd.uniform(-1, 1) * h * (6 if role == "drums" else 10))
-        vel = v + int(rnd.uniform(-1, 1) * h * (8 if role != "drums" else 10))
+        sw = int(C.swing * st16) if pos == 1 and not live else 0
+        jitter = 0 if role in ("fx",) or live else int(rnd.uniform(-1, 1) * h * (6 if role == "drums" else 10))
+        vel = v + int(rnd.uniform(-1, 1) * h * (8 if role != "drums" else 10) * (0.3 if live else 1.0))
         ns = max(0, st + sw + jitter)
         out.append([ns, max(10, du - (ns - st if ns > st else 0)), p, max(1, min(127, vel))])
     return out

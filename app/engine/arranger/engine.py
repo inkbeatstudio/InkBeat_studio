@@ -247,7 +247,7 @@ def active_roles(spec: dict, prof: dict) -> dict:
 def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] | None = None, seed: int | None = None,
             kicks: list[int] | None = None) -> list[dict]:
     if K.compound(spec):
-        v = _to_virtual(spec)
+        v = dict(_to_virtual(spec), virtual_meter=True)
         vk = [_unwarp(t, spec["ppq"]) for t in kicks] if kicks is not None else None
         parts = compose(v, roles, section_ids, seed, vk)
         return [{"role": p["role"], "notes": _clean(_warp_notes(p["notes"], spec["ppq"]), p["role"], spec["total_ticks"], spec["ppq"])} for p in parts]
@@ -263,7 +263,8 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
                 C.kicks.setdefault(t // C.bar, []).append(t)
     keep_drums = roles is not None and "drums" not in roles
     drng = random.Random(spec["seed"] ^ 0x5bd1e995) if keep_drums else rng
-    groove = mutate(lanes(prof["drums"]), random.Random(spec["seed"] ^ 0x67726F6F), prof.get("drums"))
+    groove = mutate(lanes(prof["drums"], spec["bpm"], spec["meter"]["numerator"] if spec["meter"]["denominator"] == 4 and not spec.get("virtual_meter") else 0), random.Random(spec["seed"] ^ 0x67726F6F), prof.get("drums"))
+    C.human_drums = bool(groove.get("human"))
     act = active_roles(spec, prof)
     want = [r for r in K.ROLES if (roles is None or r in roles) and r not in spec["exclude"]]
     notes = {r: [] for r in K.ROLES}

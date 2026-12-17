@@ -922,3 +922,34 @@ def test_audio_probe_is_reused_by_balance(monkeypatch):
     monkeypatch.setattr(AS, "_measure", lambda *a, **k: (_ for _ in ()).throw(AssertionError("rendered")))
     res = AS.balance(spec)
     assert res["reused"] and "audio_probe" not in spec and spec["balance"] is res
+
+
+def test_live_drums_from_groove_midi_dataset():
+    import statistics
+    from app.engine.arranger import engine as E, grooves as G
+
+    lib = G._gmd()
+    assert {"rock", "punk", "hiphop", "soul", "indie", "country"} <= set(lib)
+    for name in ("Рок", "Поп-панк", "Бум-бек", "Інді-рок"):
+        a = E.generate({"preset": name, "seconds": 60, "seed": 9})
+        b = E.generate({"preset": name, "seconds": 60, "seed": 9})
+        da = next(t for t in a["tracks"] if t["role"] == "drums")["notes"]
+        db = next(t for t in b["tracks"] if t["role"] == "drums")["notes"]
+        assert da == db
+        s16 = a["ppq"] // 4
+        offs = [((n["start_tick"] + s16 // 2) % s16) - s16 // 2 for n in da]
+        assert sum(1 for o in offs if o) > len(da) * 0.5
+        assert max(abs(o) for o in offs) <= s16 // 2
+        assert statistics.pstdev([n["velocity"] for n in da]) > 12
+    trap = next(t for t in E.generate({"preset": "Трап", "seconds": 60, "seed": 9})["tracks"] if t["role"] == "drums")["notes"]
+    assert not G.lanes("trap", 140).get("human") and G.lanes("rock", 120)["human"] and not G.lanes("rock", 120, 3).get("human")
+    assert trap
+
+
+def test_groove_data_is_attributed():
+    notices = (ROOT / "THIRD_PARTY_NOTICES.txt").read_text(encoding="utf-8")
+    assert "Groove MIDI Dataset" in notices and "CC BY 4.0" in notices
+    import json
+
+    d = json.loads((ROOT / "app" / "engine" / "data" / "gmd_grooves.json").read_text(encoding="utf-8"))
+    assert "CC BY 4.0" in d["source"]

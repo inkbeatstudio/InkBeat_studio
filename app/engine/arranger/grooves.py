@@ -48,8 +48,67 @@ STYLE_GB = {"pop": "pop", "house": "house", "techno": "techno", "trap": "trap", 
             "rnb": "rnb", "dnb": "dnb", "dembow": "reggaeton", "afro": "afrobeat", "synthwave": "synthwave", "rock": "rock", "jazz": "jazz"}
 
 
-def lanes(style: str) -> dict:
+HUMAN = {"rock": ("rock",), "hardrock": ("rock", "halftime"), "indierock": ("indie", "rock"), "punk": ("punk",), "ballad": ("pop", "soul"),
+         "folk": ("country", "pop"), "boombap": ("hiphop",), "lofi": ("hiphop",)}
+HUMAN_SOFT = {"h": [], "y": [], "r": []}
+
+
+def _gmd() -> dict:
+    import json
+    from pathlib import Path
+
+    if "gmd" not in _CACHE:
+        try:
+            _CACHE["gmd"] = json.loads((Path(__file__).resolve().parent.parent / "data" / "gmd_grooves.json").read_text(encoding="utf-8"))["families"]
+        except Exception:
+            _CACHE["gmd"] = {}
+    return _CACHE["gmd"]
+
+
+_CACHE: dict = {}
+
+
+def human_pats(style: str, bpm: float, num: int = 4) -> list:
+    fams = HUMAN.get(style)
+    if not fams or num != 4 or not bpm:
+        return []
+    import math
+
+    lib = _gmd()
+    cand = [w for f in fams for w in lib.get(f, [])]
+    if not cand:
+        return []
+    near = [w for w in cand if 0.72 <= bpm / w["bpm"] <= 1.4]
+    if len(near) < 8:
+        near = sorted(cand, key=lambda w: abs(math.log(bpm / w["bpm"])))[:12]
+    out = []
+    for w in near:
+        q, vel, off = {}, {}, {}
+        for lane, hs in w["lanes"].items():
+            st = [["."] * 16, ["."] * 16]
+            vv = [[0] * 16, [0] * 16]
+            oo = [[0.0] * 16, [0.0] * 16]
+            for step, v, o in hs:
+                bi, i = divmod(int(step), 16)
+                st[bi][i] = "x"
+                vv[bi][i] = int(v)
+                oo[bi][i] = float(o)
+            q[lane] = ["".join(x) for x in st]
+            vel[lane] = vv
+            off[lane] = oo
+        q["_vel"], q["_off"] = vel, off
+        out.append((sum(len(h) for h in w["lanes"].values()), q))
+    out.sort(key=lambda x: x[0])
+    return [q for _, q in out]
+
+
+def lanes(style: str, bpm: float | None = None, num: int = 4) -> dict:
     from .. import genrebank
+
+    hp = human_pats(style, bpm or 0, num)
+    if hp:
+        own = OWN.get(style) or {}
+        return {"pats": hp, "perc": own.get("perc", "tamb"), "perc_note": PERC.get(own.get("perc", "tamb"), 54), "soft": HUMAN_SOFT, "human": True}
 
     own = OWN.get(style)
     gid = STYLE_GB.get(style) or (own or {}).get("gb")
@@ -79,7 +138,7 @@ def lanes(style: str) -> dict:
     return {"pats": clean, "perc": perc, "perc_note": PERC.get(perc, 70), "soft": soft}
 
 
-GHOST_STYLES = ("pop", "rock", "hardrock", "indierock", "folk", "ballad", "rnb", "boombap", "lofi", "breaks", "garage", "dnb", "liquid", "afro", "afrohouse", "latin", "chill", "halftime")
+GHOST_STYLES = ("pop", "rock", "hardrock", "indierock", "punk", "folk", "ballad", "rnb", "boombap", "lofi", "breaks", "garage", "dnb", "liquid", "afro", "afrohouse", "latin", "chill", "halftime")
 STRAIGHT = ("house", "techno", "techhouse", "trance", "edm", "synthwave")
 
 
@@ -87,7 +146,37 @@ def _put(bar: str, i: int, ch: str = "x") -> str:
     return bar[:i] + ch + bar[i + 1:]
 
 
+def _mutate_human(p: dict, rng, style: str | None) -> dict:
+    q = {k: (list(v) if not k.startswith("_") else {ln: [list(a) for a in arr] for ln, arr in v.items()}) for k, v in p.items()}
+    vel, off = q["_vel"], q["_off"]
+    k = q.get("k")
+    sn = q.get("s") or ["." * 16, "." * 16]
+    if k and rng.random() < 0.55:
+        bi = 1 if rng.random() < 0.7 else 0
+        free = [i for i in (3, 6, 7, 10, 11, 14, 15) if k[bi][i] == "." and sn[bi][i] == "." and k[bi][i - 1] == "."]
+        if free:
+            i = rng.choice(free)
+            k[bi] = _put(k[bi], i)
+            hv = [v for arr in vel["k"] for v in arr if v]
+            vel["k"][bi][i] = int(sorted(hv)[len(hv) // 2] * 0.85) if hv else 80
+            off["k"][bi][i] = 0.0
+    if style in GHOST_STYLES and "s" in q and rng.random() < 0.5:
+        g = ["." * 16, "." * 16]
+        vel["g"] = [[0] * 16, [0] * 16]
+        off["g"] = [[0.0] * 16, [0.0] * 16]
+        for bi in range(2):
+            cand = [i for i in (3, 6, 7, 9, 11, 14, 15) if q["s"][bi][i] == "." and (not k or k[bi][i] == ".")]
+            for i in rng.sample(cand, min(len(cand), rng.choice((1, 1, 2)))):
+                g[bi] = _put(g[bi], i)
+                vel["g"][bi][i] = rng.randint(26, 40)
+                off["g"][bi][i] = round(rng.uniform(-0.12, 0.12), 2)
+        q["g"] = g
+    return q
+
+
 def mutate(groove: dict, rng, style: str | None) -> dict:
+    if groove.get("human"):
+        return {**groove, "pats": [_mutate_human(p, rng, style) for p in groove["pats"]]}
     pats = []
     for p in groove["pats"]:
         q = {k: list(v) for k, v in p.items()}
