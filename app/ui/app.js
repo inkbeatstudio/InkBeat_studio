@@ -382,6 +382,8 @@ $("#path-go").addEventListener("click", async () => {
 });
 function startJob(id, title) {
   S.job = id;
+  S.jobEnded = false;
+  $("#job-cancel").textContent = tr("Скасувати");
   $("#job-title").textContent = title || "Пісня";
   $("#stages").innerHTML = STAGES.filter((s) => S.mode === "mix" || !s.includes("Розділення")).map((s) => `<li data-s="${s}"><i></i><span>${s}</span></li>`).join("");
   $("#job-log").textContent = "";
@@ -421,17 +423,27 @@ async function pollJob() {
   if (j.status === "error") {
     toast(j.error || "Помилка", true);
     $("#job-eta").textContent = "помилка";
+    S.jobEnded = true;
+    $("#job-cancel").textContent = tr("На головну");
     return;
   }
   if (j.status === "cancelled") {
-    toast("Скасовано.");
-    show("home");
+    leaveJob("Скасовано.");
     return;
   }
   setTimeout(pollJob, 600);
 }
+function leaveJob(msg) {
+  S.job = null;
+  S.jobEnded = false;
+  $("#job-cancel").textContent = tr("Скасувати");
+  if (msg) toast(tr(msg));
+  show("home");
+}
 $("#job-cancel").addEventListener("click", async () => {
-  if (S.job) await api.post(`/api/job/${S.job}/cancel`);
+  const id = S.job, ended = S.jobEnded;
+  if (id && !ended) await api.post(`/api/job/${id}/cancel`).catch(() => {});
+  leaveJob(ended ? "" : "Розбір скасовано. Він зупиниться за кілька секунд.");
 });
 async function loadProjects() {
   const box = $("#project-cards");

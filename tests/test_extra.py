@@ -322,10 +322,14 @@ def test_drum_model_loads_safely():
 def test_auto_install_queue(monkeypatch):
     import time
 
-    from app.engine import extra_models as X
+    from app.engine import extra_models as X, modules as M
 
     done = []
-    monkeypatch.setattr(X, "has_engine", lambda: True)
+    monkeypatch.setattr(X, "has_engine", lambda wait=True: True)
+    monkeypatch.setattr(X, "_auto_sounds", lambda: None)
+    monkeypatch.setattr(X, "sounds_ready", lambda: True)
+    monkeypatch.setattr(M, "present", lambda: True)
+    monkeypatch.setattr(M, "engine_bad", lambda: False)
     monkeypatch.setattr(X, "path", lambda k: Path("x") if k in done else None)
 
     def worker(k):

@@ -71,6 +71,10 @@ def is_mix_name(filename: str) -> bool:
 
 
 def device_name() -> str:
+    from . import modules
+
+    if not modules.engine_check(wait=True):
+        return "cpu"
     try:
         import torch
 
@@ -187,6 +191,9 @@ def separate(audio: np.ndarray, sr: int, model_key: str = "6", progress=None, lo
             if log:
                 log("Модуль «Студійний вокал» не встановлено — розбираю в режимі «Максимум».")
             key = "best"
+    from . import modules
+
+    modules.ensure_engine(progress, log)
     dev = device_name()
     gpu = dev in ("cuda", "mps")
     names = ["htdemucs_ft", "htdemucs_6s"] if key in ("best", "studio") else [MODELS[key]["name"]]

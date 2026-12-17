@@ -42,6 +42,7 @@ def test_window_and_shortcut_get_app_id(tmp_path):
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
 def test_shortcut_gets_app_id(tmp_path):
     import ctypes
+    from ctypes import wintypes
 
     from app import wintaskbar as W
 

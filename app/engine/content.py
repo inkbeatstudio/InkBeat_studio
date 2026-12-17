@@ -199,7 +199,18 @@ def _convert(src: Path, dst: Path, z: dict) -> dict:
     return {"loop": loop}
 
 
+_PACK_LOCKS: dict = {}
+_PACK_GUARD = threading.Lock()
+
+
 def install(pid: str, progress=None, cancel=None, only: list | None = None) -> dict:
+    with _PACK_GUARD:
+        lock = _PACK_LOCKS.setdefault(pid, threading.Lock())
+    with lock:
+        return _install(pid, progress, cancel, only)
+
+
+def _install(pid: str, progress=None, cancel=None, only: list | None = None) -> dict:
     p = _pack(pid)
     src = p["source"]
     base = f"https://raw.githubusercontent.com/{src['repo']}/{src['sha']}/"

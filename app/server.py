@@ -443,14 +443,14 @@ def system():
     info = {"version": P.VERSION, "workspace": str(P.workspace()), "device": "cpu", "separator": False,
             "python": sys.version.split()[0]}
     try:
-        import torch
+        from .engine import modules as MOD
 
-        info["device"] = "cuda" if torch.cuda.is_available() else ("mps" if getattr(torch.backends, "mps", None) is not None and torch.backends.mps.is_available() else "cpu")
-        if info["device"] == "cuda":
-            info["gpu"] = torch.cuda.get_device_name(0)
-        import demucs
-
-        info["separator"] = True
+        if MOD.engine_check(wait=False):
+            ei = MOD.engine_info()
+            info["device"] = "cuda" if ei.get("cuda") else ("mps" if ei.get("mps") else "cpu")
+            if ei.get("cuda"):
+                info["gpu"] = ei.get("name", "")
+        info["separator"] = MOD.status()["ready"]
     except Exception:
         pass
     return jsonify(info)

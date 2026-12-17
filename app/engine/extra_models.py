@@ -160,6 +160,10 @@ def _has_module(it: dict) -> bool:
         if find_spec(it["module"]) is None:
             return False
         if it.get("import_check"):
+            from . import modules
+
+            if not modules.engine_check(wait=False):
+                return False
             importlib.import_module(it["module"])
         return True
     except Exception:
@@ -205,10 +209,10 @@ def _pip(specs: list):
     raise RuntimeError((r.stdout + r.stderr).strip().splitlines()[-1][-300:] if (r.stdout + r.stderr).strip() else "pip")
 
 
-def has_engine() -> bool:
-    from importlib.util import find_spec
+def has_engine(wait: bool = True) -> bool:
+    from . import modules
 
-    return find_spec("torch") is not None
+    return modules.engine_check(wait=wait)
 
 
 def status() -> dict:
@@ -218,7 +222,7 @@ def status() -> dict:
         out[k] = {"title": it["title"], "about": it["about"], "size": it["size"] or it.get("approx", 0), "ready": path(k) is not None, "removable": bool(it["file"]),
                   "running": bool(st.get("running")), "progress": st.get("progress", 0.0), "error": st.get("error"), "gpu": bool(it.get("gpu")),
                   "auto": k in auto_list()}
-    return {"models": out, "order": list(CATALOG), "install": auto_list(), "engine": has_engine(), "auto": auto_state(), "gpu": gpu_ok(), "free": free_bytes()}
+    return {"models": out, "order": list(CATALOG), "install": auto_list(), "engine": has_engine(False), "sounds": sounds_ready(), "sounds_error": (STATE.get("sounds") or {}).get("error"), "auto": auto_state(), "gpu": gpu_ok(), "free": free_bytes()}
 
 
 def _ctx():
@@ -245,16 +249,11 @@ def free_bytes() -> int:
 
 
 def gpu_ok() -> bool:
-    try:
-        import torch
+    from . import modules
 
-        if torch.cuda.is_available():
-            p = torch.cuda.get_device_properties(0)
-            return p.total_memory >= 5.5 * 2 ** 30 and (p.major, p.minor) >= (7, 0)
-        mps = getattr(torch.backends, "mps", None)
-        return bool(mps is not None and mps.is_available())
-    except Exception:
+    if not modules.engine_check(wait=False):
         return False
+    return bool(modules.engine_info().get("gpu_ok"))
 
 
 def _env_download(key: str, progress=None) -> Path:
@@ -490,14 +489,52 @@ def set_auto(on: bool) -> dict:
 def auto_state() -> dict:
     cur = AUTO.get("current")
     st = STATE.get(cur) or {}
-    title = CATALOG[cur]["title"] if cur in CATALOG else ("Обчислювальний рушій" if cur == "engine" else "")
+    title = CATALOG[cur]["title"] if cur in CATALOG else {"engine": "Обчислювальний рушій", "sounds": "Звуки для інструменталу"}.get(cur, "")
     return {"enabled": auto_enabled(), "running": AUTO["running"], "current": cur, "title": title, "done": AUTO["done"],
             "total": AUTO["total"], "progress": st.get("progress", 0.0), "errors": AUTO["errors"][-3:],
             "engine_progress": (STATE.get("engine") or {}).get("progress", 0.0)}
 
 
+def _sound_todo() -> list:
+    try:
+        from . import content as CT
+        from .arranger import adapter as AD
+
+        return [x for x in AD.CORE_SOUNDS if not AD._installed(*x) or CT.outdated(x[0])]
+    except Exception:
+        return []
+
+
+def sounds_ready() -> bool:
+    return not _sound_todo()
+
+
+def _auto_sounds():
+    from . import content as CT
+
+    todo = _sound_todo()
+    if not todo:
+        return
+    groups: dict = {}
+    for pack, inst in todo:
+        groups.setdefault(pack, []).append(inst)
+    st = STATE["sounds"] = {"running": True, "progress": 0.0, "error": None}
+    AUTO.update(current="sounds")
+    packs = list(groups.items())
+    try:
+        for i, (pack, only) in enumerate(packs):
+            CT.install(pack, progress=lambda f, i=i: st.update(progress=round((i + float(f)) / len(packs), 4)), only=only)
+        st["progress"] = 1.0
+    except Exception as e:
+        st["error"] = str(e)[-300:]
+        AUTO["errors"].append(f"Звуки для інструменталу: {st['error'][:160]}")
+    finally:
+        st["running"] = False
+
+
 def _auto_run(include_engine: bool):
     try:
+        _auto_sounds()
         if not has_engine():
             if not include_engine:
                 return
@@ -538,7 +575,9 @@ def auto_start(include_engine: bool = True) -> bool:
     with _LOCK:
         if AUTO["running"] or not auto_enabled():
             return False
-        if has_engine() and all(path(k) is not None for k in auto_list()):
+        from . import modules
+
+        if sounds_ready() and modules.present() and not modules.engine_bad() and all(path(k) is not None for k in auto_list()):
             return False
         AUTO.update(running=True, done=0, total=0, errors=[], current=None)
     threading.Thread(target=_auto_run, args=(include_engine,), daemon=True).start()

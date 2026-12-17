@@ -126,6 +126,7 @@ const XMM = { t: 0, skip: false, open: false };
 function xmmMissing(st) {
   if (!st) return [];
   const miss = [];
+  if (st.sounds === false) miss.push("sounds");
   if (!st.engine) miss.push("engine");
   for (const k of st.install || st.order || Object.keys(st.models)) if (st.models[k] && !st.models[k].ready) miss.push(k);
   return miss;
@@ -138,8 +139,8 @@ async function xmmStart() {
   if (!xmmMissing(st).length) { setTimeout(xmChipWatch, 30000); return; }
   if (!st.auto.running) await api.post("/api/modules/extra/auto/on", {}).catch(() => {});
   if (first || busy()) { XMM.skip = true; setTimeout(xmChipWatch, 3000); return; }
-  XMM.order = ["engine", ...(st.install || st.order || Object.keys(st.models))];
-  XMM.titles = Object.fromEntries(XMM.order.map((k) => [k, k === "engine" ? tr("Обчислювальний рушій") : tr(st.models[k].title)]));
+  XMM.order = ["sounds", "engine", ...(st.install || st.order || Object.keys(st.models))];
+  XMM.titles = Object.fromEntries(XMM.order.map((k) => [k, k === "engine" ? tr("Обчислювальний рушій") : k === "sounds" ? tr("Звуки для інструменталу") : tr(st.models[k].title)]));
   XMM.wasMissing = new Set(xmmMissing(st));
   xmmShow();
   xmmTick();
@@ -175,7 +176,7 @@ async function xmmTick() {
   let sum = 0;
   m.querySelector(".xm-rows").innerHTML = rows.map((k) => {
     const done = !miss.has(k), cur = a.running && a.current === k;
-    const err = !done && !a.running && (k === "engine" ? !st.engine : st.models[k] && st.models[k].error);
+    const err = !done && !a.running && (k === "engine" ? !st.engine : k === "sounds" ? !!st.sounds_error : st.models[k] && st.models[k].error);
     const pr = done ? 1 : cur ? (k === "engine" ? a.engine_progress || a.progress || 0 : a.progress || 0) : 0;
     sum += pr;
     const state = done ? `<span class="ok">${tr("Готово")}</span>` : cur ? `${Math.round(pr * 100)}%` : err ? `<span class="warn">${tr("Не вдалося")}</span>` : `<span class="muted">${tr("У черзі")}</span>`;
