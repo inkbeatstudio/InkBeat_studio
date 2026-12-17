@@ -149,6 +149,8 @@ class DesktopApi:
         for i, extra in enumerate(tries):
             try:
                 self._second = webview.create_window(str(title), url, js_api=self, **common, **extra)
+                if sys.platform == "win32":
+                    threading.Thread(target=brand_taskbar, args=(8,), daemon=True).start()
                 return "second" if other is not None and i < len(tries) - 1 else "one"
             except Exception as e:
                 log_line("second window attempt failed: " + repr(e))
@@ -355,9 +357,35 @@ def dark_titlebar(seconds=15):
         print("titlebar:", e)
 
 
+def brand_taskbar(seconds=20):
+    try:
+        from app import wintaskbar
+    except Exception:
+        return
+    try:
+        wintaskbar.tag_shortcuts()
+    except Exception:
+        pass
+    end = time.time() + seconds
+    while time.time() < end:
+        try:
+            if wintaskbar.brand_all(ROOT):
+                return
+        except Exception:
+            return
+        time.sleep(0.25)
+
+
 def desktop_main():
     if "--browser" in sys.argv or "--edge" in sys.argv or sys.platform not in ("win32", "darwin", "linux"):
         return False
+    if sys.platform == "win32":
+        try:
+            from app import wintaskbar
+
+            wintaskbar.set_process_id()
+        except Exception:
+            pass
     try:
         import webview
 
@@ -419,6 +447,8 @@ def desktop_main():
 
     def boot():
         threading.Thread(target=dark_titlebar, daemon=True).start()
+        if sys.platform == "win32":
+            threading.Thread(target=brand_taskbar, daemon=True).start()
         last, alive_since, start = None, None, time.time()
         while True:
             if child is not None and child.poll() is not None:
