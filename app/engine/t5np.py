@@ -11,7 +11,11 @@ _DTYPES = {"FloatStorage": np.float32, "HalfStorage": np.float16, "LongStorage":
 
 
 def load_torch_zip(path: Path) -> dict:
-    z = zipfile.ZipFile(path)
+    with zipfile.ZipFile(path) as z:
+        return _load_torch(z)
+
+
+def _load_torch(z: zipfile.ZipFile) -> dict:
     root = z.namelist()[0].split("/")[0]
 
     class Loader(pickle.Unpickler):
@@ -34,7 +38,8 @@ def load_torch_zip(path: Path) -> dict:
             _, cls, key, _, _ = pid
             return np.frombuffer(z.read(f"{root}/data/{key}"), dtype=_DTYPES[cls])
 
-    return Loader(z.open(f"{root}/data.pkl")).load()
+    with z.open(f"{root}/data.pkl") as f:
+        return Loader(f).load()
 
 
 def _bucket(rel, bidirectional, nb, maxd):
