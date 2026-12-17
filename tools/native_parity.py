@@ -174,6 +174,8 @@ def main():
         frac_notes = [[0.13 + i * 0.37, 0.3, 60 + (i * 5) % 12, 90] for i in range(16)]
         cases.append(("synth: fractional note starts", {"id": "fr", "inst": {"type": "synth", "params": lead}, "vol": -6, "pan": 0, "notes": frac_notes}, None, True))
         cases.append(("drums: trap hats on 1/32", {"id": "th", "inst": {"type": "drums", "kit": "acoustic", "pads": {}}, "vol": -3, "pan": 0, "notes": [[i * 0.125, 0.1, 42, 80 + (i % 4) * 10] for i in range(64)]}, None, False))
+        rr = dict(multi, drums=True, zones=[dict(multi["zones"][0], pan=0, tune=t, seq=k + 1, seqn=3) for k, t in enumerate((0, 300, 700))])
+        cases.append(("multi: round robin", {"id": "mrr", "inst": rr, "vol": 0, "pan": 0, "notes": [[i * 0.25 + 0.07 * (i % 3), 0.2, 60, 100] for i in range(24)]}, {"pluck.wav": sample}, True))
         cases.append(("multi: fractional starts", {"id": "mf", "inst": multi, "vol": 0, "pan": 0, "notes": [[0.11 + i * 0.41, 0.35, 55 + i, 100] for i in range(12)]}, {"pluck.wav": sample}, True))
         hot = page.evaluate("[Plugins.newFx('drive','Гітара: кранч'), Plugins.newFx('drive','Барабани: агресія')]")
         for f in hot:

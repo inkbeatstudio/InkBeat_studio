@@ -100,6 +100,7 @@ struct Zone {
     double pan = 0;
     double a = 0.002, d = 1, s = 1, r = 0.25, h = 0;
     double loopStart = 0, loopEnd = 0;
+    int seq = 0, seqn = 0;
 };
 
 struct DrumPad {

@@ -1947,6 +1947,27 @@ def song_file(name):
 ARR_LOCK = threading.Semaphore(1)
 
 
+@app.post("/api/arrange/sound_needs")
+def arrange_sound_needs():
+    from .engine import content as CT
+    from .engine.arranger import adapter as AD, profiles as APR
+
+    data = request.get_json(force=True, silent=True) or {}
+    preset = str(data.get("preset") or "")[:120]
+    names = {(p["id"], i["id"]): i["name"] for p in CT.manifest()["packs"] for i in p["instruments"]}
+    sizes = {(p["id"], i["id"]): i.get("size", 0) for p in CT.manifest()["packs"] for i in p["instruments"]}
+    if preset:
+        prof = APR.get(APR.match(None, preset))
+        plan = AD.sound_plan(prof, [r for r in prof["inst"] if r != "fx"], alts=True)
+        items = {(it["pack"], it["inst"]) for x in plan for it in x["items"]}
+    else:
+        items = set(AD.CORE_SOUNDS)
+    old = {x for x in items if AD._installed(*x) and CT.outdated(x[0])}
+    need = sorted(x for x in items if not AD._installed(*x) or x in old)
+    return jsonify({"genre": preset, "total": len(items), "need": [{"pack": p, "inst": i, "name": names.get((p, i), i), "size": sizes.get((p, i), 0), "update": (p, i) in old} for p, i in need],
+                    "size": sum(sizes.get(x, 0) for x in need)})
+
+
 def _arr_req(data: dict) -> dict:
     keys = ("prompt", "preset", "title", "bpm", "key", "meter", "seconds", "energy", "complexity", "humanize", "seed", "exclude", "pump", "sound", "surprise", "quality", "form_variant", "modulate", "postchorus", "taste")
     req = {k: data.get(k) for k in keys if data.get(k) not in (None, "")}

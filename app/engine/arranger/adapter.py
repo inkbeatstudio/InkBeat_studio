@@ -149,16 +149,25 @@ def _pack_inst(ref: dict, role: str) -> dict | None:
     return None
 
 
-def sound_plan(prof: dict, roles: list[str]) -> list[dict]:
+CORE_SOUNDS = [("salamander", "grand"), ("vsco_strings", "vc_sus"), ("vsco_strings", "vla_sus"), ("vsco_strings", "vln_sus"), ("jrhodes", "st"),
+               ("bigrusty", "basic"), ("shinyguitar", "electric"), ("vsco_strings", "vln_pizz")]
+
+
+def sound_plan(prof: dict, roles: list[str], alts: bool = False) -> list[dict]:
     from .. import content as CT
 
     sizes = {(p["id"], i["id"]): i.get("size", 0) for p in CT.manifest()["packs"] for i in p["instruments"]}
     names = {(p["id"], i["id"]): f"{p['name']} — {i['name']}" for p in CT.manifest()["packs"] for i in p["instruments"]}
     out = []
-    for r in roles:
-        ch = pack_choices(prof["inst"][r], r)
+    seen = set()
+    for r, ref in ((r, ref) for r in roles for ref in ([prof["inst"][r]] + (list((prof.get("alts") or {}).get(r) or []) if alts else []))):
+        ch = pack_choices(ref, r)
         if not ch:
             continue
+        key = tuple(tuple(g) for g in ch)
+        if key in seen:
+            continue
+        seen.add(key)
         ready = next((g for g in ch if all(_installed(p, i) for p, i in g)), None)
         g = ready or ch[0]
         out.append({"role": r, "installed": ready is not None, "items": [{"pack": p, "inst": i, "name": names.get((p, i), i)} for p, i in g],

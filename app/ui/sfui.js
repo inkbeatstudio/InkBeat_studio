@@ -2,7 +2,8 @@
 const SFU = { libs: null };
 function multiNote(ctx, out, inst, pitch, vel, t0, dur, buffers) {
   const P = inst.params || {}, v127 = Math.round(vel * 127);
-  const zs = (inst.zones || []).filter((z) => pitch >= z.lo && pitch <= z.hi && v127 >= z.vlo && v127 <= z.vhi);
+  const hv3 = Math.sin(t0 * 7.1234 + pitch * 3.731) * 91733.123, hr3 = hv3 - Math.floor(hv3);
+  const zs = (inst.zones || []).filter((z) => pitch >= z.lo && pitch <= z.hi && v127 >= z.vlo && v127 <= z.vhi && (!(z.seqn > 1) || z.seq === Math.floor(hr3 * z.seqn) + 1));
   if (!zs.length) return;
   const sens = P.vel ?? 0.7;
   const hv = Math.sin(t0 * 12.9898 + pitch * 78.233) * 43758.5453, hr = hv - Math.floor(hv);

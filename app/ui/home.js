@@ -130,7 +130,67 @@ function homeInstHtml() {
     <label>${escapeHtml(tr("Тривалість"))}<select id="hm-dur">${HM_DUR.map(([v, l]) => `<option value="${v}" ${(st.dur || 120) === v ? "selected" : ""}>${escapeHtml(tr(l))}</option>`).join("")}</select></label>
     <div class="hm-pro lvl-pro-block"><label>BPM<input type="number" id="hm-bpm" min="40" max="220" step="1" placeholder="${escapeHtml(tr("авто"))}" value="${st.bpm || ""}"></label><label>${escapeHtml(tr("Тональність"))}<select id="hm-key"><option value="">${escapeHtml(tr("авто"))}</option>${HM_KEYS.map((k) => `<option value="${k}" ${st.key === k ? "selected" : ""}>${k}</option>`).join("")}</select></label><label>Seed<input type="number" id="hm-seed" min="0" step="1" placeholder="${escapeHtml(tr("випадковий"))}" value="${st.seed != null && st.seed !== "" ? st.seed : ""}"></label></div>
     <div class="hm-inst-act"><button class="btn primary" data-k="inst-go">${escapeHtml(tr("Створити"))}</button><button class="btn ghost sm" data-k="inst-adv" data-hint="${escapeHtml(tr("Темп, тональність, розмір, партії, якість, кількість варіантів і звук"))}">${escapeHtml(tr("Розширені налаштування…"))}</button></div>
+    <div class="hm-snd small" id="hm-snd" hidden></div>
     <div class="hm-inst-run" id="hm-run" hidden><div class="hm-bar"><i></i></div><span class="small" id="hm-run-t"></span><button class="btn ghost sm" data-k="inst-stop">${escapeHtml(tr("Скасувати"))}</button></div>`;
+}
+const HMS = { busy: false, seq: 0 };
+async function homeSoundsRefresh() {
+  const box = $("#hm-snd");
+  if (!box || HMS.busy) return;
+  const seq = ++HMS.seq;
+  const genre = (UIP.hmInst || {}).genre || "";
+  let r;
+  try {
+    r = await api.post("/api/arrange/sound_needs", { preset: genre });
+  } catch (e) {
+    return;
+  }
+  if (seq !== HMS.seq || HMS.busy) return;
+  if (!r.need || !r.need.length) {
+    box.hidden = true;
+    box.innerHTML = "";
+    return;
+  }
+  const mb = Math.max(1, Math.round(r.size / 1048576));
+  const names = r.need.slice(0, 4).map((x) => escapeHtml(tr(x.name))).join(", ") + (r.need.length > 4 ? "…" : "");
+  box.hidden = false;
+  const upd = r.need.every((x) => x.update);
+  const head = upd ? "Для встановлених ударних є оновлення: кожен удар звучить трохи інакше, як у живого барабанщика" : genre ? "Для цього жанру є записані живі інструменти, кращі за вбудовані" : "Записані живі інструменти звучать краще за вбудовані";
+  box.innerHTML = `<span>${escapeHtml(tr(head))}: ${names}</span>
+    <button class="btn sm" data-k="snd-go" data-hint="${escapeHtml(tr("Звуки завантажуються один раз із відкритих бібліотек (вільні ліцензії) і далі працюють без інтернету в усіх проєктах. Їх можна видалити в «Браузері звуків» → «Мої пакети»"))}">${escapeHtml(tr(upd ? "Оновити" : "Встановити"))} (${mb} ${escapeHtml(tr("МБ"))})</button><span class="muted" id="hm-snd-st"></span>`;
+  box.querySelector("[data-k='snd-go']").onclick = () => homeInstallSounds(r.need);
+}
+async function homeInstallSounds(need) {
+  if (HMS.busy) return;
+  HMS.busy = true;
+  const box = $("#hm-snd"), btn = box && box.querySelector("[data-k='snd-go']"), st = $("#hm-snd-st");
+  if (btn) btn.disabled = true;
+  const groups = new Map();
+  for (const x of need) {
+    if (!groups.has(x.pack)) groups.set(x.pack, []);
+    groups.get(x.pack).push(x.inst);
+  }
+  const packs = [...groups.entries()];
+  try {
+    for (let k = 0; k < packs.length; k++) {
+      const [pack, only] = packs[k];
+      const r = await api.post("/api/content/install", { pack, only });
+      if (r.error) throw new Error(r.error);
+      for (;;) {
+        await new Promise((x) => setTimeout(x, 700));
+        const j = await api.get(`/api/process/${r.job}`);
+        if (st) st.textContent = `${tr("Встановлюю звуки")} ${k + 1}/${packs.length}… ${Math.round((j.progress || 0) * 100)}%`;
+        if (j.status === "done") break;
+        if (j.status === "error" || j.status === "cancelled") throw new Error(j.error || tr("Не вдалося."));
+      }
+    }
+    toast(tr("Записані інструменти встановлено. Вони вже працюватимуть у новому проєкті."));
+  } catch (e) {
+    toast(tr("Не вдалося встановити") + ": " + e.message, true);
+  } finally {
+    HMS.busy = false;
+    homeSoundsRefresh();
+  }
 }
 const HMJ = { job: null, stop: false, last: null };
 async function homeRunArrange(req) {
@@ -227,9 +287,12 @@ function homeBuild() {
   document.body.classList.add("hm-on");
   const inst = $("#hm-inst", sec);
   inst.addEventListener("change", () => {
+    const prevGenre = (UIP.hmInst || {}).genre || "";
     UIP.hmInst = { ...(UIP.hmInst || {}), genre: $("#hm-genre", sec).value, dur: +$("#hm-dur", sec).value, bpm: $("#hm-bpm", sec).value, key: $("#hm-key", sec).value, seed: $("#hm-seed", sec).value };
     saveUI();
+    if (prevGenre !== UIP.hmInst.genre) homeSoundsRefresh();
   });
+  homeSoundsRefresh();
   sec.addEventListener("contextmenu", (e) => {
     const row = e.target.closest(".hm-proj");
     if (!row) return;

@@ -953,3 +953,47 @@ def test_groove_data_is_attributed():
 
     d = json.loads((ROOT / "app" / "engine" / "data" / "gmd_grooves.json").read_text(encoding="utf-8"))
     assert "CC BY 4.0" in d["source"]
+
+
+def test_sound_needs_lists_live_instruments_for_genre(tmp_path, monkeypatch):
+    from app.engine.arranger import adapter as AD
+
+    monkeypatch.setattr(AD, "_installed", lambda p, i: (p, i) == ("salamander", "grand"))
+    c = _client()
+    r = c.post("/api/arrange/sound_needs", json={"preset": "Трап"}, headers=OWN).get_json()
+    packs = {(x["pack"], x["inst"]) for x in r["need"]}
+    assert ("salamander", "grand") not in packs and ("vsco_strings", "vln_pizz") in packs and ("vsco_strings", "harp") in packs
+    assert r["size"] == sum(x["size"] for x in r["need"]) and r["size"] > 0
+    rock = c.post("/api/arrange/sound_needs", json={"preset": "Рок"}, headers=OWN).get_json()
+    assert any(x["pack"] in ("bigrusty", "virtuosity") for x in rock["need"])
+    core = c.post("/api/arrange/sound_needs", json={}, headers=OWN).get_json()
+    assert {(x["pack"], x["inst"]) for x in core["need"]} == set(AD.CORE_SOUNDS) - {("salamander", "grand")}
+    js = (ROOT / "app" / "ui" / "home.js").read_text(encoding="utf-8")
+    assert "/api/arrange/sound_needs" in js and "homeInstallSounds" in js
+
+
+def test_drum_packs_have_round_robin_groups():
+    import json
+    from collections import defaultdict
+
+    man = json.loads((ROOT / "app" / "engine" / "data" / "content_packs.json").read_text(encoding="utf-8"))
+    rr_packs = 0
+    for p in man["packs"]:
+        for inst in p["instruments"]:
+            groups = defaultdict(set)
+            for z in inst["zones"]:
+                if z.get("seqn", 0) > 1:
+                    assert 1 <= z["seq"] <= z["seqn"] <= 3
+                    key = (z["lo"], z["hi"], z["vlo"], z["vhi"], z["path"].split("/")[1] if "/" in z["path"] else "")
+                    groups[key].add((z["seq"], z["seqn"]))
+            for g in groups.values():
+                n = next(iter(g))[1]
+                assert {s for s, _ in g} == set(range(1, n + 1))
+            if groups:
+                rr_packs += 1
+                assert p.get("rev", 1) >= 2
+    assert rr_packs >= 5
+    src = (ROOT / "app" / "ui" / "sfui.js").read_text(encoding="utf-8")
+    assert "z.seqn" in src and "91733.123" in src
+    cpp = (ROOT / "native" / "src" / "render.cpp").read_text(encoding="utf-8")
+    assert "z.seqn > 1" in cpp and "91733.123" in cpp

@@ -128,7 +128,7 @@ def packs_status() -> list[dict]:
         have = _installed(p["id"])
         insts = [{"id": i["id"], "name": i["name"], "drums": i.get("drums", False), "size": i.get("size", 0), "installed": i["id"] in have} for i in p["instruments"]]
         out.append({k: p[k] for k in ("id", "name", "category", "author", "license", "url", "desc", "size", "tag") if k in p} |
-                   {"installed": all(i["installed"] for i in insts), "partial": any(i["installed"] for i in insts), "instruments": insts})
+                   {"installed": all(i["installed"] for i in insts), "partial": any(i["installed"] for i in insts), "outdated": bool(have) and outdated(p["id"]), "instruments": insts})
     return out
 
 
@@ -139,6 +139,14 @@ def _installed(pid: str) -> set:
         return {i for i in info.get("insts", []) if (d / i / "zones.json").exists()}
     except Exception:
         return set()
+
+
+def outdated(pid: str) -> bool:
+    try:
+        info = json.loads((pack_dir(pid) / "installed.json").read_text(encoding="utf-8"))
+    except Exception:
+        return False
+    return int(info.get("rev", 1)) < int(_pack(pid).get("rev", 1))
 
 
 def _fetch(url: str, dest: Path, tries: int = 3):
@@ -231,14 +239,14 @@ def install(pid: str, progress=None, cancel=None, only: list | None = None) -> d
             zones.append({"file": f"pack:{pid}/{inst['id']}/{fn.name}", "lo": z["lo"], "hi": z["hi"], "vlo": z["vlo"], "vhi": z["vhi"],
                           "root": z["root"], "tune": z.get("tune", 0), "gain": z.get("gain", 1), "pan": z.get("pan", 0),
                           "loop": info["loop"], "a": z.get("a", 0.002), "h": z.get("h", 0), "d": z.get("d", 1), "s": z.get("s", 1),
-                          "r": z.get("r", 0.25), "fixed": bool(z.get("fixed"))})
+                          "r": z.get("r", 0.25), "fixed": bool(z.get("fixed")), **({"seq": int(z["seq"]), "seqn": int(z["seqn"])} if z.get("seqn", 0) > 1 else {})})
         (od / "zones.json").write_text(json.dumps({"src": {"kind": "pack", "pack": pid, "inst": inst["id"]}, "name": f"{p['name']} — {inst['name']}",
                                                    "drums": bool(inst.get("drums")), "zones": zones}, ensure_ascii=False), encoding="utf-8")
         if progress:
             progress(0.9 + 0.1 * (k + 1) / max(1, len(insts)))
     shutil.rmtree(tmp, ignore_errors=True)
     have = _installed(pid) | {i["id"] for i in insts}
-    (d / "installed.json").write_text(json.dumps({"at": time.time(), "sha": src["sha"], "insts": sorted(have)}), encoding="utf-8")
+    (d / "installed.json").write_text(json.dumps({"at": time.time(), "sha": src["sha"], "rev": int(p.get("rev", 1)), "insts": sorted(have)}), encoding="utf-8")
     return {"pack": pid, "instruments": len(insts)}
 
 

@@ -122,6 +122,8 @@ static Instrument instrument(const json& inst, std::vector<std::string>& warning
             zz.hi = static_cast<int>(num(z, "hi", 127));
             zz.vlo = static_cast<int>(num(z, "vlo", 0));
             zz.vhi = static_cast<int>(num(z, "vhi", 127));
+            zz.seq = static_cast<int>(num(z, "seq", 0));
+            zz.seqn = static_cast<int>(num(z, "seqn", 0));
             zz.root = num(z, "root", 60);
             zz.tune = num(z, "tune", 0);
             zz.fixed = z.value("fixed", false);
