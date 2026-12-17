@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import ssl
+import shutil
 import threading
 import time
 import urllib.request
@@ -103,6 +104,12 @@ CATALOG = {
         "url": "", "file": "ib_song_plan4b", "size": 0, "approx": 8200000000, "gpu": True, "env_of": "song", "manual": True,
         "fetch": {"repo": "ACE-Step/acestep-5Hz-lm-4B", "patterns": ["*.json", "*.txt", "*.jinja", "*.safetensors"]},
     },
+    "coauthor": {
+        "title": "Співавтор: дописати ноти",
+        "about": "Нейромережа, навчена лише на вільних від авторських прав MIDI-файлах, дописує або переписує вибрані такти будь-яких MIDI-доріжок з урахуванням решти пісні: мелодію, бас, акорди, ударні. Працює на процесорі без інтернету, без додаткових бібліотек. Меню «Інструменти» → «Співавтор: дописати ноти…» або меню доріжки.",
+        "url": "https://github.com/m-malandro/composers-assistant-REAPER/releases/download/v2.1.0/composers.assistant.v.2.1.0.zip",
+        "file": "ib_coauthor", "size": 716231513, "approx": 716231513, "unpack": "coauthor", "manual": True,
+    },
     "voice": {
         "title": "Мій голос",
         "about": "Перетворює вокал так, ніби його заспівали ви: достатньо 10–30 секунд вашого співу, без навчання. Працює з піснями зі Студії пісень і з вокальними доріжками проєкту. Окремий модуль з відкритою ліцензією GPL-3.0, працює в окремому процесі. Використовуйте лише власний голос або голос людини, яка дала згоду.",
@@ -176,6 +183,10 @@ def path(key: str) -> Path | None:
         return p if (p / "ready.json").exists() and sidecar.ready(key) else None
     if it.get("hf"):
         return p if (p / "model.bin").exists() and _has_module(it) else None
+    if it.get("unpack"):
+        from . import coauthor
+
+        return p if coauthor.ready(p) else None
     return p if p.exists() and p.stat().st_size > 1_000_000 and _has_module(it) else None
 
 
@@ -221,7 +232,7 @@ def _ctx():
 
 def _need_bytes(key: str) -> int:
     it = CATALOG[key]
-    return int((it["size"] or it.get("approx", 0)) * 1.15 + (1_500_000_000 if it.get("env") else 200_000_000))
+    return int((it["size"] or it.get("approx", 0)) * (2.8 if it.get("unpack") else 1.15) + (1_500_000_000 if it.get("env") else 200_000_000))
 
 
 def free_bytes() -> int:
@@ -314,6 +325,23 @@ def download(key: str, progress=None):
     dst = folder() / it["file"]
     if it.get("hf"):
         return _hf(it, dst, progress)
+    if it.get("unpack"):
+        from . import coauthor
+
+        arc = folder() / (it["file"] + ".zip")
+        _fetch_url(it, arc, (lambda f: progress(0.8 * f)) if progress else None)
+        try:
+            coauthor.unpack(arc, dst, (lambda f: progress(0.8 + 0.19 * f)) if progress else None)
+        except Exception:
+            shutil.rmtree(dst, ignore_errors=True)
+            raise
+        finally:
+            arc.unlink(missing_ok=True)
+        return dst
+    return _fetch_url(it, dst, progress)
+
+
+def _fetch_url(it: dict, dst: Path, progress=None) -> Path:
     tmp = dst.with_suffix(".part")
     have = tmp.stat().st_size if tmp.exists() else 0
     req = urllib.request.Request(it["url"], headers={"User-Agent": "InkBeat", **({"Range": f"bytes={have}-"} if have else {})})
@@ -427,7 +455,7 @@ def apply(key: str, y, sr: int, progress=None, overlap: float | None = None):
     return out[0]
 
 
-ORDER = ["pitch", "beats", "drums", "lyrics", "lyrics_pro", "piano", "vocal", "denoise", "dereverb", "clap", "accomp", "song", "song_plan", "song_plan_17", "song_plan_4b", "voice"]
+ORDER = ["pitch", "beats", "drums", "lyrics", "lyrics_pro", "piano", "vocal", "denoise", "dereverb", "clap", "accomp", "coauthor", "song", "song_plan", "song_plan_17", "song_plan_4b", "voice"]
 
 
 def auto_list() -> list[str]:

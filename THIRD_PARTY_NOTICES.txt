@@ -481,3 +481,9 @@ Groove MIDI Dataset v1.0.0
 Copyright Google LLC. Licensed under the Creative Commons Attribution 4.0 International License (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
 Source: https://magenta.tensorflow.org/datasets/groove
 InkBeat Studio uses two-bar drum patterns derived from this dataset (hit positions, velocities and timing offsets, file app/engine/data/gmd_grooves.json). Changes: patterns were cut into two-bar windows, quantised to sixteenth notes with the timing offset stored separately, mapped to General MIDI drum notes, deduplicated and thinned.
+
+
+Composer's Assistant v2.1.0 (optional module "Співавтор: дописати ноти")
+Copyright (c) 2023, 2024 Martin E. Malandro. MIT License.
+Source: https://github.com/m-malandro/composers-assistant-REAPER
+Not bundled with InkBeat Studio. When the user installs the optional module, the official release archive is downloaded from GitHub; its tokenisation code, model weights (converted to float16 NumPy arrays, otherwise unchanged), license.txt, disclaimer.txt and acknowledgments.html are kept in the module folder. According to its authors, the models were trained only on public domain and permissively licensed MIDI files. The neural network is run by InkBeat's own NumPy implementation of the T5 architecture.

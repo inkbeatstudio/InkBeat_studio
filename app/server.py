@@ -1638,6 +1638,44 @@ def project_accomp(pid):
     return _bg(run)
 
 
+@app.post("/api/project/<pid>/coauthor")
+def project_coauthor(pid):
+    from .engine import coauthor as CO
+    from .engine import extra_models as XM
+
+    _pdir(pid)
+    data = request.get_json(force=True, silent=True) or {}
+    dst = XM.path("coauthor")
+    if dst is None:
+        return jsonify({"error": "Потрібен модуль «Співавтор: дописати ноти». Встановіть його в Налаштування → Додаткові модулі."}), 400
+    tracks = []
+    for t in (data.get("tracks") or [])[:24]:
+        if not isinstance(t, dict) or t.get("id") in (None, ""):
+            continue
+        notes = []
+        for n in (t.get("notes") or [])[:20000]:
+            try:
+                notes.append([float(n[0]), float(n[1]), int(n[2]), int(n[3] or 90)])
+            except (TypeError, ValueError, IndexError):
+                continue
+        tracks.append({"id": str(t["id"]), "program": int(t.get("program") or 0), "drums": bool(t.get("drums")), "notes": notes})
+    targets = [str(x) for x in data.get("targets") or [] if any(t["id"] == str(x) for t in tracks)]
+    a, b = int(data.get("from_bar") or 0), int(data.get("to_bar") or 0)
+    bpb = float(data.get("bpb") or 4)
+    if not targets or b <= a or a < 0:
+        return jsonify({"error": "Виберіть доріжку й такти."}), 400
+    if b - a > 16:
+        return jsonify({"error": "За один раз можна дописати до 16 тактів."}), 400
+    seed = data.get("seed")
+    seed = int(seed) if isinstance(seed, (int, float)) else None
+    temp = max(0.5, min(1.6, float(data.get("temperature") or 1.0)))
+
+    def run(progress):
+        return {"tracks": CO.infill(dst, tracks, bpb, a, b, targets, seed=seed, temperature=temp, progress=progress)}
+
+    return _bg(run)
+
+
 @app.post("/api/project/<pid>/accomp_abc")
 def project_accomp_abc(pid):
     from .engine.arranger import accomp as AC
