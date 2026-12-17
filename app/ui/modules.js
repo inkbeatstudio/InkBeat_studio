@@ -96,7 +96,13 @@ async function sepEnsure() {
 const XMC = { t: 0, shown: false };
 async function xmChipWatch() {
   clearTimeout(XMC.t);
-  if (XMM.open) { XMC.t = setTimeout(xmChipWatch, 3000); return; }
+  const sm = document.getElementById("set-modal");
+  if (XMM.open || (sm && !sm.hidden)) {
+    const c = document.getElementById("xm-chip");
+    if (c) c.remove();
+    XMC.t = setTimeout(xmChipWatch, 1500);
+    return;
+  }
   const st = await api.get("/api/modules/extra").catch(() => null);
   let chip = document.getElementById("xm-chip");
   const a = st && st.auto;

@@ -159,6 +159,9 @@ def test_studio_mode_pipeline(monkeypatch):
     monkeypatch.setattr(S, "_load_model", load)
     monkeypatch.setattr(S, "_run_model", run_model)
     monkeypatch.setattr(S, "device_name", lambda: "cpu")
+    from app.engine import modules as MOD
+
+    monkeypatch.setattr(MOD, "ensure_engine", lambda progress=None, log=None: None)
     mix = (np.random.default_rng(0).standard_normal((2, 44100)) * 0.1).astype(np.float32)
     logs = []
     res, sr = S.separate(mix, 44100, "studio", log=logs.append)

@@ -98,13 +98,18 @@ function homeRenderRecent() {
 async function homeRefresh() {
   HOME.projects = await api.get("/api/projects").catch(() => HOME.projects);
   homeRenderRecent();
-  const drafts = typeof recAll === "function" ? await recAll().catch(() => []) : [];
+  let drafts = typeof recAll === "function" ? await recAll().catch(() => []) : [];
+  if (Array.isArray(HOME.projects) && HOME.projects.length) {
+    const ids = new Set(HOME.projects.map((p) => p.id));
+    for (const d of drafts.filter((x) => !ids.has(x.pid))) await recDel(d.pid).catch(() => {});
+    drafts = drafts.filter((x) => ids.has(x.pid));
+  }
   HOME.drafts = drafts.length;
   const banner = $("#hm-restore");
   if (banner) {
     banner.hidden = !drafts.length;
     if (drafts.length) banner.querySelector(".hm-restore-text").setAttribute("data-notr", "");
-      banner.querySelector(".hm-restore-text").textContent = drafts.length === 1 ? `${tr("Є незбережені зміни в проєкті")} «${drafts[0].name || drafts[0].pid}»` : `${tr("Є незбережені зміни в проєктах:")} ${drafts.length}`;
+    if (drafts.length) banner.querySelector(".hm-restore-text").textContent = drafts.length === 1 ? `${tr("Є незбережені зміни в проєкті")} «${drafts[0].name || drafts[0].pid}»` : `${tr("Є незбережені зміни в проєктах:")} ${drafts.length}`;
   }
 }
 function homeAnalyze() {

@@ -74,8 +74,10 @@ function inkConfirm(title, html, okLabel = "Так", danger = false) {
       m = document.createElement("div");
       m.className = "modal";
       m.id = "ink-confirm";
-      document.body.appendChild(m);
     }
+    document.body.appendChild(m);
+    const zs = [...document.querySelectorAll(".modal:not([hidden]), #fw-layer, .fw")].filter((x) => x !== m).map((x) => parseInt(getComputedStyle(x).zIndex, 10) || 0);
+    m.style.zIndex = String(Math.max(200, ...zs) + 1);
     m.innerHTML = `<div class="modal-card" style="width:min(480px,92vw)"><div class="modal-head"><h3></h3><button class="x" data-k="no">&times;</button></div>
       <div class="modal-body"><div class="ic-text"></div><div class="modal-actions"><button class="btn ghost" data-k="no">Скасувати</button><button class="btn ${danger ? "danger" : "primary"}" data-k="yes"></button></div></div></div>`;
     m.querySelector("h3").textContent = title;

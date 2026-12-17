@@ -33,6 +33,10 @@ const recPut = (d) => recTx("readwrite", (st) => st.put(d));
 const recGet = (pid) => recTx("readonly", (st) => st.get(pid));
 const recAll = () => recTx("readonly", (st) => st.getAll()).then((x) => x || []);
 const recDel = (pid) => recTx("readwrite", (st) => st.delete(pid));
+const recClear = () => recTx("readwrite", (st) => st.clear());
+function recHomeSync() {
+  if (typeof homeRefresh === "function") homeRefresh().catch(() => {});
+}
 async function recDelIfOlder(pid, t) {
   const d = await recGet(pid);
   if (d && d.t <= t) await recDel(pid);
@@ -147,7 +151,10 @@ async function openRecovery() {
     m.innerHTML = `<div class="modal-card" style="width:min(620px,94vw)"><div class="modal-head"><h3>Центр відновлення</h3><button class="x" data-k="close">&times;</button></div><div class="modal-body rec-body"></div></div>`;
     document.body.appendChild(m);
     m.addEventListener("click", (e) => {
-      if (e.target === m || e.target.dataset.k === "close") m.hidden = true;
+      if (e.target === m || e.target.dataset.k === "close") {
+        m.hidden = true;
+        recHomeSync();
+      }
     });
   }
   const body = m.querySelector(".rec-body");
@@ -166,6 +173,8 @@ async function openRecovery() {
     h += info.damaged.map((n) => `<div class="rec-row" data-name="${escapeHtml(n)}"><div><b>Пошкоджена копія файлу проєкту</b><span class="muted small">${escapeHtml(n)} · у папці проєкту, розділ recovery</span></div><button class="x" data-k="dmg" title="Видалити пошкоджену копію">&times;</button></div>`).join("");
     h += `<div class="rec-row"><div><b>Знімки й автозбереження</b><span class="muted small">Уся історія станів проєкту</span></div><button class="btn ghost sm" data-k="hist">Відкрити історію</button></div>`;
   }
+  const dmg = S.pid && info ? info.damaged || [] : [];
+  if (drafts.length || dmg.length) h += `<div class="modal-actions"><button class="btn danger sm" data-k="all" data-hint="${escapeHtml(tr("Видалити всі резервні копії незбережених змін і пошкоджені копії файлу поточного проєкту. Самі проєкти, знімки й історія не зміняться"))}">${escapeHtml(tr("Видалити все"))}</button></div>`;
   if (tasks.length) h += `<h4>Перервані задачі</h4>` + tasks.slice(0, 5).map((d) => `<div class="rec-row"><div><b>${escapeHtml(d.title)}</b><span class="muted small">${escapeHtml(fmt((d.created || 0) * 1000))}</span></div></div>`).join("") + `<div class="rec-row"><div class="muted small">Перервані задачі треба запустити ще раз.</div><button class="btn ghost sm" data-k="tasks">Задачі</button></div>`;
   body.innerHTML = h;
   body.onclick = async (e) => {
@@ -181,6 +190,14 @@ async function openRecovery() {
       } else if (k === "drop") {
         if (!await inkConfirm("Видалити резервну копію?", "<p>Ці незбережені зміни буде втрачено.</p>", "Видалити", true)) return;
         await recDel(row.dataset.pid);
+        recHomeSync();
+        openRecovery();
+      } else if (k === "all") {
+        if (!await inkConfirm(tr("Видалити все?"), `<p>${escapeHtml(tr("Буде видалено всі резервні копії незбережених змін і пошкоджені копії файлу проєкту. Самі проєкти, знімки та історія залишаться."))}</p>`, tr("Видалити все"), true)) return;
+        await recClear();
+        for (const n of dmg) await api.del(`/api/project/${S.pid}/recovery/damaged/${encodeURIComponent(n)}`).catch(() => {});
+        recHomeSync();
+        toast(tr("Центр відновлення очищено."));
         openRecovery();
       } else if (k === "prev") {
         if (!await inkConfirm("Відновити попередню версію?", "<p>Поточний стан спершу збережеться як знімок «Перед відновленням».</p>", "Відновити")) return;
@@ -191,6 +208,7 @@ async function openRecovery() {
         await reloadProject();
         toast("Попередню версію відновлено.");
       } else if (k === "dmg") {
+        if (!await inkConfirm(tr("Видалити пошкоджену копію?"), `<p>${escapeHtml(tr("Цю копію файлу проєкту буде видалено з диска."))}</p>`, tr("Видалити"), true)) return;
         await api.del(`/api/project/${S.pid}/recovery/damaged/${encodeURIComponent(row.dataset.name)}`);
         openRecovery();
       } else if (k === "hist") {
