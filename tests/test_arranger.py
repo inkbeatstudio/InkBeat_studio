@@ -997,3 +997,51 @@ def test_drum_packs_have_round_robin_groups():
     assert "z.seqn" in src and "91733.123" in src
     cpp = (ROOT / "native" / "src" / "render.cpp").read_text(encoding="utf-8")
     assert "z.seqn > 1" in cpp and "91733.123" in cpp
+
+
+def test_audio_scoring_uses_excerpt_and_parallel_workers(monkeypatch):
+    import threading
+    import time as _t
+    from app.engine.arranger import audio_score as AS, engine as E
+
+    spec = E.generate({"preset": "Трап", "seconds": 150, "seed": 11})
+    cut = AS.excerpt_end(spec)
+    ppq = spec["ppq"]
+    first = next(s for s in sorted(spec["sections"], key=lambda s: s["start_tick"]) if s["kind"] in ("chorus", "drop"))
+    assert cut and first["end_tick"] / ppq <= cut <= 0.65 * spec["total_ticks"] / ppq
+    short = E.generate({"preset": "Трап", "seconds": 30, "seed": 11})
+    assert AS.excerpt_end(short) is None or AS.excerpt_end(short) <= 0.65 * short["total_ticks"] / short["ppq"]
+    live, peak = [0], [0]
+    lock = threading.Lock()
+
+    def fake(sp, cancel=None, **kw):
+        with lock:
+            live[0] += 1
+            peak[0] = max(peak[0], live[0])
+        _t.sleep(0.2)
+        with lock:
+            live[0] -= 1
+        return {"score": 0.5, "clarity": 1, "low_end": 1, "tilt": 1, "contrast": 1, "headroom": 1, "peak": 0.5, "loud": {}, "probe": "x"}
+
+    monkeypatch.setattr(AS, "score_spec", fake)
+    monkeypatch.setattr(E.os if hasattr(E, "os") else __import__("os"), "cpu_count", lambda: 8)
+    out = E.generate_best({"preset": "Трап", "seconds": 60, "seed": 3, "quality": "ultimate"})
+    assert len(out["selection"]["audio"]) == 3 and peak[0] >= 2
+
+
+def test_plan_balance_trims_unmeasured_tracks_too():
+    from app.engine.arranger import audio_score as AS
+
+    spec = {"tracks": [{"id": "d", "role": "drums", "mix": {"vol": -2.0}}, {"id": "c", "role": "counter", "mix": {"vol": -10.0}}]}
+    res = AS.plan_balance(spec, {"d": -5.0})
+    assert res["tracks"]["c"]["loud"] is None
+    assert abs((res["tracks"]["c"]["to"] - -10.0) - res["trim_db"]) <= 0.5
+
+
+def test_trap_kit_kick_is_short_and_808_boom_on_35():
+    import json
+
+    kits = json.loads((ROOT / "app" / "engine" / "arranger" / "ui_presets.json").read_text(encoding="utf-8"))["kits"]["trap"]["voices"]
+    assert "36:100" in kits and "35:100" in kits and kits["36:100"] != kits["35:100"]
+    js = (ROOT / "app" / "ui" / "beats.js").read_text(encoding="utf-8")
+    assert 'n === 35 ? "kick2"' in js and 'g === "kick2" ? P.kick' in js

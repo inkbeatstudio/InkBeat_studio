@@ -408,6 +408,7 @@ def _clean(ns: list, role: str, total: int, ppq: int) -> list:
 CANDIDATES = {"fast": 1, "studio": 4, "ultimate": 10}
 AUDIO_TOP = {"fast": 0, "studio": 2, "ultimate": 3}
 AUDIO_WEIGHT = 0.5
+AUDIO_WORKERS = 3
 
 
 def generate_best(req: dict, pool: list | None = None, candidates: int | None = None, audio: bool = True, progress=None) -> dict:
@@ -434,31 +435,40 @@ def generate_best(req: dict, pool: list | None = None, candidates: int | None = 
         from . import audio_score as AS
 
         top = sorted(all_, key=lambda x: -x[1]["total"])[:k]
-        res = []
-        for j, (sp, _) in enumerate(top):
-            if progress:
-                progress(j / k, f"Порівнюю звучання найкращих варіантів: {j + 1} з {k}…")
-            def stop(j=j):
-                if not progress:
-                    return False
-                try:
-                    progress(j / k, f"Порівнюю звучання найкращих варіантів: {j + 1} з {k}…")
-                except BaseException:
-                    return True
-                return False
+        import os
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
 
+        lock = threading.Lock()
+        done = [0]
+        msg = lambda: f"Порівнюю звучання найкращих варіантів: {min(k, done[0] + 1)} з {k}…"
+
+        def stop():
+            if not progress:
+                return False
+            try:
+                with lock:
+                    progress(done[0] / k, msg())
+            except BaseException:
+                return True
+            return False
+
+        def one(sp):
             try:
                 r = AS.score_spec(sp, cancel=stop)
-            except InterruptedError:
-                if progress:
-                    progress(j / k, "")
-                r = None
             except Exception:
                 r = None
-            if r is None:
-                res = []
-                break
-            res.append(r)
+            with lock:
+                done[0] += 1
+            return r
+
+        if progress:
+            progress(0.0, msg())
+        workers = max(1, min(k, AUDIO_WORKERS, (os.cpu_count() or 2) // 2))
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            res = list(ex.map(one, [sp for sp, _ in top]))
+        if any(r is None for r in res):
+            res = []
         if res:
             final = [(1 - AUDIO_WEIGHT) * sc["total"] + AUDIO_WEIGHT * float(r["score"]) for (_, sc), r in zip(top, res)]
             j = max(range(k), key=lambda i: final[i])
@@ -468,7 +478,7 @@ def generate_best(req: dict, pool: list | None = None, candidates: int | None = 
     spec, sc = best
     for (sp, _), r in zip(top if heard else [], res if heard else []):
         if sp is spec and r.get("loud"):
-            spec["audio_probe"] = {"sig": r["probe"], "loud": r["loud"]}
+            spec["audio_probe"] = {"sig": r["probe"], "loud": r["loud"], "crest": r.get("crest")}
     spec["selection"] = {"candidates": tried, "chosen": spec["seed"], "hook": sc["hook"], "novelty": sc["novelty"], "contour": sc["contour"]}
     if "taste" in sc:
         spec["selection"]["taste"] = sc["taste"]

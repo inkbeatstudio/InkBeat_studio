@@ -161,7 +161,24 @@ def metrics(mix: np.ndarray, stems: dict, roles: dict, spec: dict, sr: int) -> d
     return {"score": round(score, 4), **{k: round(v, 4) for k, v in parts.items()}, "tilt_db_oct": round(slope, 2), "peak": round(peak, 3)}
 
 
-def score_spec(spec: dict, work_dir: Path | None = None, cancel=None, timeout: float = 120.0) -> dict | None:
+EXCERPT_MAX = 0.65
+
+
+def excerpt_end(spec: dict) -> float | None:
+    ppq = K.beat_ticks(spec)
+    secs = sorted(spec.get("sections") or [], key=lambda s: s["start_tick"])
+    for i, s in enumerate(secs):
+        if s["kind"] in ("chorus", "drop"):
+            end = s["end_tick"]
+            if i + 1 < len(secs) and secs[i + 1]["kind"] == "postchorus":
+                end = secs[i + 1]["end_tick"]
+            if i >= 2 and end <= EXCERPT_MAX * spec["total_ticks"]:
+                return end / ppq
+            return None
+    return None
+
+
+def score_spec(spec: dict, work_dir: Path | None = None, cancel=None, timeout: float = 120.0, excerpt: bool = True) -> dict | None:
     from .. import native_render as NR
     import soundfile as sf
 
@@ -171,6 +188,11 @@ def score_spec(spec: dict, work_dir: Path | None = None, cancel=None, timeout: f
         tmp = Path(tmp)
         wd = work_dir or tmp
         plan, _ = plan_from_spec(spec, wd)
+        cut = excerpt_end(spec) if excerpt else None
+        if cut:
+            plan["end"] = cut
+            for t in plan["tracks"]:
+                t["notes"] = [n for n in t["notes"] if n[0] < cut]
         rep = NR.render(plan, wd, tmp / "mix.wav", sr=SR, stems_dir=tmp / "stems", timeout=timeout, cancel=cancel)
         if not rep.get("ok", True) and rep.get("error"):
             return None
@@ -183,6 +205,8 @@ def score_spec(spec: dict, work_dir: Path | None = None, cancel=None, timeout: f
                 stems[str(st["id"])] = x.T
         out = metrics(mix.T, stems, roles, spec, sr)
         out["loud"] = {sid: round(lv, 2) for sid, x in stems.items() if (lv := loudness(x, sr)) is not None}
+        out["crest"] = _crest(stems, sr)
+        out["excerpt"] = round(cut, 3) if cut else None
         out["probe"] = probe_sig(spec)
         out["render_seconds"] = rep.get("seconds")
         out["warnings"] = len(rep.get("warnings") or [])
@@ -259,17 +283,38 @@ def _measure(spec: dict, work_dir: Path | None, cancel, budget: float) -> dict |
         rep = NR.render(plan, wd, tmp / "a.wav", sr=SR, stems_dir=tmp / "s1", timeout=budget, cancel=cancel)
         if rep.get("error"):
             return None
-        out = {}
+        out, stems, sr = {}, {}, SR
         for st in rep.get("stems") or []:
             if st.get("kind") == "track":
                 x, sr = sf.read(st["file"], dtype="float32", always_2d=True)
+                stems[str(st["id"])] = x.T
                 lv = loudness(x.T, sr)
                 if lv is not None:
                     out[str(st["id"])] = round(lv, 2)
+        if out:
+            out["__crest"] = _crest(stems, sr)
         return out
 
 
-def plan_balance(spec: dict, loud: dict) -> dict:
+BAL_PEAK = -3.0
+
+
+def _crest(stems: dict, sr: int) -> float | None:
+    if not stems:
+        return None
+    n = max(x.shape[-1] for x in stems.values())
+    mix = np.zeros((2, n), np.float32)
+    for x in stems.values():
+        x = np.atleast_2d(x)
+        mix[:, : x.shape[-1]] += x if x.shape[0] == 2 else np.vstack([x[0], x[0]])
+    lv = loudness(mix, sr)
+    pk = float(np.max(np.abs(mix))) if mix.size else 0.0
+    if lv is None or pk <= 0:
+        return None
+    return round(20 * np.log10(pk) - lv, 2)
+
+
+def plan_balance(spec: dict, loud: dict, crest: float | None = None) -> dict:
     from .mixplan import TARGET_DB
 
     tracks = [t for t in spec["tracks"] if str(t["id"]) in loud]
@@ -289,10 +334,12 @@ def plan_balance(spec: dict, loud: dict) -> dict:
                 pred[t["id"]] = cap
     total = 10 * np.log10(sum(10 ** (v / 10) for v in pred.values())) if pred else BAL_MIX
     trim = min(6.0, max(-24.0, BAL_MIX - total))
+    if crest is not None:
+        trim = min(trim, BAL_PEAK - crest - total)
     changes = {}
-    for t in tracks:
-        nv = round(max(-40.0, min(10.0, new[t["id"]] + trim)) * 2) / 2
-        changes[t["id"]] = {"from": t["mix"]["vol"], "to": nv, "loud": loud[str(t["id"])]}
+    for t in spec["tracks"]:
+        nv = round(max(-40.0, min(10.0, new.get(t["id"], t["mix"]["vol"]) + trim)) * 2) / 2
+        changes[t["id"]] = {"from": t["mix"]["vol"], "to": nv, "loud": loud.get(str(t["id"]))}
     return {"tracks": changes, "trim_db": round(trim, 2), "mix_loud": round(total + trim, 1)}
 
 
@@ -312,7 +359,11 @@ def balance(spec: dict, work_dir: Path | None = None, cancel=None, step=None, bu
         loud = _measure(spec, work_dir, cancel, budget)
         if not loud:
             return None
-    out = plan_balance(spec, loud)
+    loud = dict(loud)
+    crest = loud.pop("__crest", None)
+    if crest is None:
+        crest = probe.get("crest") if reused else None
+    out = plan_balance(spec, loud, crest)
     for t in spec["tracks"]:
         if t["id"] in out["tracks"]:
             t["mix"]["vol"] = out["tracks"][t["id"]]["to"]
