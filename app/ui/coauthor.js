@@ -89,10 +89,47 @@ function coaApply(res, from, to) {
   }
   notesChanged();
 }
+function coaLeadAndChorus() {
+  const meta = S.mix && S.mix.arr && S.mix.arr.meta;
+  if (!meta || !meta.sections) return null;
+  const g = (S.mix.gens || []).find((x) => x.arr && x.arr.role === "lead");
+  const t = g && tracksAll().find((x) => x.id === g.id);
+  const ch = meta.sections.filter((x) => x.kind === "chorus" || x.kind === "drop");
+  if (!t || !ch.length) return null;
+  const bars = Math.min(8, ch[0].bars);
+  return { t, ch, bars, key: meta.key || {} };
+}
+async function coaImproveMelody(btn) {
+  const L = coaLeadAndChorus();
+  if (!L) return toast(tr("У цьому проєкті немає мелодії приспіву."), true);
+  const info = await coaReady();
+  if (!info || !info.ready) return openCoauthor({ tid: L.t.id });
+  const bpb = S.B.timing.bpb, label = btn ? btn.textContent : "";
+  if (btn) btn.disabled = true;
+  try {
+    const r = await sgJob(`/api/project/${S.pid}/coauthor_melody`, { tracks: coaPayload(), lead: L.t.id, from_bar: L.ch[0].start_bar, to_bar: L.ch[0].start_bar + L.bars, bpb,
+      tonic: L.key.tonic || 0, mode: L.key.mode || "minor", variants: 2 }, (f) => { if (btn) btn.textContent = `${tr("Пишу мелодію…")} ${Math.round(f * 100)}%`; });
+    if (!r.notes || !r.notes.length) throw new Error(tr("Не вдалося скласти мелодію. Спробуйте ще раз."));
+    pushUndo("співавтор: нова мелодія приспіву");
+    const ns = editableNotes(L.t);
+    const spans = L.ch.filter((c) => c.bars >= L.bars).map((c) => [c.start_bar * bpb, (c.start_bar + L.bars) * bpb]);
+    const keep = ns.filter((n) => !spans.some(([a, b]) => n[0] >= a - 1e-6 && n[0] < b - 1e-6));
+    ns.length = 0;
+    for (const n of keep) ns.push(n);
+    for (const [a] of spans) for (const n of r.notes) ns.push([a + n[0], n[1], n[2], n[3]]);
+    ns.sort((x, y) => x[0] - y[0] || x[2] - y[2]);
+    notesChanged();
+    toast(tr("Нову мелодію приспіву вставлено в усі приспіви. Ctrl+Z — повернути попередню, натисніть ще раз — інший варіант."));
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = label; }
+  }
+}
 (function coaMenus() {
   if (typeof MENUS !== "undefined") {
     const tools = MENUS["Інструменти"];
-    MENUS["Інструменти"] = () => tools().concat([["Співавтор: дописати ноти…", needProject(() => openCoauthor())]]);
+    MENUS["Інструменти"] = () => tools().concat([["Співавтор: дописати ноти…", needProject(() => openCoauthor())], ["Співавтор: нова мелодія приспіву", needProject(() => coaImproveMelody())]]);
   }
   if (typeof sgTrackItems === "function") {
     const base = sgTrackItems;

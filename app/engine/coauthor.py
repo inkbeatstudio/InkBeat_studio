@@ -207,3 +207,61 @@ def infill(dst: Path, tracks: list, bpb: float, from_bar: int, to_bar: int, targ
         if progress:
             progress(1.0)
         return res
+
+
+SCALES = {"major": (0, 2, 4, 5, 7, 9, 11), "minor": (0, 2, 3, 5, 7, 8, 10)}
+
+
+def melody_score(notes: list, bpb: float, bars: int, tonic: int, mode: str) -> float:
+    if len(notes) < 3:
+        return 0.0
+    ns = sorted(notes)
+    pcs = {(tonic + x) % 12 for x in SCALES.get(mode, SCALES["minor"])}
+    ps = [n[2] for n in ns]
+    in_key = sum(1 for p in ps if p % 12 in pcs) / len(ps)
+    span = max(ps) - min(ps)
+    rng = 1.0 if 7 <= span <= 16 else max(0.0, 1 - abs(span - (7 if span < 7 else 16)) / 8)
+    iv = [abs(b - a) for a, b in zip(ps, ps[1:])]
+    steps = sum(1 for x in iv if x <= 2) / len(iv)
+    leaps = sum(1 for x in iv if x > 9) / len(iv)
+    motion = max(0.0, 1 - abs(steps - 0.62) / 0.62) * (1 - min(1.0, 3 * leaps))
+    same = sum(1 for x in iv if x == 0) / len(iv)
+    motion *= 1 - max(0.0, same - 0.35)
+    durs = {round(n[1] * 4) for n in ns}
+    rhythm = min(1.0, len(durs) / 3)
+    per_bar = len(ns) / max(1, bars)
+    dens = 1.0 if 2 <= per_bar <= 8 else max(0.0, 1 - abs(per_bar - (2 if per_bar < 2 else 8)) / 6)
+    half = bars // 2 * bpb
+    a = {(round(n[0] % half, 2), n[2]) for n in ns if n[0] < half} if half else set()
+    b = {(round(n[0] % half, 2), n[2]) for n in ns if n[0] >= half} if half else set()
+    sim = len(a & b) / max(1, len(a | b))
+    hook = 1.0 - abs(sim - 0.5) * 1.2
+    ends = 1.0 if ps[-1] % 12 in {tonic % 12, (tonic + (3 if mode == "minor" else 4)) % 12, (tonic + 7) % 12} else 0.6
+    return round(0.3 * in_key + 0.12 * rng + 0.2 * motion + 0.1 * rhythm + 0.1 * dens + 0.12 * max(0.0, hook) + 0.06 * ends, 4)
+
+
+MELODY_OK = 0.75
+
+
+def improve_melody(dst: Path, tracks: list, lead: str, bpb: float, from_bar: int, to_bar: int, tonic: int, mode: str, variants: int = 2,
+                   seed: int | None = None, progress=None) -> dict:
+    lead = str(lead)
+    bars = to_bar - from_bar
+    base = from_bar * bpb
+    orig = next((t for t in tracks if str(t["id"]) == lead), None)
+    if orig is None:
+        return {"notes": [], "score": 0.0}
+    cur = [[n[0] - base, n[1], n[2], n[3]] for n in orig["notes"] if base - 1e-6 <= n[0] < to_bar * bpb - 1e-6]
+    rnd = random.Random(seed)
+    best, tried = None, []
+    for k in range(max(1, variants)):
+        sub = (lambda f, k=k: progress((k + f) / max(1, variants))) if progress else None
+        res = infill(dst, tracks, bpb, from_bar, to_bar, [lead], seed=rnd.randrange(1 << 30), temperature=0.95 + 0.1 * k, progress=sub)
+        ns = [[n[0] - base, n[1], n[2], n[3]] for n in res.get(lead, [])]
+        sc = melody_score(ns, bpb, bars, tonic, mode)
+        tried.append(sc)
+        if best is None or sc > best[0]:
+            best = (sc, ns)
+        if sc >= MELODY_OK:
+            break
+    return {"notes": best[1], "score": best[0], "tried": tried, "original": melody_score(cur, bpb, bars, tonic, mode), "bars": bars}

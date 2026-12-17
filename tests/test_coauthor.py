@@ -200,3 +200,45 @@ def test_coauthor_endpoint_and_ui(tmp_path, monkeypatch):
     assert idx.index("/ui/create.js") < idx.index("/ui/coauthor.js")
     notices = (ROOT / "THIRD_PARTY_NOTICES.txt").read_text(encoding="utf-8")
     assert "Composer's Assistant" in notices
+
+
+def test_melody_score_prefers_singable_lines():
+    from app.engine.coauthor import melody_score
+
+    good = [[i * 0.5, 0.5 if i % 3 else 1.0, p, 90] for i, p in enumerate([69, 71, 72, 74, 72, 71, 69, 67, 69, 71, 72, 74, 72, 71, 69, 69])]
+    flat = [[i * 0.5, 0.5, 60, 90] for i in range(16)]
+    wild = [[i * 0.5, 0.5, p, 90] for i, p in enumerate([40, 90, 41, 88, 43, 86, 61, 70, 42, 91, 44, 85, 40, 90, 61, 70])]
+    a, b, c = (melody_score(x, 4, 2, 9, "minor") for x in (good, flat, wild))
+    assert a > b and a > c and a > 0.75
+    assert melody_score([[0, 1, 60, 90]], 4, 1, 0, "major") == 0.0
+
+
+def test_improve_melody_endpoint_and_ui(tmp_path, monkeypatch):
+    from app.engine import coauthor as CO
+    from app.engine import extra_models as XM
+    from app.engine import extras as X
+    from app.server import app
+
+    calls = []
+    monkeypatch.setattr(CO, "infill", lambda dst, tracks, bpb, a, b, targets, **kw: calls.append(kw.get("temperature")) or {targets[0]: [[a * bpb + i * 0.5, 0.5, 60 + (i % 5), 90] for i in range(8)]})
+    res = CO.improve_melody(tmp_path, [{"id": "l", "program": 80, "drums": False, "notes": [[16, 1, 64, 90]]}], "l", 4, 4, 6, 0, "major", variants=3, seed=1)
+    assert res["notes"] and min(n[0] for n in res["notes"]) == 0 and 1 <= len(calls) <= 3 and res["original"] == 0.0
+    pid = X.create_empty("Мелодія", 120, 4, 0, "major", 4)
+    c = app.test_client()
+    c.get("/", headers=HOST)
+    monkeypatch.setattr(XM, "path", lambda k: tmp_path)
+    body = {"tracks": [{"id": "l", "program": 80, "notes": [[16, 1, 64, 90]]}], "lead": "l", "from_bar": 4, "to_bar": 30, "bpb": 4}
+    assert c.post(f"/api/project/{pid}/coauthor_melody", json=body, headers=OWN).status_code == 400
+    job = c.post(f"/api/project/{pid}/coauthor_melody", json=dict(body, to_bar=6), headers=OWN).get_json()["job"]
+    import time
+
+    for _ in range(100):
+        j = c.get(f"/api/process/{job}", headers=OWN).get_json()
+        if j["status"] != "running":
+            break
+        time.sleep(0.05)
+    assert j["status"] == "done" and j["result"]["notes"]
+    js = (ROOT / "app" / "ui" / "coauthor.js").read_text(encoding="utf-8")
+    assert "coauthor_melody" in js and "coaLeadAndChorus" in js
+    flow = (ROOT / "app" / "ui" / "songflow.js").read_text(encoding="utf-8")
+    assert 'data-pc="melody"' in flow and "coaImproveMelody(b)" in flow

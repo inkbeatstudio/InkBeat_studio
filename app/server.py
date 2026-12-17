@@ -1676,6 +1676,38 @@ def project_coauthor(pid):
     return _bg(run)
 
 
+@app.post("/api/project/<pid>/coauthor_melody")
+def project_coauthor_melody(pid):
+    from .engine import coauthor as CO
+    from .engine import extra_models as XM
+
+    _pdir(pid)
+    data = request.get_json(force=True, silent=True) or {}
+    dst = XM.path("coauthor")
+    if dst is None:
+        return jsonify({"error": "Потрібен модуль «Співавтор: дописати ноти». Встановіть його в Налаштування → Додаткові модулі."}), 400
+    tracks = []
+    for t in (data.get("tracks") or [])[:24]:
+        if isinstance(t, dict) and t.get("id") not in (None, ""):
+            ns = []
+            for n in (t.get("notes") or [])[:20000]:
+                try:
+                    ns.append([float(n[0]), float(n[1]), int(n[2]), int(n[3] or 90)])
+                except (TypeError, ValueError, IndexError):
+                    continue
+            tracks.append({"id": str(t["id"]), "program": int(t.get("program") or 0), "drums": bool(t.get("drums")), "notes": ns})
+    lead = str(data.get("lead") or "")
+    a, b = int(data.get("from_bar") or 0), int(data.get("to_bar") or 0)
+    if not any(t["id"] == lead for t in tracks) or b <= a or b - a > 16:
+        return jsonify({"error": "Не знайдено мелодії приспіву."}), 400
+
+    def run(progress):
+        return CO.improve_melody(dst, tracks, lead, float(data.get("bpb") or 4), a, b, int(data.get("tonic") or 0), str(data.get("mode") or "minor"),
+                                 variants=max(1, min(3, int(data.get("variants") or 2))), progress=progress)
+
+    return _bg(run)
+
+
 @app.post("/api/project/<pid>/accomp_abc")
 def project_accomp_abc(pid):
     from .engine.arranger import accomp as AC
