@@ -31,6 +31,7 @@
 - `for f in app/ui/*.js; do node --check $f; done`
 - `python3 tools/music_benchmark.py --seeds 100` — порівняти з `docs/benchmark/` і не допустити регресій різноманітності чи помилок валідації.
 - Якщо змінено `native/`, `dsp.js`, `sfui.js` або `native.js`: `cmake -S native -B /tmp/ibn_build -G Ninja && ninja -C /tmp/ibn_build && /tmp/ibn_build/inkbeat-core-tests`, потім `python3 tools/native_parity.py --bin /tmp/ibn_build/inkbeat-render` — усі випадки мають проходити.
+- Якщо змінено розбір пісні (`project.py`, `rhythm.py`, `harmony.py`, `drums.py`, `drumnet.py`, `transcribe.py`, `cleanup.py`, `structure.py`): `INKBEAT_NATIVE_BIN=/tmp/ibn_build/inkbeat-render python3 tools/analysis_bench.py --songs 12 --compare docs/benchmark/analysis_stems_3.80.0.json` — без регресій.
 - Пошук коментарів і заборонених назв у змінених файлах.
 
 ## Архітектура коротко

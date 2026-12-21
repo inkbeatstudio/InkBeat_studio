@@ -121,7 +121,15 @@ def plan(req: dict) -> dict:
     ppq = K.PPQ
     bar = bpb * ppq
     sections = [{**s, "start_tick": s["start_bar"] * bar, "end_tick": (s["start_bar"] + s["bars"]) * bar} for s in secs]
-    chords = H.build_chords(secs, prof, r["tonic"], r["mode"], bpb, ppq, rng, req.get("locked_chords"))
+    locked = req.get("locked_chords")
+    rf = req.get("reference")
+    if not locked and isinstance(rf, dict) and rf.get("chords"):
+        from . import reference as REF
+
+        locked = REF.locked_chords(rf, bpb, ppq, bars)
+        for c in locked or []:
+            c["section"] = next((x["id"] for x in secs if x["start_bar"] * bar <= c["start_tick"] < (x["start_bar"] + x["bars"]) * bar), secs[-1]["id"])
+    chords = H.build_chords(secs, prof, r["tonic"], r["mode"], bpb, ppq, rng, locked)
     total = bars * bar
     spec = {"schema_version": K.SCHEMA_VERSION, "engine": K.ENGINE_VERSION, "title": r["title"], "seed": r["seed"], "prompt": r["prompt"],
             "genre": r["profile_id"], "genre_name": prof["name"], "arch": prof["arch"], "form_variant": want, "bpm": r["bpm"], "meter": {"numerator": bpb, "denominator": 4},
@@ -520,6 +528,12 @@ def generate(req: dict) -> dict:
                        "fx": MP.chain(r, prof["arch"], inst), "mix": {"vol": mix["vol"], "pan": mix["pan"]},
                        "sends": {"bus_rev": mix["rev"], "bus_dly": mix["dly"]}, "automation": MP.automation(spec, r, prof["arch"], prof.get(r) if r in ("bass", "chords", "lead") else None), "glide": r == "bass" and str(prof["bass"]).startswith("808")})
     spec["tracks"] = tracks
+    if isinstance(req.get("reference"), dict):
+        from . import reference as REF
+
+        REF.apply(spec, req["reference"])
+        spec["tracks"] = [t for t in spec["tracks"] if t["notes"]]
+        spec["reference"] = {"title": str(req["reference"].get("title") or "")[:120]}
     spec["buses"] = MP.buses(prof["arch"])
     spec["master_fx"] = MP.master()
     spec["warnings"] = K.validate(spec)

@@ -86,7 +86,7 @@ def detect_key(chroma: np.ndarray, bass_chroma: np.ndarray | None = None) -> dic
     second = results[1][0]
     return {"tonic": t, "mode": mode, "name": f"{NOTE_NAMES[t]} {mode}",
             "confidence": float(np.clip((r - second) * 5 + r * 0.5, 0, 1)),
-            "alternatives": [f"{NOTE_NAMES[x[1]]} {x[2]}" for x in results[1:3]]}
+            "alternatives": [f"{NOTE_NAMES[x[1]]} {x[2]}" for x in results[1:ALT_N]]}
 
 
 def beat_sync(feat: np.ndarray, beat_frames: np.ndarray, aggregate=np.mean) -> np.ndarray:
@@ -97,6 +97,59 @@ def beat_sync(feat: np.ndarray, beat_frames: np.ndarray, aggregate=np.mean) -> n
     if out.shape[1] < len(beat_frames):
         out = np.pad(out, ((0, 0), (0, len(beat_frames) - out.shape[1])), mode="edge")
     return out[:, : len(beat_frames)]
+
+
+ALT_N = 4
+MAJ_DEG = {0: "", 2: "m", 4: "m", 5: "", 7: "", 9: "m", 11: "dim"}
+MIN_DEG = {0: "m", 2: "dim", 3: "", 5: "m", 7: "m", 8: "", 10: ""}
+MINOR_KINDS = ("m", "m7", "m9", "m6")
+MAJOR_KINDS = ("", "maj7", "7", "6", "sus2", "sus4", "add9", "maj9")
+
+
+def key_fit(tonic: int, mode: str, segs: list[dict]) -> float:
+    real = [x for x in segs if x["label"] != "N" and x.get("root") is not None]
+    if not real:
+        return 0.0
+    deg = MAJ_DEG if mode == "major" else MIN_DEG
+    tk = MAJOR_KINDS if mode == "major" else MINOR_KINDS
+    total = sum(x["end_beat"] - x["start_beat"] for x in real) + 1e-9
+    dia = home = 0.0
+    for x in real:
+        d = x["end_beat"] - x["start_beat"]
+        iv = (int(x["root"]) - tonic) % 12
+        k = x.get("kind") or ""
+        if iv in deg:
+            want = deg[iv]
+            dia += d * (1.0 if (want == "m") == (k in MINOR_KINDS) or (iv == 7 and mode == "minor" and k in ("", "7")) else 0.4)
+        if iv == 0 and k in tk:
+            home += d
+    sc = 0.5 * dia / total + home / total
+    if real[0]["root"] == tonic and (real[0].get("kind") or "") in tk:
+        sc += 0.08
+    if real[-1]["root"] == tonic and (real[-1].get("kind") or "") in tk:
+        sc += 0.06
+    return sc
+
+
+def vote_key(key: dict, segs: list[dict], margin: float = 0.06) -> dict:
+    names = [key["name"]] + list(key.get("alternatives") or [])
+    cands = []
+    for n in names:
+        parts = n.split()
+        if len(parts) == 2 and parts[0] in NOTE_NAMES and parts[1] in ("major", "minor"):
+            c = (NOTE_NAMES.index(parts[0]), parts[1])
+            if c not in cands:
+                cands.append(c)
+    if len(cands) < 2:
+        return key
+    base = key_fit(cands[0][0], cands[0][1], segs)
+    best = max(cands[1:], key=lambda c: key_fit(c[0], c[1], segs))
+    if key_fit(best[0], best[1], segs) <= base + margin:
+        return key
+    t, m = best
+    new = dict(key)
+    new.update(tonic=t, mode=m, name=f"{NOTE_NAMES[t]} {m}", alternatives=[x for x in names if x != f"{NOTE_NAMES[t]} {m}"][:3])
+    return new
 
 
 def refine_key_with_chords(key: dict, segs: list[dict]) -> dict:

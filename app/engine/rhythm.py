@@ -4,6 +4,8 @@ import numpy as np
 import librosa
 
 HOP = 256
+DOUBLE_RATIO = 0.8
+DOUBLE_MAX = 160
 
 
 def onset_envelope(y: np.ndarray, sr: int, low_only: bool = False) -> np.ndarray:
@@ -34,15 +36,32 @@ def _grid_score(env: np.ndarray, fps: float, bpm: float, phase: float, subdiv: i
     return float(np.sum(vals * w) / len(idx))
 
 
+def _at(env: np.ndarray, fps: float, bpm: float, phase: float) -> np.ndarray:
+    period = 60.0 / bpm
+    n = len(env)
+    t = phase + period * np.arange(int((n / fps - phase) / period))
+    idx = np.round(t * fps).astype(int)
+    idx = idx[(idx >= 1) & (idx < n - 1)]
+    return np.maximum(np.maximum(env[idx], env[idx - 1]), env[idx + 1]) if len(idx) else np.zeros(1)
+
+
+def half_ratio(env: np.ndarray, fps: float, bpm: float, phase: float) -> float:
+    on = _at(env, fps, bpm, phase)
+    off = _at(env, fps, bpm, phase + 30.0 / bpm)
+    return float(np.mean(off) / (np.mean(on) + 1e-9))
+
+
 def estimate_grid(perc: np.ndarray, sr: int, bpm_hint: float | None = None) -> dict:
     env = onset_envelope(perc, sr)
     fps = sr / HOP
+    lib_t0 = 0.0
     if bpm_hint:
         cand = [bpm_hint]
     else:
         tempo, beats = librosa.beat.beat_track(onset_envelope=env, sr=sr, hop_length=HOP, units="time",
                                                start_bpm=110, tightness=120)
         t0 = float(np.atleast_1d(tempo)[0])
+        lib_t0 = t0
         cand = [t0]
         if len(beats) > 8:
             d = np.diff(beats)
@@ -76,6 +95,15 @@ def estimate_grid(perc: np.ndarray, sr: int, bpm_hint: float | None = None) -> d
                 if s * pref > top[0]:
                     top = (s * pref, b, p)
         _, bpm, ph = top
+    if not bpm_hint:
+        for _ in range(2):
+            lib_double = abs(lib_t0 / (bpm * 2) - 1) < 0.04
+            if bpm * 2 > DOUBLE_MAX:
+                break
+            if half_ratio(env, fps, bpm, ph) < DOUBLE_RATIO and not lib_double:
+                break
+            bpm = bpm * 2
+            ph = ph % (60.0 / bpm)
     r = round(bpm)
     if abs(bpm - r) < 0.12 and not bpm_hint:
         best_ph = max(np.arange(ph - 0.015, ph + 0.015, 0.001), key=lambda p: _grid_score(env, fps, r, p))

@@ -3,8 +3,8 @@ const TASTE = { asked: new Set() };
 function tasteRated() {
   try { return JSON.parse(localStorage.getItem("inkbeat.taste.rated") || "{}"); } catch (e) { return {}; }
 }
-function tasteAsk(pid) {
-  if (!pid || TASTE.asked.has(pid) || tasteRated()[pid] != null) return;
+function tasteAsk(pid, force) {
+  if (!pid || (!force && (TASTE.asked.has(pid) || tasteRated()[pid] != null))) return;
   TASTE.asked.add(pid);
   let el = document.getElementById("taste-pill");
   if (el) el.remove();
@@ -26,8 +26,16 @@ function tasteAsk(pid) {
       toast(j.need ? `${tr("Дякую! Ще")} ${j.need} ${tr("оцінки — і програма почне враховувати ваш смак.")}` : tr("Дякую! Програма врахує це під час наступних композицій."));
     } catch (e) { toast(e.message, true); }
   });
-  setTimeout(() => { if (el.isConnected) el.remove(); }, 45000);
+  if (!force) setTimeout(() => { if (el.isConnected) el.remove(); }, 90000);
 }
+(function tasteMenu() {
+  if (typeof MENUS === "undefined" || !MENUS["Інструменти"]) return;
+  const tools = MENUS["Інструменти"];
+  MENUS["Інструменти"] = () => tools().concat([["Оцінити цю композицію 👍 / 👎", () => {
+    if (!S.pid || !S.mix || !S.mix.arr) return toast(tr("Оцінювати можна композиції, створені кнопкою «Створити інструментал»."), true);
+    tasteAsk(S.pid, true);
+  }]]);
+})();
 (function tasteHook() {
   const open = openProject;
   openProject = async function(pid) {

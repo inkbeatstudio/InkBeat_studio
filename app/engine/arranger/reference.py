@@ -1,0 +1,301 @@
+from __future__ import annotations
+
+from collections import Counter
+from pathlib import Path
+
+import numpy as np
+
+from . import contracts as K
+from . import profiles as PR
+from . import theory as T
+
+KIND_ROLES = {"drums": ("drums",), "percussion": ("perc",), "bass": ("bass",), "piano": ("chords",), "guitar": ("chords",),
+              "synth": ("arp", "pad"), "strings": ("pad", "counter"), "pad": ("pad",), "brass": ("counter",), "woodwinds": ("counter",),
+              "vocals": ("lead",), "backing": (), "other": ("arp", "pad"), "fx": ("fx",)}
+SEC_KIND = {"intro": "intro", "verse": "verse", "prechorus": "prechorus", "chorus": "chorus", "bridge": "bridge", "outro": "outro",
+            "inst": "breakdown", "drop": "drop", "build": "build", "breakdown": "breakdown", "postchorus": "postchorus"}
+KICK, SNARE, HAT = (35, 36), (37, 38, 39, 40), (42, 44, 46)
+
+
+def _rms_db(y: np.ndarray, sr: int, a: float, b: float) -> float:
+    i, j = max(0, int(a * sr)), max(0, int(b * sr))
+    seg = y[i:j]
+    if len(seg) < 32:
+        return -120.0
+    return float(20 * np.log10(np.sqrt(np.mean(seg.astype(np.float64) ** 2)) + 1e-9))
+
+
+def _cls(pitch: int) -> int | None:
+    if pitch in KICK:
+        return 36
+    if pitch in SNARE:
+        return 39 if pitch == 39 else 38
+    if pitch in HAT:
+        return 46 if pitch == 46 else 42
+    return None
+
+
+def analyse(pid: str) -> dict:
+    from .. import project as P
+
+    pdir = P.workspace() / pid
+    p = P.load_project(pid)
+    b = P.build(pid)
+    tm = b["timing"]
+    bpb = int(tm["bpb"])
+    per = float(tm["period"])
+    pad = float(tm["pad"])
+    secs_b = [s for s in b["sections"] if s["end"] > s["start"]]
+    if not secs_b:
+        raise ValueError("У розібраній пісні не знайдено структури.")
+    s0 = float(secs_b[0]["start"])
+    to_t = lambda beat: beat * per - pad
+    import soundfile as sf
+
+    def load(name):
+        f = pdir / "preview" / f"{name}.wav"
+        if not f.exists():
+            return None, 1
+        y, sr = sf.read(str(f), dtype="float32", always_2d=True)
+        return y.mean(1), sr
+
+    mix, msr = load("_mix")
+    sections = []
+    for s in secs_b:
+        bars = max(1, int(round((s["end"] - s["start"]) / bpb)))
+        kind = SEC_KIND.get(str(s.get("kind")), "verse")
+        db = _rms_db(mix, msr, to_t(s["start"]), to_t(s["end"])) if mix is not None else -20.0
+        sections.append({"kind": kind, "bars": bars, "db": db, "start": float(s["start"]), "end": float(s["end"]), "roles": []})
+    dbs = [s["db"] for s in sections]
+    lo, hi = min(dbs), max(dbs)
+    for s in sections:
+        e = 0.35 + 0.65 * ((s["db"] - lo) / (hi - lo) if hi - lo > 1.0 else 0.7)
+        if s["kind"] == "breakdown" and e > 0.75:
+            s["kind"] = "verse"
+        s["energy"] = round(max(0.2, min(1.0, e)), 3)
+    kinds = Counter()
+    for t in p["tracks"]:
+        if t.get("drum_part") or t.get("role") == "skip" and t.get("kind") != "vocals":
+            continue
+        y, sr = load(t["id"])
+        if y is None:
+            continue
+        lv = [_rms_db(y, sr, to_t(s["start"]), to_t(s["end"])) for s in sections]
+        top = max(lv)
+        mix_top = max(dbs)
+        if top < mix_top - 30:
+            continue
+        kinds[t["kind"]] += 1
+        for s, v in zip(sections, lv):
+            if v > top - 16 and v > mix_top - 36:
+                s["roles"] += list(KIND_ROLES.get(t["kind"], ()))
+    known = sorted({r for k in kinds for r in KIND_ROLES.get(k, ())})
+    for s in sections:
+        s["roles"] = sorted(set(s["roles"]))
+    steps = 4 * bpb
+    pats = []
+    drums = [n for t in b["tracks"] if t["is_drums"] and t.get("enabled", True) for n in t["notes"]]
+    for s in sections:
+        bars = {}
+        for n in drums:
+            c = _cls(int(n[2]))
+            if c is None or not (s["start"] <= n[0] < s["end"]):
+                continue
+            rel = n[0] - s["start"]
+            bi, st = int(rel // bpb), int(round((rel % bpb) * 4))
+            if st >= steps:
+                bi, st = bi + 1, 0
+            bars.setdefault(bi, {})[(st, c)] = max(bars.get(bi, {}).get((st, c), 0), int(n[3]))
+        full = [v for k, v in bars.items() if k < s["bars"] - 1 and v]
+        if not full:
+            pats.append(None)
+            continue
+        cnt = Counter(tuple(sorted(v)) for v in full)
+        best, _ = cnt.most_common(1)[0]
+        vel = {}
+        for v in full:
+            for k, x in v.items():
+                vel.setdefault(k, []).append(x)
+        pats.append([[st, c, int(np.median(vel[(st, c)]))] for st, c in best])
+    chords = []
+    for c in b["chords"]:
+        if c["label"] == "N" or c.get("root") is None or c["end"] <= s0:
+            continue
+        a, e = max(0.0, c["start"] - s0), c["end"] - s0
+        chords.append([round(a, 3), round(e, 3), int(c["root"]) % 12, str(c.get("kind") or "")])
+    key = b["key"]
+    return {"pid": pid, "title": p.get("title") or pid, "bpm": round(float(tm["bpm"]), 2), "bpb": bpb,
+            "key": {"tonic": int(key["tonic"]) % 12, "mode": key["mode"] if key["mode"] in ("major", "minor") else "minor"},
+            "sections": [{k: s[k] for k in ("kind", "bars", "energy", "roles")} for s in sections], "roles": known,
+            "kinds": dict(kinds), "drums": pats, "chords": chords, "seconds": round(sum(s["bars"] for s in sections) * bpb * per, 1)}
+
+
+def _feel(ref: dict) -> dict:
+    four = half = rolls = 0
+    n = 0
+    for pat in ref.get("drums") or []:
+        if not pat:
+            continue
+        n += 1
+        kicks = {st for st, c, _ in pat if c == 36}
+        snares = {st for st, c, _ in pat if c in (38, 39)}
+        hats = [st for st, c, _ in pat if c in (42, 46)]
+        four += int({0, 4, 8, 12} <= kicks)
+        half += int(snares == {8} or snares == {8, 24})
+        rolls += int(len(hats) >= 12)
+    n = max(1, n)
+    return {"four": four / n, "half": half / n, "rolls": rolls / n}
+
+
+def guess_genres(ref: dict, top: int = 5) -> list[str]:
+    bpm = float(ref["bpm"])
+    f = _feel(ref)
+    kinds = ref.get("kinds") or {}
+    scores = []
+    for pid, prof in PR.PROFILES.items():
+        lo, hi = prof["bpm"]
+        fit = min(abs(bpm * m - min(max(bpm * m, lo), hi)) for m in (1, 2, 0.5))
+        s = -fit / 6.0
+        if abs(bpm - min(max(bpm, lo), hi)) < 0.5:
+            s += 0.5
+        a = prof["arch"]
+        if a in ("house", "techno", "trance"):
+            s += 2.0 * f["four"] - 1.0
+        if a == "trap":
+            s += 1.2 * f["half"] + 1.2 * f["rolls"] - 0.6
+        if a == "rock":
+            s += 2.0 if kinds.get("guitar") else -1.0
+        if a in ("ballad", "cine"):
+            s += 0.8 if (kinds.get("piano") or kinds.get("strings")) and not kinds.get("drums") else -0.4
+        if a == "dnb":
+            s += 0.5 if bpm > 160 or bpm * 2 > 160 and bpm < 95 else -1.0
+        if a == "pop" and kinds.get("vocals"):
+            s += 0.3
+        scores.append((round(s, 3), pid))
+    scores.sort(key=lambda x: -x[0])
+    return [p for _, p in scores[:top]]
+
+
+def request(ref: dict, genre: str | None = None, seed: int | None = None, keep_chords: bool = True, keep_drums: bool = True,
+            keep_tempo: bool = True, keep_key: bool = True, melody: bool = True, quality: str = "studio") -> dict:
+    prof_id = genre if genre in PR.PROFILES else guess_genres(ref, 1)[0]
+    bpb = int(ref["bpb"]) if int(ref["bpb"]) in K.METERS else 4
+    bpm = float(ref["bpm"])
+    lo, hi = K.LIMITS["bpm"]
+    while bpm > hi:
+        bpm /= 2
+    while bpm < lo:
+        bpm *= 2
+    lo_g, hi_g = PR.get(prof_id)["bpm"]
+    f = 2 if not (lo_g - 6 <= bpm <= hi_g + 6) and lo_g - 6 <= bpm * 2 <= min(hi, hi_g + 6) else 1
+    bpm *= f
+    names = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
+    req = {"profile": prof_id, "meter": [bpb, 4], "modulate": False, "quality": quality,
+           "sections_exact": [{"kind": s["kind"], "bars": int(s["bars"]) * f, "energy": s["energy"]} for s in ref["sections"]][:40],
+           "title": f"За зразком: {ref.get('title') or ''}".strip()[: K.LIMITS["title"]]}
+    if keep_tempo:
+        req["bpm"] = round(bpm, 2)
+    if keep_key:
+        req["key"] = f"{names[ref['key']['tonic']]} {ref['key']['mode']}"
+    if seed is not None:
+        req["seed"] = int(seed)
+    roles = set(ref.get("roles") or [])
+    exclude = [r for r in ("perc", "counter") if roles and r not in roles]
+    if not melody:
+        exclude.append("lead")
+    if exclude:
+        req["exclude"] = exclude
+    drums = ref["drums"] if keep_drums else None
+    chords = ref["chords"] if keep_chords and keep_key else None
+    if f == 2:
+        drums = [[[st * 2, c, v] for st, c, v in p] if p else None for p in drums] if drums else drums
+        chords = [[a * 2, e * 2, r, k] for a, e, r, k in chords] if chords else chords
+    req["reference"] = {"sections": [s["roles"] for s in ref["sections"]], "roles": sorted(roles), "drums": drums, "pat_bars": f,
+                        "chords": chords, "melody": bool(melody)}
+    return req
+
+
+def locked_chords(rf: dict, bpb: int, ppq: int, total_bars: int) -> list | None:
+    raw = rf.get("chords")
+    if not raw:
+        return None
+    end = total_bars * bpb * ppq
+    out, prev = [], None
+    for a, e, root, kind in raw:
+        st = int(round(a * 2)) * ppq // 2
+        en = min(end, int(round(e * 2)) * ppq // 2)
+        if en - st < ppq or st >= end:
+            continue
+        q = kind if kind in T.QUALITY else ("m" if kind.startswith("m") and not kind.startswith("maj") else "")
+        if out and out[-1]["root"] == root and out[-1]["quality"] == q:
+            out[-1]["end_tick"] = en
+            continue
+        if out and st > out[-1]["end_tick"]:
+            out[-1]["end_tick"] = st
+        if out and st < out[-1]["end_tick"]:
+            st = out[-1]["end_tick"]
+        out.append({"start_tick": st, "end_tick": en, "root": int(root) % 12, "quality": q})
+    if len(out) < 2:
+        return None
+    if out[0]["start_tick"] > 0:
+        out[0]["start_tick"] = 0
+    out[-1]["end_tick"] = end
+    for c in out:
+        c["voicing"] = T.voice(c["root"], c["quality"], prev, 53, 77, 4)
+        prev = c["voicing"]
+        c["label"], c["kind"] = T.chord_label(c["root"], c["quality"])
+    return out
+
+
+def fit_chords(spec: dict, chords: list) -> list:
+    secs = spec["sections"]
+    for c in chords:
+        s = next((s for s in secs if s["start_tick"] <= c["start_tick"] < s["end_tick"]), secs[-1])
+        c["section"] = s["id"]
+    return chords
+
+
+def apply(spec: dict, rf: dict) -> None:
+    ppq = spec["ppq"]
+    bpb = spec["meter"]["numerator"]
+    bar = bpb * ppq
+    s16 = ppq // 4
+    known = set(rf.get("roles") or [])
+    act = rf.get("sections") or []
+    for t in spec["tracks"]:
+        r = t["role"]
+        if r in ("drums", "fx") or r not in known:
+            continue
+        if r == "lead" and not rf.get("melody", True):
+            continue
+        keep = []
+        for n in t["notes"]:
+            i = next((k for k, s in enumerate(spec["sections"]) if s["start_tick"] <= n["start_tick"] < s["end_tick"]), None)
+            if i is None or i >= len(act) or r in act[i]:
+                keep.append(n)
+        t["notes"] = keep
+    pats = rf.get("drums")
+    dr = next((t for t in spec["tracks"] if t["role"] == "drums"), None)
+    if not pats or dr is None or spec.get("virtual_meter"):
+        return
+    core = set(KICK) | set(SNARE) | set(HAT)
+    notes = list(dr["notes"])
+    out = []
+    span = max(1, int(rf.get("pat_bars") or 1))
+    period = span * bar
+    for i, s in enumerate(spec["sections"]):
+        pat = pats[i] if i < len(pats) else None
+        body_end = s["end_tick"] - bar
+        if not pat or body_end <= s["start_tick"]:
+            continue
+        notes = [n for n in notes if not (s["start_tick"] <= n["start_tick"] < body_end and n["pitch"] in core)]
+        for b0 in range(s["start_tick"], body_end, period):
+            for st, c, v in pat:
+                t0 = b0 + st * s16
+                if st >= 4 * bpb * span or t0 >= body_end:
+                    continue
+                out.append({"start_tick": t0, "duration_tick": s16, "pitch": int(c), "velocity": max(30, min(127, int(v)))})
+    allnotes = sorted(notes + out, key=lambda n: (n["start_tick"], n["pitch"]))
+    for i, n in enumerate(allnotes):
+        n["id"] = f"{dr['id']}_{i}"
+    dr["notes"] = allnotes

@@ -96,14 +96,29 @@ def transcribe_drums(y: np.ndarray, sr: int, sensitivity: float = 0.5) -> list[d
 
     tol = int(0.03 * fps)
     W = max(4, int(0.04 * fps))
+    broad = flux["low"] + flux["lowmid"] + 0.5 * flux["mid"]
+    back = int(0.11 * fps)
+
+    def kick_start(i):
+        lo = max(0, i - back)
+        seg = broad[lo: i + 1]
+        if len(seg) < 2 or seg.max() <= 0:
+            return i
+        thr_k = 0.12 * float(broad[max(0, i - 2): i + 3].max() + 1e-9)
+        j = i
+        while j > lo and broad[j - 1] > thr_k:
+            j -= 1
+        return j
     events = []
     kick_set = []
     for i in kicks:
         r = rise("low", i)
         if r < 1.6 or lin["low"][i: i + W].max() < 0.12:
             continue
+        v = peak_val(lin["low"], i)
+        i = kick_start(i)
         kick_set.append(i)
-        events.append((i, GM["kick"], peak_val(lin["low"], i)))
+        events.append((i, GM["kick"], v))
     kick_arr = np.array(kick_set, dtype=int)
 
     snare_set = []
@@ -167,3 +182,38 @@ def _centroid(S, freqs, i, lo, hi):
     m = (freqs >= lo) & (freqs < hi)
     seg = S[m, i: i + 4].sum(axis=1)
     return float((freqs[m] * seg).sum() / (seg.sum() + 1e-12))
+
+
+SNAP_BANDS = {36: (30, 300), 35: (30, 300), 45: (60, 400), 47: (60, 500), 50: (80, 700)}
+
+
+def snap_onsets(events: list[dict], y: np.ndarray, sr: int, back: float = 0.12, ahead: float = 0.015) -> list[dict]:
+    if not events or y is None or len(y) < sr // 8:
+        return events
+    y = np.asarray(y, np.float32)
+    if y.ndim > 1:
+        y = y.mean(0)
+    S = np.abs(librosa.stft(y, n_fft=1024, hop_length=HOP)) ** 2
+    freqs = librosa.fft_frequencies(sr=sr, n_fft=1024)
+    fps = sr / HOP
+    cache = {}
+    out = []
+    for e in events:
+        band = SNAP_BANDS.get(int(e["note"]))
+        if band is None:
+            out.append(e)
+            continue
+        if band not in cache:
+            b = np.log1p(100 * np.sqrt(_band(S, freqs, *band) / (np.percentile(_band(S, freqs, *band), 99.5) + 1e-12)))
+            cache[band] = _flux(b, 2)
+        f = cache[band]
+        i = int(round(e["t"] * fps))
+        a, z = max(0, i - int(back * fps)), min(len(f), i + int(ahead * fps) + 1)
+        if z - a < 2:
+            out.append(e)
+            continue
+        j = a + int(np.argmax(f[a:z]))
+        if f[j] > 0.25 * (f[a:z].max() + 1e-9) and f[j] > 0:
+            e = dict(e, t=float(j * HOP / sr))
+        out.append(e)
+    return out

@@ -15,7 +15,7 @@ from . import cleanup, drums, harmony, midi_export, rhythm, samples, separation,
 from .jsonio import read_json, write_json
 from .transcribe import Note, Transcriber
 
-VERSION = "3.79.0"
+VERSION = "3.80.0"
 ANALYSIS_SR = 22050
 
 GRIDS = {"off": 0, "1/4": 1.0, "1/8": 0.5, "1/16": 0.25, "1/32": 0.125, "1/8T": 1 / 3, "1/16T": 1 / 6}
@@ -254,7 +254,7 @@ def analyze(job: Job) -> str:
         save_wav(pdir / "preview" / f"{tid}.wav", to_mono_sr(y, sr)[None], ANALYSIS_SR, "PCM_16")
         tracks.append({"id": tid, "kind": kinds[k], "name": title_k, "role": role, "program": program,
                        "color": color, "source": k, "level_db": round(float(level_db), 1),
-                       "quiet": bool(level_db < -26)})
+                       "quiet": bool(level_db < -26), "separated": bool(mix_mode or " → " in str(fnames.get(k, "")))})
         if level_db < -26:
             job.say(f"Доріжка «{title_k}» дуже тиха ({level_db:.0f} дБ) — MIDI для неї вимкнено за замовчуванням.")
     save_wav(pdir / "preview" / "_mix.wav", to_mono_sr(mix, sr)[None], ANALYSIS_SR, "PCM_16")
@@ -325,7 +325,7 @@ def analyze(job: Job) -> str:
             if brms[s["start_beat"]: s["end_beat"]].mean() < thr:
                 s.update(label="N", root=None, kind=None)
         segs = _merge_chords(segs)
-        key = harmony.refine_key_with_chords(key, segs)
+        key = harmony.vote_key(harmony.refine_key_with_chords(key, segs), segs)
         job.say(f"Тональність: {key['name']}; акордів: {len([s for s in segs if s['label'] != 'N'])}")
         prog(1)
 
@@ -557,7 +557,7 @@ def list_projects() -> list[dict]:
                 out.append({"id": p["id"], "title": p["title"], "created": p["created"],
                             "bpm": p["analysis"]["grid"]["bpm"], "key": p["analysis"]["key"]["name"],
                             "tracks": len(p["tracks"]), "duration": p["duration"], "modified": mt,
-                            "kind": "audio" if p["tracks"] else "midi"})
+                            "kind": "audio" if p["tracks"] else "midi", "mode": p.get("mode")})
             except Exception:
                 pass
     return out
@@ -654,7 +654,11 @@ def build(pid: str, settings_patch: dict | None = None) -> dict:
 
                     parts = drumnet.load_parts(pdir / "cache", t["id"])
                     if parts:
-                        _notes_cache[ck] = drumnet.events(parts, drumnet.STORE_SR, ts["sensitivity"])
+                        mx = None
+                        sf_ = pdir / "stems" / f"{t['id']}.wav"
+                        if sf_.exists():
+                            mx = load_audio(sf_, drumnet.STORE_SR, mono=True)[0][0]
+                        _notes_cache[ck] = drumnet.events(parts, drumnet.STORE_SR, ts["sensitivity"], mx)
                     else:
                         y, sr = load_audio(pdir / "stems" / f"{t['id']}.wav", mono=True)
                         _notes_cache[ck] = drums.transcribe_drums(y[0], sr, ts["sensitivity"])
@@ -712,7 +716,7 @@ def build(pid: str, settings_patch: dict | None = None) -> dict:
                            "color": t["color"], "program": ts["program"], "enabled": ts["enabled"],
                            "settings": ts, "notes": notes_b, "is_drums": t["role"] == "drums",
                            "level_db": t.get("level_db"), "has_audio": True,
-                           "recorded": bool(t.get("recorded"))})
+                           "recorded": bool(t.get("recorded")), "drum_part": t.get("drum_part")})
 
     _cross_bleed_filter(pid, pdir, p, out_tracks, tm)
 
@@ -753,11 +757,14 @@ _E_cache: dict = {}
 
 
 def _cross_bleed_filter(pid, pdir, p, out_tracks, tm, margin_db: float = 10.0):
-    mel = [t for t in out_tracks if not t["is_drums"] and t["notes"] and (pdir / "cache" / f"{t['id']}_pitchE.npy").exists()]
-    if len(mel) < 2:
+    sep = {t["id"] for t in p["tracks"] if t.get("separated", p.get("mode") == "mix")}
+    if not sep:
         return
-    allmel = [t for t in p["tracks"] if t["role"] not in ("drums", "skip")
+    mel = [t for t in out_tracks if t["id"] in sep and not t["is_drums"] and t["notes"] and (pdir / "cache" / f"{t['id']}_pitchE.npy").exists()]
+    allmel = [t for t in p["tracks"] if t["role"] not in ("drums", "skip") and t["id"] in sep
               and (pdir / "cache" / f"{t['id']}_pitchE.npy").exists()]
+    if not mel or len(allmel) < 2:
+        return
     E = {}
     for t in allmel:
         k = (pid, t["id"])
@@ -773,7 +780,7 @@ def _cross_bleed_filter(pid, pdir, p, out_tracks, tm, margin_db: float = 10.0):
         for n in t["notes"]:
             start_s = n[0] * tm["period"] - tm["pad"]
             a = max(0, int(start_s * fps))
-            b = a + max(2, int(min(n[1] * tm["period"], 0.15) * fps))
+            b = a + max(2, int(min(n[1] * tm["period"], 0.5) * fps))
             pitch = n[2] - 12 * int(t["settings"].get("octave", 0)) - 21
             if not 0 <= pitch < 88:
                 keep.append(n)

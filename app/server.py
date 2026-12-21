@@ -1605,6 +1605,24 @@ def project_piano_notes(pid):
     return _bg(run)
 
 
+@app.post("/api/project/<pid>/split_drums")
+def project_split_drums(pid):
+    from .engine import drumnet
+
+    d = _pdir(pid)
+    data = request.get_json(force=True) or {}
+    if not drumnet.available():
+        return jsonify({"error": "Потрібен модуль «Точні барабани». Він встановлюється автоматично; стан видно в Налаштування → Додаткові модулі."}), 400
+    tid = str(data.get("tid") or "")
+    base, source = Path(str(data.get("base") or tid)).name, data.get("source")
+
+    def run(progress):
+        src = PR.Versions(d).path(source) if source else d / "stems" / f"{base}.wav"
+        return X.split_drums(pid, base, src, progress)
+
+    return _bg(run)
+
+
 @app.post("/api/project/<pid>/accomp")
 def project_accomp(pid):
     from .engine import compose as CM
@@ -2135,6 +2153,59 @@ def arrange_generate():
             for r in out:
                 shutil.rmtree(P.workspace() / r["pid"], ignore_errors=True)
             raise
+        finally:
+            ARR_LOCK.release()
+
+    return _bg(run)
+
+
+@app.get("/api/arrange/reference/<pid>")
+def arrange_reference_info(pid):
+    from .engine.arranger import profiles as APR, reference as REF
+
+    _pdir(pid)
+    try:
+        ref = REF.analyse(pid)
+    except Exception as e:
+        return jsonify({"error": _friendly(e)}), 400
+    names = {"intro": "Інтро", "verse": "Куплет", "prechorus": "Пре-приспів", "chorus": "Приспів", "postchorus": "Після приспіву", "build": "Наростання",
+             "drop": "Дроп", "breakdown": "Брейкдаун", "bridge": "Брідж", "outro": "Кінцівка"}
+    return jsonify({"title": ref["title"], "bpm": ref["bpm"], "bpb": ref["bpb"], "key": ref["key"], "seconds": ref["seconds"], "kinds": ref["kinds"],
+                    "form": [names.get(s["kind"], s["kind"]) for s in ref["sections"]], "chords": len(ref["chords"]),
+                    "drums": any(ref["drums"]), "genres": [{"id": g, "name": APR.get(g)["name"]} for g in REF.guess_genres(ref, 6)],
+                    "all": sorted(({"id": k, "name": v["name"]} for k, v in APR.PROFILES.items()), key=lambda x: x["name"])})
+
+
+@app.post("/api/arrange/reference")
+def arrange_reference():
+    from .engine import arranger as AR
+    from .engine.arranger import adapter as AD, reference as REF
+
+    data = request.get_json(force=True) or {}
+    pid = str(data.get("pid") or "")
+    _pdir(pid)
+    flags = {k: data.get(k, True) is not False for k in ("keep_chords", "keep_drums", "keep_tempo", "keep_key", "melody")}
+
+    def run(progress):
+        from .engine.arranger import novelty as NV
+
+        if not ARR_LOCK.acquire(timeout=1):
+            raise RuntimeError("Уже створюється інший проєкт. Дочекайтеся завершення.")
+        try:
+            progress(0.02, "Слухаю пісню-зразок: темп, форма, акорди, ударні…")
+            ref = REF.analyse(pid)
+            req = REF.request(ref, data.get("genre") or None, data.get("seed"), quality=str(data.get("quality") or "studio"), **flags)
+            req["reference"]["title"] = ref["title"]
+            AR.plan(req)
+            pool = NV.load()
+            progress(0.05, "Пишу нові партії за планом зразка…")
+            spec = AR.generate_best(req, pool, None, progress=lambda f, m: progress(0.05 + 0.1 * f, m))
+            progress(0.15, "Партії готові, перевіряю ноти…")
+            res = AD.commit(spec, lambda f, m=None: progress(0.15 + 0.85 * f, m or ""))
+            NV.remember([spec["signature"]])
+            res.update(title=spec["title"], seed=spec["seed"], genre=spec["genre_name"], bpm=spec["bpm"], key=spec["key"]["name"], seconds=spec["actual_seconds"])
+            progress(1.0, "Готово")
+            return {"projects": [res]}
         finally:
             ARR_LOCK.release()
 

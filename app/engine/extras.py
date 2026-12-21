@@ -222,6 +222,49 @@ def add_recording(pid: str, src: Path, start: float, name: str, kind: str, trans
     return {"track": tid}
 
 
+def split_drums(pid: str, tid: str, source: Path | None = None, progress=None) -> dict:
+    from . import drumnet
+
+    if not drumnet.available():
+        raise RuntimeError("Потрібен модуль «Точні барабани». Встановіть його: Налаштування → Додаткові модулі.")
+    pdir = P.workspace() / pid
+    p = P.load_project(pid)
+    src_t = next((x for x in p["tracks"] if x["id"] == tid), None)
+    src = Path(source) if source else pdir / "stems" / f"{tid}.wav"
+    if not src.exists():
+        raise ValueError("Не знайдено аудіо доріжки ударних.")
+    sr = int(p.get("sr", 44100))
+    y, _ = P.load_audio(src, sr)
+    if y.shape[0] == 1:
+        y = np.concatenate([y, y])
+    parts = drumnet.split_stems(y[:2], sr, progress)
+    if not parts:
+        raise ValueError("У доріжці не знайдено ударних.")
+    base = (src_t or {}).get("name") or "Ударні"
+    made = []
+    stamp = time.strftime("%H%M%S") + uuid.uuid4().hex[:3]
+    new_tracks = []
+    for name, part in parts.items():
+        a = part["audio"]
+        L = y.shape[1]
+        a = a[:, :L] if a.shape[1] >= L else np.pad(a, ((0, 0), (0, L - a.shape[1])))
+        nid = f"dr{stamp}_{name}"
+        P.save_wav(pdir / "stems" / f"{nid}.wav", a, sr)
+        P.save_wav(pdir / "preview" / f"{nid}.wav", P.to_mono_sr(a, sr)[None], P.ANALYSIS_SR, "PCM_16")
+        write_json(pdir / "cache" / f"{nid}_drums.json", [{"t": float(e["t"]), "note": int(e["note"]), "vel": int(e["vel"])} for e in part["events"]], None)
+        new_tracks.append({"id": nid, "kind": "drums", "name": f"{base}: {part['title']}"[:60], "role": "drums", "program": 0,
+                           "color": "#f59e0b", "source": nid, "level_db": None, "quiet": False, "recorded": True,
+                           "drum_part": name, "split_from": tid, "raw_count": len(part["events"])})
+        made.append({"id": nid, "part": name, "name": part["title"]})
+    p = P.load_project(pid)
+    p["tracks"] += new_tracks
+    if src_t is not None:
+        p["settings"].setdefault("tracks", {}).setdefault(tid, {})["enabled"] = False
+    P.save_project(p)
+    P.build(pid)
+    return {"tracks": made, "from": tid}
+
+
 def delete_recording(pid: str, tid: str) -> bool:
     pdir = P.workspace() / pid
     p = P.load_project(pid)

@@ -833,7 +833,29 @@ function sgTrackItems(t) {
   if (t.has_audio) {
     out.push(["Точні ноти фортепіано (з педаллю)…", () => sgPianoNotes(t)]);
   }
+  if (t.has_audio && t.is_drums && !t.drum_part) out.push(["Розкласти ударні на окремі доріжки…", () => sgSplitDrums(t)]);
   return out;
+}
+async function sgSplitDrums(t) {
+  const m = sgModal("sg-drsplit", "Розкласти ударні на доріжки", `<p>${escapeHtml(tr("Доріжка"))} «${escapeHtml(t.name)}» ${escapeHtml(tr("розкладеться на окремі аудіодоріжки: бочка, малий барабан, томи, хай-хет і тарілки. Для кожної одразу будуть ноти ударних. Оригінальна доріжка залишиться, але звук у неї буде вимкнено, щоб ударні не звучали двічі."))}</p>
+    <p class="muted small">${escapeHtml(tr("Потрібен модуль «Точні барабани». На процесорі пісня на 3 хвилини розкладається приблизно 2–5 хвилин."))}</p>
+    <div id="sgd-bar" hidden></div><div class="row-end"><button class="btn primary" id="sgd-go">${escapeHtml(tr("Розкласти"))}</button></div>`);
+  $("#sgd-go", m).onclick = async () => {
+    const btn = $("#sgd-go", m), bar = $("#sgd-bar", m);
+    btn.disabled = true;
+    try {
+      stopPlay();
+      await flushMix();
+      const r = await sgJob(`/api/project/${S.pid}/split_drums`, { tid: t.id, base: baseId(t), source: mt(t.id).source }, (f) => sgBar(bar, f, "Розкладаю ударні…"));
+      await reloadProject();
+      mt(t.id).mute = true;
+      if (typeof flushMix === "function") await flushMix(); else saveMix();
+      draw();
+      m.hidden = true;
+      toast(`${tr("Готово")}: ${r.tracks.map((x) => tr(x.name)).join(", ")}. ${tr("Звук оригінальної доріжки вимкнено.")}`);
+    } catch (e) { toast(e.message, true); bar.hidden = true; }
+    btn.disabled = false;
+  };
 }
 (function sgMenus() {
   const tools = MENUS["Інструменти"];

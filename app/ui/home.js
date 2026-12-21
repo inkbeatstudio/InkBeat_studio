@@ -134,7 +134,7 @@ function homeInstHtml() {
     <div class="hm-moods" role="radiogroup" aria-label="${escapeHtml(tr("Настрій"))}"><span class="muted small">${escapeHtml(tr("Настрій"))}</span>${HM_MOODS.map(([k, l]) => `<button class="chip ${(st.mood || "") === k ? "on" : ""}" data-mood="${k}" role="radio" aria-checked="${(st.mood || "") === k}">${escapeHtml(tr(l))}</button>`).join("")}</div>
     <label>${escapeHtml(tr("Тривалість"))}<select id="hm-dur">${HM_DUR.map(([v, l]) => `<option value="${v}" ${(st.dur || 120) === v ? "selected" : ""}>${escapeHtml(tr(l))}</option>`).join("")}</select></label>
     <div class="hm-pro lvl-pro-block"><label>BPM<input type="number" id="hm-bpm" min="40" max="220" step="1" placeholder="${escapeHtml(tr("авто"))}" value="${st.bpm || ""}"></label><label>${escapeHtml(tr("Тональність"))}<select id="hm-key"><option value="">${escapeHtml(tr("авто"))}</option>${HM_KEYS.map((k) => `<option value="${k}" ${st.key === k ? "selected" : ""}>${k}</option>`).join("")}</select></label><label>Seed<input type="number" id="hm-seed" min="0" step="1" placeholder="${escapeHtml(tr("випадковий"))}" value="${st.seed != null && st.seed !== "" ? st.seed : ""}"></label></div>
-    <div class="hm-inst-act"><button class="btn primary" data-k="inst-go">${escapeHtml(tr("Створити"))}</button><button class="btn ghost sm" data-k="inst-adv" data-hint="${escapeHtml(tr("Темп, тональність, розмір, партії, якість, кількість варіантів і звук"))}">${escapeHtml(tr("Розширені налаштування…"))}</button></div>
+    <div class="hm-inst-act"><button class="btn primary" data-k="inst-go">${escapeHtml(tr("Створити"))}</button><button class="btn ghost sm" data-k="inst-ref" data-hint="${escapeHtml(tr("Програма слухає готову пісню: темп, тональність, форму, акорди, ритм ударних і які інструменти де грають. Потім пише нову пісню за цим планом — усі ноти заново, мелодія своя"))}">${escapeHtml(tr("За зразком пісні…"))}</button><button class="btn ghost sm" data-k="inst-adv" data-hint="${escapeHtml(tr("Темп, тональність, розмір, партії, якість, кількість варіантів і звук"))}">${escapeHtml(tr("Розширені налаштування…"))}</button></div>
     <div class="hm-snd small" id="hm-snd" hidden></div>
     <div class="hm-inst-run" id="hm-run" hidden><div class="hm-bar"><i></i></div><span class="small" id="hm-run-t"></span><button class="btn ghost sm" data-k="inst-stop">${escapeHtml(tr("Скасувати"))}</button></div>`;
 }
@@ -198,7 +198,7 @@ async function homeInstallSounds(need) {
   }
 }
 const HMJ = { job: null, stop: false, last: null };
-async function homeRunArrange(req) {
+async function homeRunArrange(req, url = "/api/arrange/generate") {
   if (HMJ.job) return toast(tr("Композиція вже створюється."), true);
   const box = $("#hm-run"), bar = box && box.querySelector(".hm-bar i"), txt = $("#hm-run-t");
   const show = (f, t) => { if (!box) return; box.hidden = false; bar.style.width = Math.round(Math.max(0.03, f) * 100) + "%"; txt.textContent = tr(t || "Створюю…"); };
@@ -206,7 +206,7 @@ async function homeRunArrange(req) {
   show(0.02, "Створюю композицію…");
   $$("[data-k='inst-go'],[data-k='surprise']").forEach((b) => b.disabled = true);
   try {
-    const r = await api.post("/api/arrange/generate", req);
+    const r = await api.post(url, req);
     if (r.error) throw new Error(r.error);
     HMJ.job = r.job;
     let j;
@@ -242,6 +242,48 @@ function homeInstReq() {
   if (!req.preset && !req.prompt) Object.assign(req, { surprise: true, preset: null });
   if (!req.preset && req.prompt) req.surprise = true;
   return req;
+}
+const HREF = { info: null, pid: null };
+async function homeRefOpen() {
+  let list = [];
+  try { list = (await api.get("/api/projects")).filter((p) => p.kind === "audio" && (p.mode === "mix" || p.mode === "stems")); } catch (e) {}
+  const m = careModalBox("ref-modal", tr("Нова пісня за зразком"), `<p class="muted">${escapeHtml(tr("Виберіть розібрану пісню. Програма візьме з неї план — темп, тональність, форму, акорди, ритм ударних і де вступають інструменти — і напише нову пісню: усі ноти заново, мелодія своя."))}</p>
+    <div class="arr-row"><label>${escapeHtml(tr("Пісня-зразок"))}<select id="ref-pid">${list.length ? list.map((p) => `<option value="${escapeHtml(p.id)}" data-notr>${escapeHtml(p.title)}</option>`).join("") : `<option value="">${escapeHtml(tr("Ще немає розібраних пісень"))}</option>`}</select></label>
+    <button class="btn ghost sm" id="ref-new" data-hint="${escapeHtml(tr("Відкрити «Розбір пісні»: виберіть mp3 чи wav, програма розкладе її на доріжки й ноти. Потім поверніться сюди"))}">${escapeHtml(tr("Розібрати нову пісню…"))}</button></div>
+    <div id="ref-info" class="small"></div>
+    <div class="arr-row"><label>${escapeHtml(tr("Жанр нової пісні"))}<select id="ref-genre"></select></label></div>
+    <label class="chk" data-hint="${escapeHtml(tr("Нова пісня йтиме в тому самому темпі, що й зразок"))}"><input type="checkbox" id="ref-tempo" checked> ${escapeHtml(tr("Той самий темп"))}</label>
+    <label class="chk" data-hint="${escapeHtml(tr("Та сама тональність і та сама послідовність акордів. Без галочки — нова гармонія"))}"><input type="checkbox" id="ref-chords" checked> ${escapeHtml(tr("Та сама тональність і акорди"))}</label>
+    <label class="chk" data-hint="${escapeHtml(tr("Бочка, малий барабан і хай-хет грають той самий ритм, що й у зразку; брейки в кінці частин — нові"))}"><input type="checkbox" id="ref-drums" checked> ${escapeHtml(tr("Ритм ударних як у зразку"))}</label>
+    <label class="chk" data-hint="${escapeHtml(tr("Там, де у зразку співають, звучатиме нова інструментальна мелодія. Вона не повторює мелодію зразка"))}"><input type="checkbox" id="ref-melody" checked> ${escapeHtml(tr("Нова мелодія там, де співають"))}</label>
+    <div class="row-end"><button class="btn primary" id="ref-go" disabled>${escapeHtml(tr("Створити"))}</button></div>`);
+  const sel = $("#ref-pid", m), info = $("#ref-info", m), gsel = $("#ref-genre", m), go = $("#ref-go", m);
+  const load = async () => {
+    HREF.info = null;
+    go.disabled = true;
+    if (!sel.value) { info.textContent = ""; gsel.innerHTML = ""; return; }
+    info.textContent = tr("Слухаю пісню…");
+    try {
+      const r = await api.get(`/api/arrange/reference/${encodeURIComponent(sel.value)}`);
+      if (r.error) throw new Error(r.error);
+      HREF.info = r;
+      const names = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
+      const inst = Object.keys(r.kinds || {}).map((k) => tr(({ vocals: "вокал", drums: "ударні", percussion: "перкусія", bass: "бас", guitar: "гітара", piano: "клавішні", synth: "синтезатор", strings: "струнні", pad: "пед", other: "інше", brass: "мідні", woodwinds: "дерев'яні духові", backing: "бек-вокал", fx: "ефекти" })[k] || k)).join(", ");
+      info.innerHTML = `<b>${Math.round(r.bpm)} BPM · ${names[r.key.tonic]} ${r.key.mode === "minor" ? "minor" : "major"} · ${Math.round(r.seconds / 60 * 10) / 10} ${escapeHtml(tr("хв"))}</b><br>${escapeHtml(tr("Форма"))}: ${r.form.map((x) => escapeHtml(tr(x))).join(" → ")}<br>${escapeHtml(tr("Інструменти"))}: ${escapeHtml(inst || tr("не визначено"))}`;
+      const first = new Set(r.genres.map((g) => g.id));
+      gsel.innerHTML = r.genres.map((g, i) => `<option value="${g.id}">${escapeHtml(tr(g.name))}${i === 0 ? " — " + escapeHtml(tr("найближчий")) : ""}</option>`).join("") + `<option disabled>──────</option>` + r.all.filter((g) => !first.has(g.id)).map((g) => `<option value="${g.id}">${escapeHtml(tr(g.name))}</option>`).join("");
+      go.disabled = false;
+    } catch (e) { info.textContent = tr("Не вдалося прослухати пісню") + ": " + e.message; }
+  };
+  sel.onchange = load;
+  $("#ref-new", m).onclick = () => { m.hidden = true; homeAnalyze(); };
+  go.onclick = () => {
+    if (!HREF.info) return;
+    m.hidden = true;
+    homeRunArrange({ pid: sel.value, genre: gsel.value, keep_tempo: $("#ref-tempo", m).checked, keep_chords: $("#ref-chords", m).checked, keep_key: $("#ref-chords", m).checked,
+      keep_drums: $("#ref-drums", m).checked, melody: $("#ref-melody", m).checked, quality: UIP.arrQuality || "studio" }, "/api/arrange/reference");
+  };
+  load();
 }
 function homeCreate() {
   if (typeof openSongStudio === "function") openSongStudio({ task: "arrange" });
@@ -354,6 +396,7 @@ function homeBuild() {
       return;
     }
     if (k === "inst-adv") return homeCreate();
+    if (k === "inst-ref") return homeRefOpen();
     if (k === "analyze") return homeAnalyze();
     if (k === "voice") return homeVoice();
     if (k === "new") return $("#mode-new").click();

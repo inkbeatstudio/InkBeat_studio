@@ -101,8 +101,8 @@ def load_parts(folder: Path, tid: str) -> dict | None:
     return out
 
 
-def events(parts: dict, sr: int, sensitivity: float = 0.5) -> list[dict]:
-    from .drums import transcribe_drums
+def events(parts: dict, sr: int, sensitivity: float = 0.5, mix: np.ndarray | None = None) -> list[dict]:
+    from .drums import snap_onsets, transcribe_drums
 
     peak = max(float(np.max(np.abs(np.atleast_2d(v)))) for v in parts.values()) + 1e-9
     out = []
@@ -112,6 +112,8 @@ def events(parts: dict, sr: int, sensitivity: float = 0.5) -> list[dict]:
             continue
         sens = sensitivity - 0.1 if name == "toms" else sensitivity
         out += [e for e in transcribe_drums(mono, sr, sens) if e["note"] in KEEP[name]]
+    if mix is not None:
+        out = snap_onsets(out, mix, sr)
     out.sort(key=lambda e: (e["t"], e["note"]))
     return out
 
@@ -123,4 +125,82 @@ def transcribe(y: np.ndarray, sr: int, sensitivity: float = 0.5, folder: Path | 
             save_parts(folder, tid, parts)
         except Exception:
             pass
-    return events(parts, SR, sensitivity)
+    x = np.atleast_2d(np.asarray(y, np.float32)).mean(0)
+    if sr != SR:
+        import librosa
+
+        x = librosa.resample(x, orig_sr=sr, target_sr=SR)
+    return events(parts, SR, sensitivity, x)
+
+
+HAT_NOTES = (42, 44, 46)
+CYM_NOTES = (49, 51, 52, 55, 57, 59)
+
+
+def split_cymbals(cym: np.ndarray, sr: int) -> tuple[np.ndarray, np.ndarray, list]:
+    import librosa
+    from scipy.ndimage import median_filter, uniform_filter1d
+
+    from .drums import transcribe_drums
+
+    x = np.atleast_2d(np.asarray(cym, np.float32))
+    mono = x.mean(0)
+    ev = [e for e in transcribe_drums(mono, sr, 0.5) if e["note"] in HAT_NOTES + CYM_NOTES]
+    hats = [e for e in ev if e["note"] in HAT_NOTES]
+    if not hats:
+        return np.zeros_like(x), x, ev
+    n_fft, hop = 2048, 256
+    X = [librosa.stft(c, n_fft=n_fft, hop_length=hop) for c in x]
+    M = np.mean([np.abs(c) for c in X], axis=0)
+    k = max(3, int(0.2 * sr / hop))
+    Ms = uniform_filter1d(M, size=5, axis=0)
+    bg = median_filter(Ms, size=(1, k), origin=(0, (k - 1) // 2))
+    gate = np.zeros(M.shape[1], np.float32)
+    for e in hats:
+        a = int(e["t"] * sr / hop)
+        ln = int((0.35 if e["note"] == 46 else 0.1) * sr / hop)
+        a0 = max(0, a - 1)
+        seg = np.ones(max(1, min(len(gate), a + ln) - a0), np.float32)
+        tail = min(len(seg), max(2, ln // 3))
+        seg[-tail:] = np.linspace(1, 0, tail, dtype=np.float32)
+        gate[a0:a0 + len(seg)] = np.maximum(gate[a0:a0 + len(seg)], seg)
+    for e in ev:
+        if e["note"] in CYM_NOTES:
+            a = int(e["t"] * sr / hop)
+            gate[max(0, a - 1):a + 3] *= 0.3
+    mask = np.clip((Ms ** 2 - (1.4 * bg) ** 2) / (Ms ** 2 + 1e-12), 0, 1) * gate[None, :]
+    freqs = librosa.fft_frequencies(sr=sr, n_fft=n_fft)
+    mask[freqs < 2500] *= 0.25
+    hat = np.stack([librosa.istft(c * mask, hop_length=hop, length=x.shape[1]) for c in X]).astype(np.float32)
+    return hat, (x - hat).astype(np.float32), ev
+
+
+DRUM_STEMS = (("kick", "Бочка", (35, 36)), ("snare", "Малий барабан", (37, 38, 39, 40)), ("toms", "Томи", (41, 43, 45, 47, 48, 50)),
+              ("hihat", "Хай-хет", HAT_NOTES), ("cymbals", "Тарілки", CYM_NOTES))
+
+
+def split_stems(y: np.ndarray, sr: int, progress=None) -> dict:
+    import librosa
+
+    from .drums import transcribe_drums
+
+    parts = separate(y, sr, (lambda f: progress(0.8 * f)) if progress else None)
+    hat, cym, cev = split_cymbals(parts["cymbals"], SR)
+    stems = {"kick": parts["kick"], "snare": parts["snare"], "toms": parts["toms"], "hihat": hat, "cymbals": cym}
+    peak = max(float(np.max(np.abs(np.atleast_2d(v)))) for v in stems.values()) + 1e-9
+    out = {}
+    for name, title, keep in DRUM_STEMS:
+        a = np.atleast_2d(stems[name]).astype(np.float32)
+        if a.shape[0] == 1:
+            a = np.concatenate([a, a])
+        if float(np.max(np.abs(a))) < peak * 0.03:
+            continue
+        mono = a.mean(0)
+        ev = cev if name in ("hihat", "cymbals") else transcribe_drums(mono, SR, 0.4 if name == "toms" else 0.5)
+        ev = [e for e in ev if e["note"] in keep]
+        if sr != SR:
+            a = librosa.resample(a, orig_sr=SR, target_sr=sr, axis=-1)
+        out[name] = {"title": title, "audio": a, "events": ev}
+    if progress:
+        progress(1.0)
+    return out
