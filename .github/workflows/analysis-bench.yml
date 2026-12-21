@@ -46,11 +46,14 @@ jobs:
           INKBEAT_NATIVE_BIN: /tmp/ibn/inkbeat-render
         run: |
           mkdir -p bench_out
-          for m in $(cat tools/bench_request.txt); do
-            python tools/analysis_bench.py --mode mix --model "$m" --songs 12 --seconds 40 --out "bench_out/mix_$m.json" > "bench_out/mix_$m.log" 2>&1 || true
-            echo "===== $m"
-            python -c "import json,sys; d=json.load(open(sys.argv[1])); print(json.dumps(d['summary'], ensure_ascii=False))" "bench_out/mix_$m.json" || tail -n 40 "bench_out/mix_$m.log"
-          done
+          n=0
+          while read -r m extra; do
+            [ -z "$m" ] && continue
+            n=$((n+1))
+            python tools/analysis_bench.py --mode mix --model "$m" $extra --songs 16 --seconds 40 --out "bench_out/mix_$n.json" > "bench_out/mix_$n.log" 2>&1 || true
+            echo "===== $m $extra"
+            python -c "import json,sys; d=json.load(open(sys.argv[1])); print(json.dumps(d['summary'], ensure_ascii=False))" "bench_out/mix_$n.json" || tail -n 40 "bench_out/mix_$n.log"
+          done < tools/bench_request.txt
 
       - uses: actions/upload-artifact@v4
         if: always()

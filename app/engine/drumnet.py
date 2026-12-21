@@ -112,6 +112,7 @@ def events(parts: dict, sr: int, sensitivity: float = 0.5, mix: np.ndarray | Non
             continue
         sens = sensitivity - 0.1 if name == "toms" else sensitivity
         out += [e for e in transcribe_drums(mono, sr, sens) if e["note"] in KEEP[name]]
+    out = part_extras(parts, sr, out, sensitivity)
     if mix is not None:
         out = snap_onsets(out, mix, sr)
     out.sort(key=lambda e: (e["t"], e["note"]))
@@ -182,10 +183,13 @@ DRUM_STEMS = (("kick", "Бочка", (35, 36)), ("snare", "Малий бараб
 def split_stems(y: np.ndarray, sr: int, progress=None) -> dict:
     import librosa
 
-    from .drums import transcribe_drums
-
-    parts = separate(y, sr, (lambda f: progress(0.8 * f)) if progress else None)
-    hat, cym, cev = split_cymbals(parts["cymbals"], SR)
+    x = np.atleast_2d(np.asarray(y, np.float32))
+    parts = separate(x, sr, (lambda f: progress(0.8 * f)) if progress else None)
+    mono = x.mean(0)
+    if sr != SR:
+        mono = librosa.resample(mono, orig_sr=sr, target_sr=SR)
+    ev = events(parts, SR, 0.5, mono)
+    hat, cym, _ = split_cymbals(parts["cymbals"], SR)
     stems = {"kick": parts["kick"], "snare": parts["snare"], "toms": parts["toms"], "hihat": hat, "cymbals": cym}
     peak = max(float(np.max(np.abs(np.atleast_2d(v)))) for v in stems.values()) + 1e-9
     out = {}
@@ -195,12 +199,109 @@ def split_stems(y: np.ndarray, sr: int, progress=None) -> dict:
             a = np.concatenate([a, a])
         if float(np.max(np.abs(a))) < peak * 0.03:
             continue
-        mono = a.mean(0)
-        ev = cev if name in ("hihat", "cymbals") else transcribe_drums(mono, SR, 0.4 if name == "toms" else 0.5)
-        ev = [e for e in ev if e["note"] in keep]
         if sr != SR:
             a = librosa.resample(a, orig_sr=SR, target_sr=sr, axis=-1)
-        out[name] = {"title": title, "audio": a, "events": ev}
+        out[name] = {"title": title, "audio": a, "events": [e for e in ev if e["note"] in keep]}
     if progress:
         progress(1.0)
+    return out
+
+
+TOM_MIN = 0.75
+KICK_TOM_C = 95
+TOM_SHARE = 0.75
+CRASH_MIN = 0.4
+CRASH_DECAY = 0.45
+HAT_MIN = 0.2
+HAT_FILL = 0.3
+PART_BAND = {"kick": (30, 300), "snare": (150, 8000), "toms": (50, 1000), "cymbals": (1500, 18000)}
+
+
+def _part_onsets(x: np.ndarray, sr: int, part: str, sens: float, rel: float) -> tuple[list, np.ndarray, np.ndarray, np.ndarray]:
+    import librosa
+    from scipy.signal import find_peaks
+
+    hop = 128
+    S = np.abs(librosa.stft(x, n_fft=2048, hop_length=hop)) ** 2
+    freqs = librosa.fft_frequencies(sr=sr, n_fft=2048)
+    lo, hi = PART_BAND[part]
+    band = S[(freqs >= lo) & (freqs < hi)].sum(axis=0)
+    lvl = np.log1p(200 * np.sqrt(band / (np.percentile(band, 99.5) + 1e-12)))
+    lag = 2
+    fl = np.zeros_like(lvl)
+    fl[lag:] = np.maximum(0, lvl[lag:] - lvl[:-lag])
+    fps = sr / hop
+    if fl.max() <= 0:
+        return [], fl, lvl, freqs
+    norm = fl / (np.percentile(fl, 99.7) + 1e-9)
+    thr = (0.32 - 0.3 * (sens - 0.5)) * (0.8 if part == "cymbals" else 1.0)
+    gap = 0.045 if part == "cymbals" else 0.07
+    pk, _ = find_peaks(norm, height=thr, distance=max(1, int(gap * fps)))
+    env = np.sqrt(band)
+    top = float(np.percentile(env, 99.5)) + 1e-12
+    out = []
+    for i in pk:
+        v = float(env[i: i + int(0.04 * fps) + 1].max()) / top
+        if v < rel:
+            continue
+        j = i
+        while j > max(0, i - int(0.05 * fps)) and fl[j - 1] > 0.15 * fl[i]:
+            j -= 1
+        out.append((j, i, v))
+    return out, S, env, freqs
+
+
+def part_extras(parts: dict, sr: int, base: list, sensitivity: float = 0.5) -> list[dict]:
+    peak = max(float(np.max(np.abs(np.atleast_2d(v)))) for v in parts.values()) + 1e-9
+    hop = 128
+    fps = sr / hop
+    vel = lambda v: int(np.clip(45 + 82 * min(1.0, v) ** 0.6, 25, 127))
+    ks = np.array(sorted(e["t"] for e in base if e["note"] in (35, 36)))
+    ss = np.array(sorted(e["t"] for e in base if e["note"] in (37, 38, 39, 40)))
+    near = lambda arr, t, tol: bool(len(arr)) and float(np.min(np.abs(arr - t))) < tol
+    out = list(base)
+    oldt = np.array(sorted(e["t"] for e in base if e["note"] in (41, 43, 45, 47, 48, 50)))
+    tm = np.atleast_2d(parts["toms"]).mean(0).astype(np.float32)
+    allp = sum(np.atleast_2d(v).mean(0) for v in parts.values())
+    share = float(np.sqrt(np.mean(tm ** 2)) / (np.sqrt(np.mean(allp ** 2)) + 1e-12))
+    if float(np.max(np.abs(tm))) >= peak * 0.03 and share <= TOM_SHARE:
+        ons, S, env, freqs = _part_onsets(tm, sr, "toms", sensitivity, TOM_MIN)
+        m = (freqs >= 40) & (freqs < 600)
+        found = []
+        for a, i, v in ons:
+            t = a / fps
+            seg = S[m, i: i + int(0.06 * fps) + 1].sum(axis=1)
+            c = float((freqs[m] * seg).sum() / (seg.sum() + 1e-12))
+            if c < KICK_TOM_C:
+                continue
+            if near(ks, t, 0.04) or near(ss, t, 0.04) or near(oldt, t, 0.04):
+                continue
+            found.append((t, c, v))
+        if found:
+            cs = [c for _, c, _ in found]
+            q1, q2 = np.percentile(cs, [33, 67]) if len(cs) >= 3 else (150.0, 250.0)
+            out += [{"t": t, "note": 45 if c <= q1 else 47 if c <= q2 else 50, "vel": vel(v)} for t, c, v in found]
+    cy = np.atleast_2d(parts["cymbals"]).mean(0).astype(np.float32)
+    if float(np.max(np.abs(cy))) >= peak * 0.03:
+        hats = [e for e in out if e["note"] in (42, 44, 46)]
+        allon, _, _, _ = _part_onsets(cy, sr, "cymbals", sensitivity, HAT_MIN)
+        if len(hats) < HAT_FILL * len(allon):
+            ht = np.array(sorted(e["t"] for e in hats))
+            add = [{"t": a / fps, "note": 42, "vel": vel(v)} for a, _, v in allon if not near(ht, a / fps, 0.04)]
+            out += add
+        ons, S, env, freqs = _part_onsets(cy, sr, "cymbals", sensitivity, CRASH_MIN)
+        last = -10.0
+        for a, i, v in ons:
+            w = env[i: i + int(0.03 * fps) + 1]
+            pk = float(w.max()) + 1e-12
+            k = i + int(np.argmax(w))
+            end = min(len(env), k + int(1.5 * fps))
+            while k < end and env[k] > pk * 0.2:
+                k += 1
+            t = a / fps
+            if (k - i) / fps < CRASH_DECAY or t - last < 1.0:
+                continue
+            last = t
+            out.append({"t": t, "note": 49, "vel": vel(v)})
+    out.sort(key=lambda e: (e["t"], e["note"]))
     return out

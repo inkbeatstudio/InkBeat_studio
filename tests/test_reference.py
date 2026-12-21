@@ -115,3 +115,30 @@ def test_half_tempo_reference_is_doubled_for_genre():
     spec = E.generate(req)
     bar = 4 * spec["ppq"]
     assert spec["chords"][1]["start_tick"] == 2 * bar and spec["bpm"] == 124.0
+
+
+def test_part_extras_finds_toms_and_crash():
+    from app.engine import drumnet as D
+
+    sr = 44100
+    n = sr * 4
+    t = np.arange(int(0.4 * sr)) / sr
+    rng = np.random.default_rng(3)
+    parts = {k: np.zeros(n, np.float32) for k in D.PARTS}
+    for at, f0 in ((0.5, 110.0), (1.0, 160.0), (1.5, 230.0), (2.0, 110.0)):
+        i = int(at * sr)
+        parts["toms"][i:i + len(t)] += (np.sin(2 * np.pi * f0 * t) * np.exp(-t / 0.12)).astype(np.float32) * 0.8
+    for at in (0.0, 1.0, 2.0, 3.0):
+        i = int(at * sr)
+        parts["kick"][i:i + len(t)] += (np.sin(2 * np.pi * 55 * t) * np.exp(-t / 0.08)).astype(np.float32)
+    ln = int(1.4 * sr)
+    i = int(2.5 * sr)
+    from scipy.signal import butter, lfilter
+
+    parts["cymbals"][i:i + ln] += (lfilter(*butter(2, 3000 / (sr / 2), "high"), rng.standard_normal(ln)) * np.exp(-np.arange(ln) / (0.7 * sr))).astype(np.float32) * 0.5
+    base = [{"t": 0.0, "note": 36, "vel": 100}, {"t": 1.0, "note": 36, "vel": 100}, {"t": 2.0, "note": 36, "vel": 100}, {"t": 3.0, "note": 36, "vel": 100}]
+    ev = D.part_extras(parts, sr, base, 0.5)
+    toms = [e for e in ev if e["note"] in (45, 47, 50)]
+    assert len(toms) >= 2 and all(abs(e["t"] - round(e["t"] * 2) / 2) < 0.03 for e in toms)
+    assert any(e["note"] == 49 and abs(e["t"] - 2.5) < 0.05 for e in ev)
+    assert sum(e["note"] == 36 for e in ev) == 4

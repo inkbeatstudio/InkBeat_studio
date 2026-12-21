@@ -5,7 +5,7 @@ import librosa
 
 HOP = 256
 DOUBLE_RATIO = 0.8
-DOUBLE_MAX = 160
+DOUBLE_MAX = 140
 
 
 def onset_envelope(y: np.ndarray, sr: int, low_only: bool = False) -> np.ndarray:

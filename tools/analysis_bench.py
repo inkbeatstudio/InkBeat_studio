@@ -23,6 +23,10 @@ SONGS = [
     {"preset": "Український поп-хіт"},
     {"preset": "Дрилл"},
     {"preset": "Кіно і трейлер"},
+    {"preset": "Лоу-фай хіп-хоп"},
+    {"preset": "Кальянний реп"},
+    {"preset": "Поп-панк"},
+    {"preset": "Техно"},
 ]
 ROLE_KIND = {"drums": "drums", "perc": "percussion", "bass": "bass", "chords": "piano", "pad": "pad", "arp": "synth",
              "lead": "synth", "counter": "strings", "fx": "fx"}
@@ -219,6 +223,15 @@ def run(songs: int, seconds: float, mode: str, model: str, seed0: int, log=print
     rows = []
     for i in range(songs):
         req = dict(SONGS[i % len(SONGS)], seconds=seconds, seed=seed0 + i)
+        import random
+
+        random.seed(i)
+        try:
+            import torch
+
+            torch.manual_seed(i)
+        except Exception:
+            pass
         spec = E.generate(req)
         wd = base / f"s{i}"
         wd.mkdir()
@@ -275,14 +288,19 @@ def compare(new: dict, old: dict, tol: float = 0.01) -> list[str]:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--songs", type=int, default=8)
+    ap.add_argument("--songs", type=int, default=16)
     ap.add_argument("--seconds", type=float, default=40)
     ap.add_argument("--mode", choices=["stems", "mix"], default="stems")
     ap.add_argument("--model", default="6")
     ap.add_argument("--seed", type=int, default=100)
     ap.add_argument("--out")
     ap.add_argument("--compare")
+    ap.add_argument("--no-bleed", action="store_true")
     a = ap.parse_args()
+    if a.no_bleed:
+        from app.engine import project as P
+
+        P._cross_bleed_filter = lambda *x, **k: None
     res = run(a.songs, a.seconds, a.mode, a.model, a.seed)
     print(json.dumps(res["summary"], ensure_ascii=False, indent=1))
     if a.out:

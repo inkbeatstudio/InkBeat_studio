@@ -15,7 +15,8 @@ from . import cleanup, drums, harmony, midi_export, rhythm, samples, separation,
 from .jsonio import read_json, write_json
 from .transcribe import Note, Transcriber
 
-VERSION = "3.80.0"
+PAD_SNAP = 0.6
+VERSION = "3.81.0"
 ANALYSIS_SR = 22050
 
 GRIDS = {"off": 0, "1/4": 1.0, "1/8": 0.5, "1/16": 0.25, "1/32": 0.125, "1/8T": 1 / 3, "1/16T": 1 / 6}
@@ -696,6 +697,10 @@ def build(pid: str, settings_patch: dict | None = None) -> dict:
                 if s.get("quantize_ends"):
                     e = cleanup.quantize_beats(e, grid, qs)
                 min_len = max(grid / 2, 0.06) if grid else 0.06
+                if t["role"] == "pad" and e - a >= 1.0:
+                    fl = float(np.floor(a + 1e-6))
+                    if a - fl < PAD_SNAP:
+                        a = fl
                 ln = max(min_len, e - a)
                 vel = cleanup.velocity(n.amp, ts["velocity"])
                 notes_b.append([round(a, 5), round(ln, 5), int(pitch), vel])
