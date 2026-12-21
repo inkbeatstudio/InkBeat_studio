@@ -16,8 +16,9 @@ rm -f "$P/runtime/installed.ok"
 find "$P" -name "__pycache__" -type d -prune -exec rm -rf {} +
 cd "$REPO/installer"
 export LANG=C.UTF-8 LC_ALL=C.UTF-8
-makensis -V2 -DAPPVER="$VER" -DOUTDIR="$(cygpath -w "$B")" -DPAYLOAD="$WP" launcher.nsi
-makensis -V2 -DAPPVER="$VER" -DOUTDIR="$(cygpath -w "$B")" -DPAYLOAD="$WP" -DFULL=1 setup.nsi
+ls "$P" | head -n 20
+makensis -V2 -DAPPVER="$VER" -DOUTDIR="$B" -DPAYLOAD="$P" launcher.nsi
+makensis -V2 -DAPPVER="$VER" -DOUTDIR="$B" -DPAYLOAD="$P" -DFULL=1 setup.nsi
 cp "$B/InkBeat-Setup-$VER-Full.exe" "$OUT/InkBeat-Setup-Windows-Full.exe"
 rm -rf "$B"
 echo "Windows full: $OUT/InkBeat-Setup-Windows-Full.exe"

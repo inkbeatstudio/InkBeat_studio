@@ -1,0 +1,60 @@
+name: Analysis bench
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "tools/bench_request.txt"
+
+permissions:
+  contents: read
+
+jobs:
+  mix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Dependencies
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ninja-build libsndfile1
+          grep -v -i "pywebview" requirements.txt > req-ci.txt
+          python -m pip install --upgrade pip
+          pip install -r req-ci.txt
+          pip install torch==2.6.0+cpu torchaudio==2.6.0+cpu --index-url https://download.pytorch.org/whl/cpu
+          pip install demucs==4.0.1
+
+      - name: Native renderer
+        run: |
+          cmake -S native -B /tmp/ibn -G Ninja -DCMAKE_BUILD_TYPE=Release
+          ninja -C /tmp/ibn inkbeat-render
+
+      - name: Models
+        run: |
+          python -c "from app.engine import extra_models as X; X.download('drums'); print(X.path('drums'))"
+          python -c "from demucs.pretrained import get_model; [get_model(n) for n in ('htdemucs_6s', 'htdemucs_ft')]; print('ok')"
+
+      - name: Bench
+        env:
+          INKBEAT_NATIVE_BIN: /tmp/ibn/inkbeat-render
+        run: |
+          mkdir -p bench_out
+          for m in $(cat tools/bench_request.txt); do
+            python tools/analysis_bench.py --mode mix --model "$m" --songs 12 --seconds 40 --out "bench_out/mix_$m.json" > "bench_out/mix_$m.log" 2>&1 || true
+            echo "===== $m"
+            python -c "import json,sys; d=json.load(open(sys.argv[1])); print(json.dumps(d['summary'], ensure_ascii=False))" "bench_out/mix_$m.json" || tail -n 40 "bench_out/mix_$m.log"
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: analysis-bench
+          path: bench_out
+          retention-days: 14
