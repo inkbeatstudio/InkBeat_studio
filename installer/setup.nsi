@@ -1,4 +1,9 @@
 Unicode true
+!ifdef NSIS_WIN32_MAKENSIS
+!define PSEP "\"
+!else
+!define PSEP "/"
+!endif
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "Sections.nsh"
@@ -213,8 +218,8 @@ Section "InkBeat (обов'язково)" SecMain
   Pop $0
   SetOutPath "$INSTDIR"
   RMDir /r "$INSTDIR\app"
-  File /r "${PAYLOAD}/*"
-  File "${OUTDIR}/InkBeat.exe"
+  File /r "${PAYLOAD}${PSEP}*"
+  File "${OUTDIR}${PSEP}InkBeat.exe"
   WriteUninstaller "$INSTDIR\Видалити InkBeat.exe"
   WriteRegStr HKCU "Software\InkBeat" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "${UNKEY}" "DisplayName" "InkBeat"
