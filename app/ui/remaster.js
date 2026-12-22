@@ -12,10 +12,10 @@ async function openPolish() {
   const lyr = ((S.mix && S.mix.lyrics) || "").trim();
   const voc = tracksAll().some((t) => t.kind === "vocals" || t.role === "vocals" || /вокал/i.test(t.name || ""));
   if (!POL.prompt) POL.prompt = polPrompt();
-  const need = !o.ready ? `<div class="sg-warn">${tr("Для відшліфованої версії потрібен модуль «Генерація пісень».")} <button class="btn ghost sm" id="pol-set">${tr("Додаткові модулі…")}</button></div>` : "";
+  const need = !o.ready ? `<div class="sg-warn">${tr("Для відшліфованої версії потрібен модуль «Створення пісень».")} <button class="btn ghost sm" id="pol-set">${tr("Додаткові модулі…")}</button></div>` : "";
   const slow = o.ready && !o.gpu ? `<p class="sg-warn soft">${tr("Потужної відеокарти немає, тож рахуватиметься на процесорі — кілька хвилин на хвилину музики.")}</p>` : "";
   const m = sgModal("pol-modal", "Відшліфована версія", `${need}
-    <p>${tr("Модуль генерації пісень прослухає ваш мікс і створить нову, «відшліфовану» версію звучання. Це окремий аудіофайл — ваш проєкт не зміниться.")}</p>
+    <p>${tr("Модуль створення пісень прослухає ваш мікс і створить нову, «відшліфовану» версію звучання. Це окремий аудіофайл — ваш проєкт не зміниться.")}</p>
     <div class="pol-warn"><b>${tr("Що може змінитися")}</b><ul>
       <li>${tr("звучання інструментів і зведення — заради цього все й робиться;")}</li>
       <li>${tr("дрібні ноти, ритмічні деталі й переходи;")}</li>
@@ -23,7 +23,7 @@ async function openPolish() {
       <li>${tr("кінцівка й загальна тривалість.")}</li></ul>
       <b>${tr("Що не зміниться")}</b><ul><li>${tr("ваш редагований проєкт: ноти, інструменти, ефекти й мікс лишаються як є;")}</li><li>${tr("відшліфовану версію не можна правити нотами — це готовий звук.")}</li></ul></div>
     <label data-hint="Праворуч — ближче до вашого міксу, ліворуч — більше нового звучання">${tr("Схожість з оригіналом")} <input type="range" id="pol-str" min="0.55" max="0.92" step="0.01" value="${POL.strength}"> <b id="pol-strv"></b></label>
-    <label data-hint="Англійською модель розуміє найточніше">${tr("Яким має бути звучання")} <input type="text" id="pol-prompt" maxlength="600" value="${escapeHtml(POL.prompt)}"></label>
+    <label data-hint="Англійською програма розуміє найточніше">${tr("Яким має бути звучання")} <input type="text" id="pol-prompt" maxlength="600" value="${escapeHtml(POL.prompt)}"></label>
     ${voc ? `<p class="muted small">${lyr ? tr("Текст пісні буде взято з Майстерні тексту.") : tr("Текст пісні не знайдено в Майстерні тексту — вокал може стати неточним. Краще спершу додайте текст.")}</p>` : ""}
     <label class="pol-ok"><input type="checkbox" id="pol-ok"> ${tr("Я розумію, що звучання й деталі зміняться, а проєкт лишиться без змін")}</label>
     ${slow}<div id="pol-bar" hidden></div>
@@ -57,7 +57,7 @@ async function openPolish() {
         lyrics: voc ? lyr : "", instrumental: !voc || !lyr, lang: /[a-z]/i.test(lyr) && !/[а-яіїєґ]/i.test(lyr) ? "en" : "uk",
         bpm: tm.bpm ? Math.round(bpb === 6 || bpb === 12 ? tm.bpm / 2 : tm.bpm) : null, key: S.B.key && S.B.key.name ? S.B.key.name : null,
         strength: POL.strength, steps: 8, seed: POL.seed, analyze: false, tier: typeof sgTierPick === "function" ? sgTierPick() || null : null };
-      const r = await sgJob("/api/song/generate", body, (f) => sgBar(bar, f, f < 0.15 ? tr("Завантажую модель…") : tr("Шліфую звучання…")));
+      const r = await sgJob("/api/song/generate", body, (f) => sgBar(bar, f, f < 0.15 ? tr("Готую модуль…") : tr("Шліфую звучання…")));
       bar.hidden = true;
       res.hidden = false;
       res.innerHTML = `<div class="pol-ab"><div><b>A</b> ${tr("Ваш мікс")}<audio controls src="${POL.url}"></audio></div><div><b>B</b> ${tr("Відшліфована версія")}<audio controls src="${r.url}"></audio></div></div>

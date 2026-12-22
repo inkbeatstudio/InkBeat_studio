@@ -924,7 +924,7 @@ function renderTrackForm() {
   $("#tf-name").value = t.name;
   const lvl = t.level_db != null ? ` · рівень ${t.level_db} дБ` : "";
   const cl = typeof findT === "function" && findT(S.sel) && findT(S.sel).clone;
-  $("#tf-info").textContent = cl ? "Копія доріжки: налаштування розпізнавання нот спільні з оригіналом «" + t.name + "». Ефекти, обробка й кліпи копії — окремі (панель знизу)." : t.virtual ? "Згенеровано з визначених акордів" : `${t.is_drums ? t.notes.length + " ударів" : t.notes.length + " нот"} · ${ROLE_UA[t.role] || t.role}${lvl}`;
+  $("#tf-info").textContent = cl ? "Копія доріжки: налаштування розпізнавання нот спільні з оригіналом «" + t.name + "». Ефекти, обробка й кліпи копії — окремі (панель знизу)." : t.virtual ? "Створено з визначених акордів" : `${t.is_drums ? t.notes.length + " ударів" : t.notes.length + " нот"} · ${ROLE_UA[t.role] || t.role}${lvl}`;
   $("#tf-enabled").checked = !!t.enabled;
   const isMel = !t.is_drums && !t.virtual && t.role !== "skip";
   for (const id of ["#tf-minlen-row", "#tf-mono-row", "#tf-oct-row"]) $(id).hidden = !isMel;

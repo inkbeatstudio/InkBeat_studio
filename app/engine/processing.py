@@ -455,7 +455,7 @@ def denoise_music(y, sr, keep=0.0, progress=None):
     rest = float(np.mean((y - out) ** 2) + 1e-12)
     if progress:
         progress(1)
-    return out, {"profile": "нейромережа (музика)", "noise_reduced_db": round(float(10 * np.log10(before / max(1e-12, before - min(rest, before * 0.999)))), 1)}
+    return out, {"profile": "точний метод (музика)", "noise_reduced_db": round(float(10 * np.log10(before / max(1e-12, before - min(rest, before * 0.999)))), 1)}
 
 
 def denoise_neural(y, sr, keep=0.0, progress=None, log=None):
@@ -464,7 +464,7 @@ def denoise_neural(y, sr, keep=0.0, progress=None, log=None):
     from . import extra_models
 
     if find_spec("torch") is None or (extra_models.path("vocal") is None and find_spec("demucs") is None):
-        raise ValueError("Нейро-очищення вокалу потребує модуля розбору пісні. Встановіть його: «Налаштування» → «Розбір пісні».")
+        raise ValueError("Точне очищення вокалу потребує модуля розбору пісні. Встановіть його: «Налаштування» → «Розбір пісні».")
     y = np.atleast_2d(y).astype(np.float32)
     if extra_models.path("vocal") is not None:
         v = extra_models.apply("vocal", y, sr, progress=(lambda f: progress(0.05 + 0.85 * f)) if progress else None)
@@ -491,7 +491,7 @@ def denoise_neural(y, sr, keep=0.0, progress=None, log=None):
     removed = float(np.mean(rest ** 2) + 1e-12)
     if progress:
         progress(1)
-    return out, {"profile": "нейромережа (вокал)", "noise_reduced_db": round(float(10 * np.log10(before / max(1e-12, before - removed * (1 - k)))), 1)}
+    return out, {"profile": "точний метод (вокал)", "noise_reduced_db": round(float(10 * np.log10(before / max(1e-12, before - removed * (1 - k)))), 1)}
 
 
 def denoise(y, sr, amount_db=14.0, sensitivity=1.5, region=None, progress=None, profile_y=None):

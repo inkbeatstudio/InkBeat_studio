@@ -5,7 +5,7 @@ MODES = {
                "certainty": {"confirmed"}, "min_sev": 2, "scale": 0.6},
     "advanced": {"name": "Розширене відновлення", "desc": "Комплексне відновлення підтверджених і ймовірних дефектів зі стандартними налаштуваннями.",
                  "certainty": {"confirmed", "probable"}, "min_sev": 1, "scale": 1.0},
-    "experimental": {"name": "Експериментальне відновлення", "desc": "Додає реконструкцію верхніх частот і нейромережеві методи. Можливі спотворення й нові, неоригінальні деталі — уважно порівнюйте результат.",
+    "experimental": {"name": "Експериментальне відновлення", "desc": "Додає реконструкцію верхніх частот і точні методи. Можливі спотворення й нові, неоригінальні деталі — уважно порівнюйте результат.",
                      "certainty": {"confirmed", "probable"}, "min_sev": 1, "scale": 1.0, "experimental": True},
 }
 
@@ -82,7 +82,7 @@ def plan(analysis: dict, kind: str, mode: str, others: dict | None = None) -> li
             cut = by["bandwidth"][0].get("f_lo") or 16000
             add("bwext", {"cutoff": cut, "amount": -9, "slope": 8}, "Обмежена смуга (приблизна реконструкція)", ["bandwidth"])
         if kind in ("vocals", "backing") and ("noise" in by or "bleed" in by or "musical_noise" in by):
-            steps.append({"algo": "neuralvocal", "params": {"keep": 0.08}, "reason": "Нейро-очищення вокалу", "types": ["noise", "bleed"], "artifacts": [], "sel": None, "neural": True})
+            steps.append({"algo": "neuralvocal", "params": {"keep": 0.08}, "reason": "Точне очищення вокалу", "types": ["noise", "bleed"], "artifacts": [], "sel": None, "neural": True})
     if "true_peak" in by or "clipping" in by:
         add("tplimit", {"ceiling": -1.0, "release": 80}, "Справжній пік вище 0 dBTP", ["true_peak"])
     steps.sort(key=lambda s: ORDER.index(s["algo"]) if s["algo"] in ORDER else 99)

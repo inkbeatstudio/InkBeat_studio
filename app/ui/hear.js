@@ -185,7 +185,7 @@ function openHear(o = {}) {
     try {
       const body = { lang: HR.lang === "auto" ? null : HR.lang };
       if (t) { body.base = baseId(t); body.source = mt(t.id) ? mt(t.id).source : null; }
-      const r = await sgJob(`/api/project/${S.pid}/lyrics_hear`, body, (f) => sgBar(bar, f, f < 0.08 ? "Готую модель і визначаю мову…" : "Слухаю вокал і записую слова…"));
+      const r = await sgJob(`/api/project/${S.pid}/lyrics_hear`, body, (f) => sgBar(bar, f, f < 0.08 ? "Готую модуль і визначаю мову…" : "Слухаю вокал і записую слова…"));
       bar.hidden = true;
       if (!r.lines.length) throw new Error("Слів не розчуто. Виберіть доріжку з голосом або вкажіть мову пісні.");
       res.hidden = false;

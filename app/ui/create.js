@@ -19,9 +19,9 @@ const SG_IDEAS = [
   ["Перше кохання", "ніжна романтична пісня про перше кохання, лоу-фай, тихий вокал"],
   ["Сила й віра", "енергійний рок-гімн про силу, віру й перемогу, потужні гітари, хор у приспіві"],
 ];
-const SG_TIERS = [["eco", "Легкий", "Найменше пам'яті й найшвидше на слабкому комп'ютері: стиснута модель, 8 кроків"],
-  ["standard", "Стандарт", "Точніша модель і 12 кроків: чистіший звук. Потрібно від 10 ГБ оперативної пам'яті або відеокарта від 4 ГБ"],
-  ["best", "Найкращий", "Повна точність, 20 кроків і найкраща модель для текстів. Потрібна відеокарта від 16 ГБ або від 24 ГБ оперативної пам'яті"]];
+const SG_TIERS = [["eco", "Легкий", "Найменше пам'яті й найшвидше на слабкому комп'ютері: стиснутий модуль, 8 кроків"],
+  ["standard", "Стандарт", "Точніший модуль і 12 кроків: чистіший звук. Потрібно від 10 ГБ оперативної пам'яті або відеокарта від 4 ГБ"],
+  ["best", "Найкращий", "Повна точність, 20 кроків і найкращий модуль для текстів. Потрібна відеокарта від 16 ГБ або від 24 ГБ оперативної пам'яті"]];
 const SG_TST = { ok: "", slow: "на процесорі", risky: "може не потягнути" };
 function sgTierPick() {
   try { return localStorage.getItem("inkbeat.sgTier") || ""; } catch (e) { return ""; }
@@ -427,8 +427,8 @@ async function openSongStudio(opts = {}) {
   if (st.task === "repaint") st.task = "text2music";
   if (!st.coverFrom) st.coverFrom = inProj ? "proj" : "file";
   if (!inProj) st.coverFrom = "file";
-  const warn = !o.ready ? `<div class="sg-warn">Модуль «Генерація пісень» ще не встановлено. ${o.running ? `Зараз завантажується: ${Math.round((o.progress || 0) * 100)}%.` : o.gpu ? "Він встановлюється автоматично; стан — у Налаштування → Додаткові модулі." : "На цьому комп'ютері немає відповідної відеокарти, тому модуль не встановлюється автоматично. Його можна встановити вручну в Налаштування → Додаткові модулі (≈ 6 ГБ), але генерація без відеокарти триватиме дуже довго."} <button class="btn ghost sm" id="sgg-set">Відкрити модулі</button></div>`
-    : !o.gpu && !o.device ? `<div class="sg-warn soft">Потужної відеокарти немає (найшвидше — NVIDIA від 6 ГБ відеопам'яті), тож генерація буде повільною: InkBeat рахуватиме на процесорі й зберігатиме модель у стиснутому вигляді, щоб вистачило пам'яті. Відеокарти з меншим обсягом пам'яті (до 3,5 ГБ) не використовуються — на них генерація часто аварійно зупиняється. Почніть з 20–30 секунд і якості «Швидко»; вікно можна згорнути — про готовність прийде сповіщення.</div>` : "";
+  const warn = !o.ready ? `<div class="sg-warn">Модуль «Створення пісень» ще не встановлено. ${o.running ? `Зараз завантажується: ${Math.round((o.progress || 0) * 100)}%.` : o.gpu ? "Він встановлюється автоматично; стан — у Налаштування → Додаткові модулі." : "На цьому комп'ютері немає відповідної відеокарти, тому модуль не встановлюється автоматично. Його можна встановити вручну в Налаштування → Додаткові модулі (≈ 6 ГБ), але створення без відеокарти триватиме дуже довго."} <button class="btn ghost sm" id="sgg-set">Відкрити модулі</button></div>`
+    : !o.gpu && !o.device ? `<div class="sg-warn soft">Потужної відеокарти немає (найшвидше — NVIDIA від 6 ГБ відеопам'яті), тож створення буде повільним: InkBeat рахуватиме на процесорі й зберігатиме модуль у стиснутому вигляді, щоб вистачило пам'яті. Відеокарти з меншим обсягом пам'яті (до 3,5 ГБ) не використовуються — на них створення часто аварійно зупиняється. Почніть з 20–30 секунд і якості «Швидко»; вікно можна згорнути — про готовність прийде сповіщення.</div>` : "";
   const slow = o.ready && !o.gpu;
   const idea = `<div class="sg-idea">
       <div class="sg-idea-head"><b>Пісня з одного рядка</b><span class="muted small">Опишіть, про що пісня, — InkBeat сам напише текст із куплетами й приспівом, підбере стиль, темп і тональність. Усе можна підправити перед створенням.</span></div>
@@ -442,19 +442,20 @@ async function openSongStudio(opts = {}) {
     </div>`;
   const dv = o.device || null;
   if (!st.tier) st.tier = sgTierPick() || (dv && dv.recommended) || "eco";
-  const tierBox = dv ? `<div class="sg-tier">
+  const tierBox = dv ? `<details class="sg-tierw"><summary>Швидкість і ваш комп'ютер <span class="muted small" id="sgt-cur"></span></summary><div class="sg-tier">
       <div class="sg-tier-dev"><b>Ваш комп'ютер:</b> ${escapeHtml(dv.cpu)} · ${dv.ram_total} ГБ пам'яті${dv.gpu ? ` · ${escapeHtml(dv.gpu.name)}${dv.gpu.vram ? ` ${dv.gpu.vram} ГБ` : ""}` : ""}<span class="muted small">${escapeHtml(dv.note)}</span></div>
       <div class="seg sg-tiers" id="sgt-seg">${SG_TIERS.map(([k, n, h]) => { const t = dv.tiers[k]; return `<button data-tier="${k}" data-hint="${escapeHtml(h)}" class="st-${t.status}">${n}${k === dv.recommended ? ' <i class="sg-rec">рекомендовано</i>' : SG_TST[t.status] ? ` <i class="sg-ts">${SG_TST[t.status]}</i>` : ""}</button>`; }).join("")}</div>
       <div id="sgt-warn" class="sg-warn soft" hidden></div>
-    </div>` : "";
-  const m = sgModal("sg-song", "Студія пісень", `${warn}${idea}${tierBox}
+    </div></details>` : "";
+  const m = sgModal("sg-song", "Студія пісень", `
     <div class="seg sg-modes" id="sgg-mode" data-hint="Що створити">
-      <button data-task="arrange" data-hint="Редагований проєкт: MIDI-ноти, інструменти, семпли, ефекти й автоматизація — усе можна правити. Працює без нейромережі й без інтернету">Редагований проєкт</button>
+      <button data-task="arrange" data-hint="Редагований проєкт: MIDI-ноти, інструменти, семпли, ефекти й автоматизація — усе можна правити. Працює без додаткових модулів і без інтернету">Редагований проєкт</button>
       <button data-task="text2music" data-v="1">Пісня з вокалом</button>
-      <button data-task="text2music" data-v="0">Інструменталка</button>
+      <button data-task="text2music" data-v="0">Інструментал (аудіо)</button>
       <button data-task="cover" data-hint="Нова версія пісні в іншому стилі: та сама мелодія й структура, нове звучання. Можна взяти відкритий проєкт або будь-який аудіофайл">Кавер на пісню</button>
       <button data-task="hum" data-hint="Наспівайте або насвистіть мелодію — InkBeat зробить з неї повноцінну пісню з аранжуванням у вибраному стилі">З мого наспіву</button>
     </div>
+    ${warn}${idea}${tierBox}
     ${sgPresetsHtml()}
     ${typeof arrPanelHtml === "function" ? arrPanelHtml(st) : ""}
     <div class="sg-row sg-coversrc">
@@ -475,8 +476,8 @@ async function openSongStudio(opts = {}) {
     <div class="sg-grid">
       <div class="sg-col">
         <label>Назва <input type="text" id="sgg-title" maxlength="80" value="${escapeHtml(st.title || "")}" placeholder="Нова пісня"></label>
-        <label>Стиль і звучання <textarea id="sgg-prompt" rows="3" placeholder="Наприклад: енергійний поп-рок, жіночий вокал, яскраві гітари, 120 BPM" data-hint="Опишіть жанр, інструменти, настрій і голос. Кнопки нижче додають підказки, які модель розуміє найточніше">${escapeHtml(st.prompt || "")}</textarea></label>
-        <label class="sg-enr" data-hint="${o.plan_ready ? "Перед створенням мовна модель розгорне ваш короткий опис у детальний: інструменти, настрій, темп, тональність. Саме так працює «Пісня з одного рядка», тому звучання виходить багатшим, особливо в інструменталках. Додає 30–90 секунд на процесорі" : "Потрібна модель «Пісня з одного рядка» — її можна встановити кнопкою у блоці вгорі"}"><input type="checkbox" id="sgg-enr" ${o.plan_ready ? (st.enrich === false ? "" : "checked") : "disabled"}> Розгорнути опис автоматично${o.plan_ready ? "" : " (потрібна модель «Пісня з одного рядка»)"}</label>
+        <label>Стиль і звучання <textarea id="sgg-prompt" rows="3" placeholder="Наприклад: енергійний поп-рок, жіночий вокал, яскраві гітари, 120 BPM" data-hint="Опишіть жанр, інструменти, настрій і голос. Кнопки нижче додають підказки, які програма розуміє найточніше">${escapeHtml(st.prompt || "")}</textarea></label>
+        <label class="sg-enr" data-hint="${o.plan_ready ? "Перед створенням програма розгорне ваш короткий опис у детальний: інструменти, настрій, темп, тональність. Саме так працює «Пісня з одного рядка», тому звучання виходить багатшим, особливо в інструменталках. Додає 30–90 секунд на процесорі" : "Потрібен модуль «Пісня з одного рядка» — його можна встановити кнопкою у блоці вгорі"}"><input type="checkbox" id="sgg-enr" ${o.plan_ready ? (st.enrich === false ? "" : "checked") : "disabled"}> Розгорнути опис автоматично${o.plan_ready ? "" : " (потрібен модуль «Пісня з одного рядка»)"}</label>
         <div class="sg-chips"><span class="muted small">Жанр</span>${sgChips(SG_STYLES, "st")}</div>
         <div class="sg-chips sg-vonly"><span class="muted small">Голос</span>${sgChips(SG_VOICE, "vo")}</div>
         <div class="sg-chips"><span class="muted small">Настрій</span>${sgChips(SG_MOOD, "mo")}</div>
@@ -488,11 +489,11 @@ async function openSongStudio(opts = {}) {
       </div>
     </div>
     <div class="sg-row">
-      <label data-hint="Тривалість результату. Коротші фрагменти генеруються швидше — зручно для пошуку ідеї">Тривалість <input type="range" id="sgg-dur" min="15" max="285" step="5" value="${st.duration || 90}"> <b id="sgg-durv"></b></label>
-      <label data-hint="Темп у ударах за хвилину. «Авто» — модель вибере сама">Темп <input type="number" id="sgg-bpm" min="40" max="220" placeholder="Авто" value="${st.bpm || ""}"></label>
+      <label data-hint="Тривалість результату. Коротші фрагменти створюються швидше — зручно для пошуку ідеї">Тривалість <input type="range" id="sgg-dur" min="15" max="285" step="5" value="${st.duration || 90}"> <b id="sgg-durv"></b></label>
+      <label data-hint="Темп у ударах за хвилину. «Авто» — програма вибере сама">Темп <input type="number" id="sgg-bpm" min="40" max="220" placeholder="Авто" value="${st.bpm || ""}"></label>
       <label>Тональність <select id="sgg-key"><option value="">Авто</option>${SG_KEYS.map((k) => `<option ${st.key === k ? "selected" : ""}>${k}</option>`).join("")}</select></label>
       <label data-hint="Більше кроків — чистіший звук, але довше">Якість <select id="sgg-steps"><option value="8">Швидко</option><option value="12" ${st.steps == 12 ? "selected" : ""}>Краще</option><option value="20" ${st.steps == 20 ? "selected" : ""}>Найкраще</option></select></label>
-      <label data-hint="Однаковий номер з тими самими налаштуваннями дає той самий результат. Порожньо — щоразу новий варіант">Варіант <input type="number" id="sgg-seed" min="0" placeholder="Новий" value="${st.seed ?? ""}"></label>
+      <label data-hint="Однаковий номер з тими самими налаштуваннями дає той самий результат. Порожньо — щоразу новий варіант">Номер варіанта <input type="number" id="sgg-seed" min="0" placeholder="Новий" value="${st.seed ?? ""}"></label>
     </div>
     <div class="sg-row sg-cover"><label data-hint="Ліворуч — більше нового стилю, праворуч — ближче до оригіналу. Для наспіву 40–60% зазвичай дають найкращий баланс між мелодією й звучанням">Схожість з оригіналом <input type="range" id="sgg-str" min="0.2" max="0.9" step="0.05" value="${st.strength || 0.5}"> <b id="sgg-strv"></b></label></div>
     <div id="sgg-bar" hidden></div>
@@ -510,7 +511,7 @@ async function openSongStudio(opts = {}) {
     const arr = st.task === "arrange";
     const ap = $("#sga-panel", m);
     if (ap) ap.hidden = !arr;
-    for (const sel of [".sg-idea", ".sg-tier", ".sg-voice", ".sg-enr", ".sg-col.sg-vonly"]) { const el = $(sel, m); if (el) el.classList.toggle("sga-hide", arr); }
+    for (const sel of [".sg-idea", ".sg-tierw", ".sg-voice", ".sg-enr", ".sg-col.sg-vonly"]) { const el = $(sel, m); if (el) el.classList.toggle("sga-hide", arr); }
     const wq = $(".sg-warn:not(.soft)", m);
     if (wq) wq.classList.toggle("sga-hide", arr);
     $("#sgg-steps", m).closest("label").classList.toggle("sga-hide", arr);
@@ -575,11 +576,14 @@ async function openSongStudio(opts = {}) {
     let html = w ? escapeHtml(w) : "";
     if (k !== dv.recommended && t.status === "risky") html = `<b>${escapeHtml(tr("Обережно:"))}</b> ` + html;
     if (pl && !pl.ready && t.planner !== "song_plan") {
-      html += `${html ? "<br>" : ""}${escapeHtml(tr("Для цього режиму є краща модель для текстів"))} (≈ ${(pl.size / 1e9).toFixed(1)} ГБ). ${pl.running ? `${escapeHtml(tr("Встановлюється:"))} ${Math.round((pl.progress || 0) * 100)}%` : `<button class="btn ghost sm" id="sgt-inst">${escapeHtml(tr("Встановити"))}</button> <span class="muted small">${escapeHtml(tr("Поки її немає, використовується менша."))}</span>`}`;
+      html += `${html ? "<br>" : ""}${escapeHtml(tr("Для цього режиму є кращий модуль для текстів"))} (≈ ${(pl.size / 1e9).toFixed(1)} ГБ). ${pl.running ? `${escapeHtml(tr("Встановлюється:"))} ${Math.round((pl.progress || 0) * 100)}%` : `<button class="btn ghost sm" id="sgt-inst">${escapeHtml(tr("Встановити"))}</button> <span class="muted small">${escapeHtml(tr("Поки її немає, використовується менша."))}</span>`}`;
     }
     tierWarn.hidden = !html;
     tierWarn.innerHTML = html;
     tierWarn.classList.toggle("risky", t.status === "risky");
+    const cur = $("#sgt-cur", m), tn = SG_TIERS.find((x) => x[0] === k);
+    if (cur && tn) cur.textContent = `· ${tr(tn[1])}`;
+    if (t.status === "risky") $(".sg-tierw", m).open = true;
     const ib = $("#sgt-inst", tierWarn);
     if (ib) ib.onclick = async () => {
       const r = await api.post(`/api/modules/extra/${t.planner}/install`, {}).catch((e) => ({ error: e.message }));
@@ -608,8 +612,8 @@ async function openSongStudio(opts = {}) {
     $("#sgi-plan", m).disabled = $("#sgi-auto", m).disabled = !ready;
     if (ready) return;
     need.innerHTML = op.plan_running
-      ? `Встановлюю модель для складання пісень: ${Math.round((op.plan_progress || 0) * 100)}%. Можна закрити це вікно — встановлення продовжиться у фоні.`
-      : `${op.plan_error ? `<span class="warn">${escapeHtml(op.plan_error)}</span> ` : ""}Для складання пісні з одного рядка потрібна мовна модель (≈ ${(op.plan_size / 1e9).toFixed(1)} ГБ${op.ready ? "" : " і модуль «Генерація пісень» ≈ 6 ГБ"}). Вона безкоштовна, працює без інтернету після встановлення і на слабких комп'ютерах. <button class="btn ghost sm" id="sgi-inst">Встановити</button>`;
+      ? `Встановлюю модуль для складання пісень: ${Math.round((op.plan_progress || 0) * 100)}%. Можна закрити це вікно — встановлення продовжиться у фоні.`
+      : `${op.plan_error ? `<span class="warn">${escapeHtml(op.plan_error)}</span> ` : ""}Для складання пісні з одного рядка потрібен додатковий модуль (≈ ${(op.plan_size / 1e9).toFixed(1)} ГБ${op.ready ? "" : " і модуль «Створення пісень» ≈ 6 ГБ"}). Він безкоштовний, працює без інтернету після встановлення і на слабких комп'ютерах. <button class="btn ghost sm" id="sgi-inst">Встановити</button>`;
     const ib = $("#sgi-inst", need);
     if (ib) ib.onclick = async () => {
       const r = await api.post("/api/modules/extra/song_plan/install", {}).catch((e) => ({ error: e.message }));
@@ -651,7 +655,7 @@ async function openSongStudio(opts = {}) {
     let r;
     try {
       r = await sgJob("/api/song/plan", { query: q, tier: st.tier, instrumental: !vocal, duration: +$("#sgg-dur", m).value, lang: $("#sgg-lang", m).value || "uk", seed: Math.floor(Math.random() * 1e9) },
-        (f) => { const t = f < 0.15 ? "Завантажую модель…" : vocal ? "Пишу текст і підбираю стиль…" : "Підбираю стиль, темп і тональність…"; sgBar(bar, f, t); upd(f, t); });
+        (f) => { const t = f < 0.15 ? "Готую модуль…" : vocal ? "Пишу текст і підбираю стиль…" : "Підбираю стиль, темп і тональність…"; sgBar(bar, f, t); upd(f, t); });
     } catch (e) { sgBusy(m, null); bar.hidden = true; toast(e.message, true); return; }
     sgBusy(m, null);
     $("#sgi-plan", m).disabled = $("#sgi-auto", m).disabled = !o.plan_ready;
@@ -686,7 +690,7 @@ async function openSongStudio(opts = {}) {
       duration: +$("#sgg-dur", m).value, bpm: +$("#sgg-bpm", m).value || null, key: $("#sgg-key", m).value || null, steps: +$("#sgg-steps", m).value,
       seed: $("#sgg-seed", m).value === "" ? null : +$("#sgg-seed", m).value, strength: +$("#sgg-str", m).value });
     if (!st.prompt) return toast("Опишіть стиль: жанр, інструменти, настрій.", true);
-    if (st.task === "text2music" && st.vocal && !st.lyrics.trim()) return toast("Напишіть текст пісні або виберіть «Інструменталка».", true);
+    if (st.task === "text2music" && st.vocal && !st.lyrics.trim()) return toast("Напишіть текст пісні або виберіть «Інструментал (аудіо)».", true);
     const vocalOn = st.task !== "text2music" || st.vocal;
     const hum = st.task === "hum", tim = !hum && vocalOn && $("#sgg-tim", m).checked, mine = vocalOn && $("#sgg-mine", m).checked;
     if ((hum || tim) && !(st.voice && st.voice.id)) return toast(hum ? "Спершу наспівайте мелодію або виберіть файл із записом." : "Запишіть свій голос або вимкніть «Наблизити голос до мого запису».", true);
@@ -716,14 +720,14 @@ async function openSongStudio(opts = {}) {
     const upd = sgBusy(m, "Створюю пісню…");
     upd(0, "Готую створення…");
     try {
-      const r = await sgJob("/api/song/generate", body, (f) => { const t = body.enrich && f < 0.2 ? "Розгортаю опис стилю…" : f < (body.enrich ? 0.3 : 0.15) ? "Завантажую модель…" : mine && f >= 0.5 ? (f < 0.65 ? "Відділяю вокал…" : "Співаю вашим голосом…") : "Створюю музику…"; sgBar(bar, f, t); upd(f, t); });
+      const r = await sgJob("/api/song/generate", body, (f) => { const t = body.enrich && f < 0.2 ? "Розгортаю опис стилю…" : f < (body.enrich ? 0.3 : 0.15) ? "Готую модуль…" : mine && f >= 0.5 ? (f < 0.65 ? "Відділяю вокал…" : "Співаю вашим голосом…") : "Створюю музику…"; sgBar(bar, f, t); upd(f, t); });
       sgBusy(m, null);
       bar.hidden = true;
       SGS.lastSong = r;
       res.hidden = false;
       const canMine = vocalOn && !r.orig_url && o.voice && o.voice.ready;
       res.innerHTML = `<b>${escapeHtml(r.name)}</b> <span class="muted small">варіант №${body.seed}</span><audio controls src="${r.url}"></audio>
-        ${r.orig_url ? `<div class="sg-orig"><span class="muted small">Той самий варіант з голосом, який створила модель:</span><audio controls src="${r.orig_url}"></audio></div>` : ""}
+        ${r.orig_url ? `<div class="sg-orig"><span class="muted small">Той самий варіант з голосом, який створила програма:</span><audio controls src="${r.orig_url}"></audio></div>` : ""}
         ${r.enriched ? `<div class="sg-enr-res"><span class="muted small">Розгорнутий опис, за яким створено пісню${r.enriched.bpm ? ` · ${r.enriched.bpm} BPM` : ""}${r.enriched.key ? ` · ${escapeHtml(r.enriched.key)}` : ""}:</span><div class="small">${escapeHtml(r.enriched.prompt)}</div><button class="btn ghost sm" id="sgg-enr-use" data-hint="Записати цей опис у поле «Стиль і звучання», щоб доопрацювати або повторити">Підставити в поле</button></div>` : ""}
         <div id="sgm-bar" hidden></div>
         <div class="row-end">${canMine ? `<button class="btn ghost sm" id="sgg-mine-go" data-hint="Перезаспівати вокал цієї пісні вашим голосом. Оригінал залишиться">Заспівати моїм голосом</button>` : ""}<button class="btn ghost sm" id="sgg-again" data-hint="Ті самі налаштування, інший варіант">Ще варіант</button><button class="btn ghost sm" id="sgg-keep" data-hint="Запам'ятати номер варіанта, щоб доопрацьовувати саме його">Залишити цей варіант</button><button class="btn primary sm" id="sgg-open" data-hint="Розкласти пісню на доріжки, ноти й акорди та відкрити як звичайний проєкт">Відкрити як проєкт</button></div>`;
@@ -753,11 +757,11 @@ async function openSongStudio(opts = {}) {
           r.orig_url = r.url; r.orig_name = r.name; Object.assign(r, { url: x.url, path: x.path, name: x.name });
           $("audio", res).src = x.url;
           mg.remove();
-          $("#sgm-bar", m).insertAdjacentHTML("beforebegin", `<div class="sg-orig"><span class="muted small">Той самий варіант з голосом, який створила модель:</span><audio controls src="${r.orig_url}"></audio></div>`);
+          $("#sgm-bar", m).insertAdjacentHTML("beforebegin", `<div class="sg-orig"><span class="muted small">Той самий варіант з голосом, який створила програма:</span><audio controls src="${r.orig_url}"></audio></div>`);
           toast("Готово: пісня тепер співається вашим голосом.");
         } catch (e) { sgBusy(m, null); mb.hidden = true; toast(e.message, true); }
       };
-      $("#sgg-keep", m).onclick = () => { $("#sgg-seed", m).value = body.seed; toast(`Номер варіанта ${body.seed} збережено в полі «Варіант».`); };
+      $("#sgg-keep", m).onclick = () => { $("#sgg-seed", m).value = body.seed; toast(`Номер варіанта ${body.seed} збережено в полі «Номер варіанта».`); };
       $("#sgg-open", m).onclick = async () => {
         const j = await api.post("/api/analyze_path", { paths: [r.path], mode: "mix", model: S.model || "best", title: r.name }).catch((e) => ({ error: e.message }));
         if (j.error) return toast(j.error, true);
@@ -812,7 +816,7 @@ async function openMyVoice(t) {
       for (;;) {
         await new Promise((res) => setTimeout(res, 800));
         const j = await api.get(`/api/process/${r.job}`);
-        sgBar(bar, j.progress || 0, (j.progress || 0) < 0.1 ? "Готую модель…" : "Співаю вашим голосом…");
+        sgBar(bar, j.progress || 0, (j.progress || 0) < 0.1 ? "Готую модуль…" : "Співаю вашим голосом…");
         if (j.status === "done") break;
         if (j.status === "error") throw new Error(j.error || "Не вдалося.");
       }
@@ -828,7 +832,7 @@ async function openMyVoice(t) {
 }
 function sgTrackItems(t) {
   const out = typeof arrTrackItems === "function" ? arrTrackItems(t) : [];
-  if (typeof openRegen === "function") out.push(["Перегенерувати доріжку…", () => openRegen({ tid: t.id })]);
+  if (typeof openRegen === "function") out.push(["Переписати доріжку…", () => openRegen({ tid: t.id })]);
   if (t.has_audio && (typeof rgRoleOf !== "function" || rgRoleOf(t) === "vocals")) out.push(["Заспівати моїм голосом…", () => openMyVoice(t)]);
   if (t.has_audio) {
     out.push(["Точні ноти фортепіано (з педаллю)…", () => sgPianoNotes(t)]);

@@ -413,7 +413,7 @@ function renderNotesTab(el, T) {
   };
   $("#pr-reset").onclick = () => {
     if (!mt(t.id).notes) return toast("Ручних змін немає.");
-    if (t.gen) return toast("Це згенерована доріжка: щоб почати заново, видаліть її і згенеруйте ще раз.");
+    if (t.gen) return toast("Це автоматична доріжка: щоб почати заново, видаліть її і створіть ще раз.");
     commitUndo("скинути ноти"); mt(t.id).notes = null; PR.sel = new Set(); notesChanged(); paint();
   };
   new ResizeObserver(() => paint()).observe(cv);

@@ -203,7 +203,7 @@ def test_create_api_guards(monkeypatch):
     j = r.get_json()
     assert r.status_code == 200 and j["ready"] is False and any(k == "uk" for k, _ in j["langs"])
     r = c.post("/api/song/generate", json={"task": "text2music", "prompt": "pop"}, headers=OWN)
-    assert r.status_code == 400 and "Генерація пісень" in r.get_json()["error"]
+    assert r.status_code == 400 and "Створення пісень" in r.get_json()["error"]
     r = c.post("/api/sound_search", json={"text": ""}, headers=OWN)
     assert r.status_code == 400
     r = c.post("/api/sound_search", json={"text": "бас"}, headers=OWN)

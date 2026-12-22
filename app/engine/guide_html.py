@@ -90,7 +90,7 @@ def render(p: dict, b: dict, kit: dict, enabled: list, files: list) -> str:
 <h2>Доріжки</h2>{''.join(cards)}
 
 <h2>Майстер</h2><div class=card style="border-left-color:#4fd1c5">{master}</div>
-<p class=note>Згенеровано InkBeat {e(p.get('version', ''))}. Семпли вирізано з вашої ж пісні — використовуйте відповідно до прав на оригінал.</p>
+<p class=note>Створено в InkBeat {e(p.get('version', ''))}. Семпли вирізано з вашої ж пісні — використовуйте відповідно до прав на оригінал.</p>
 </main></body></html>"""
 
 

@@ -105,7 +105,7 @@ function postCreateBar() {
     <button class="btn sm primary" data-pc="play">▶ ${escapeHtml(tr("Слухати"))}</button>
     <button class="btn sm ghost" data-pc="alt" data-hint="${escapeHtml(tr("Ще одна композиція з тими самими налаштуваннями. Ця лишиться в проєктах"))}">${escapeHtml(tr("Інший варіант"))}</button>
     ${last.prev ? `<button class="btn sm ghost" data-pc="ab" data-hint="${escapeHtml(tr("Перемкнутися на попередній варіант і послухати з того самого місця"))}">${escapeHtml(tr("Порівняти з попереднім"))}</button>` : ""}
-    ${typeof coaImproveMelody === "function" && typeof coaLeadAndChorus === "function" && coaLeadAndChorus() ? `<button class="btn sm ghost" data-pc="melody" data-hint="${escapeHtml(tr("Нейромережа-співавтор напише іншу мелодію приспіву з урахуванням акордів і басу. Ctrl+Z повертає попередню"))}">${escapeHtml(tr("Нова мелодія приспіву"))}</button>` : ""}
+    ${typeof coaImproveMelody === "function" && typeof coaLeadAndChorus === "function" && coaLeadAndChorus() ? `<button class="btn sm ghost" data-pc="melody" data-hint="${escapeHtml(tr("Співавтор напише іншу мелодію приспіву з урахуванням акордів і басу. Ctrl+Z повертає попередню"))}">${escapeHtml(tr("Нова мелодія приспіву"))}</button>` : ""}
     <button class="btn sm ghost" data-pc="voice">${escapeHtml(tr("Записати голос"))} →</button>
     <button class="btn sm ghost" data-pc="edit">${escapeHtml(tr("Редагувати"))}</button>${typeof proStats === "function" && proStats() ? `<span class="pc-stats small muted" data-notr>${escapeHtml(proStats())}</span>` : ""}`;
   document.body.appendChild(el);

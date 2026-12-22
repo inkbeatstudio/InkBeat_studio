@@ -19,7 +19,7 @@ async function openCoauthor(opts = {}) {
   if (!pre.size) pre.add(tracks.find((t) => !t.is_drums)?.id || tracks[0].id);
   const bar0 = Math.max(1, Math.floor((S.playBeat || 0) / bpb) + 1);
   const m = sgModal("coa-modal", tr("Співавтор: дописати ноти"), `
-    <p class="muted small">${tr("Нейромережа перепише вибрані такти вибраних доріжок, зважаючи на решту пісні: що звучить до, після й одночасно. Ноти поза тактами не змінюються. Усе скасовується Ctrl+Z.")}</p>
+    <p class="muted small">${tr("Співавтор перепише вибрані такти вибраних доріжок, зважаючи на решту пісні: що звучить до, після й одночасно. Ноти поза тактами не змінюються. Усе скасовується Ctrl+Z.")}</p>
     <div class="coa-install" id="coa-inst" hidden></div>
     <b class="small">${tr("Доріжки")}</b>
     <div class="sg-chips coa-tracks">${tracks.map((t) => `<button class="chip ${pre.has(t.id) ? "on" : ""}" data-t="${escapeHtml(t.id)}">${escapeHtml(tr(t.name))}</button>`).join("")}</div>
@@ -62,7 +62,7 @@ async function openCoauthor(opts = {}) {
     go.disabled = true;
     try {
       const r = await sgJob(`/api/project/${S.pid}/coauthor`, { tracks: coaPayload(), targets, from_bar: a - 1, to_bar: b, bpb, temperature: +$("#coa-t", m).value, seed: Math.floor(Math.random() * 1e9) },
-        (f) => sgBar(bar, f, f < 0.2 ? "Готую нейромережу…" : "Пишу ноти…"));
+        (f) => sgBar(bar, f, f < 0.2 ? "Готую співавтора…" : "Пишу ноти…"));
       coaApply(r.tracks || {}, (a - 1) * bpb, b * bpb);
       bar.hidden = true;
       toast(tr("Ноти дописано. Не сподобалось — Ctrl+Z або «Дописати» ще раз."));

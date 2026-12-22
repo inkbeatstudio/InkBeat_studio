@@ -302,9 +302,9 @@ async function openHistory() {
   await flushMix();
   const list = await api.get(`/api/project/${S.pid}/snapshots`).catch(() => []);
   box.innerHTML = `<div class="hist-new"><input id="hist-label" type="text" maxlength="60" placeholder="Назва знімка, напр. «Перед зведенням» або «Версія з новим басом»"><button class="btn primary sm" id="hist-save">Зберегти знімок</button></div>
-    <p class="muted small">Знімок запам'ятовує весь стан редактора: кліпи, ефекти, інструменти, автоматизацію, згенеровані партії, ноти, секції й налаштування розбору. Програма також робить автозбереження кожні 10 хвилин роботи. Відновлення завжди спершу зберігає поточний стан — нічого не загубиться.</p>
+    <p class="muted small">Знімок запам'ятовує весь стан редактора: кліпи, ефекти, інструменти, автоматизацію, автоматичні партії, ноти, секції й налаштування розбору. Програма також робить автозбереження кожні 10 хвилин роботи. Відновлення завжди спершу зберігає поточний стан — нічого не загубиться.</p>
     <div class="hist-list">${list.map((s) => `<div class="hist-row ${s.auto ? "auto" : ""}"><div><b>${escapeHtml(s.label)}</b><span class="muted small">${escapeHtml(s.time)}${s.auto ? " · авто" : ""}</span></div>
-      <span class="muted small">${s.stats.tracks} дор. · ${s.stats.clips} кліп. · ${s.stats.fx} ефект.${s.stats.gens ? " · " + s.stats.gens + " згенер." : ""}</span>
+      <span class="muted small">${s.stats.tracks} дор. · ${s.stats.clips} кліп. · ${s.stats.fx} ефект.${s.stats.gens ? " · " + s.stats.gens + " авто" : ""}</span>
       <button class="btn ghost sm" data-rs="${s.id}">Відновити</button><button class="x" data-ds="${s.id}" title="Видалити знімок">&times;</button></div>`).join("") || `<div class="empty small">Знімків ще немає.</div>`}</div>`;
   $("#hist-save").onclick = async () => {
     try {

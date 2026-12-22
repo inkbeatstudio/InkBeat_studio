@@ -2589,3 +2589,12 @@ body.hm-on.hm-an .hm-anback { display: flex; }
 .ctx-tip { position: fixed; right: 18px; bottom: 44px; z-index: 900; max-width: 340px; background: var(--panel2); border: 1px solid var(--line2); border-left: 3px solid var(--amber); border-radius: var(--r-lg); padding: 12px 14px; box-shadow: 0 12px 32px rgba(0, 0, 0, .45); color: var(--text); font-size: var(--fs-md); }
 .ctx-tip p { margin: 6px 0 10px; color: var(--text2); line-height: 1.45; }
 .ctx-tip-act { display: flex; gap: 8px; flex-wrap: wrap; }
+.sg-tierw{margin:0 0 12px;border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+.sg-tierw>summary{cursor:pointer;font-size:13px;font-weight:600;list-style-position:inside}
+.sg-tierw[open]>summary{margin-bottom:10px}
+.sg-tierw .sg-tier{margin-bottom:0}
+.sga-more{margin:6px 0 4px;border-top:1px solid var(--line);padding-top:8px}
+.sga-more>summary{cursor:pointer;font-size:13px;font-weight:600;margin-bottom:6px}
+.sga-more[open]>summary{margin-bottom:10px}
+.sga-more>.sga-row,.sga-more>.sga-roles,.sga-more>.sga-voc{margin-bottom:10px}
+.sga-lead{margin:0 0 10px}

@@ -209,7 +209,7 @@ class StFile:
         with open(self.path, "rb") as f:
             n = struct.unpack("<Q", f.read(8))[0]
             if n <= 0 or n > 100 * 2 ** 20:
-                raise ValueError(f"Пошкоджений файл моделі: {os.path.basename(self.path)}. Видаліть модуль «Генерація пісень» і встановіть його знову.")
+                raise ValueError(f"Пошкоджений файл моделі: {os.path.basename(self.path)}. Видаліть модуль «Створення пісень» і встановіть його знову.")
             head = json.loads(f.read(n).decode("utf-8"))
         self.base = 8 + n
         self.meta = head.pop("__metadata__", None) or {}
@@ -245,7 +245,7 @@ class StFile:
                 buf = bytearray(b - a)
                 got = f.readinto(buf)
             if got != b - a:
-                raise ValueError(f"Файл моделі обрізаний: {os.path.basename(self.path)}. Видаліть модуль «Генерація пісень» і встановіть його знову.")
+                raise ValueError(f"Файл моделі обрізаний: {os.path.basename(self.path)}. Видаліть модуль «Створення пісень» і встановіть його знову.")
             t = torch.frombuffer(buf, dtype=dt).reshape(shape)
         return t if self.device == "cpu" else t.to(self.device)
 

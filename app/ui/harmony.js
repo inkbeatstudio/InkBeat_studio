@@ -502,7 +502,7 @@ function hmRender() {
           <div class="hm-ar"><label class="chk"><input type="checkbox" id="hm-drums" ${st.drums ? "checked" : ""}> Барабани</label>${sel("hm-drst", Object.entries(GEN.drums.styles), st.drst)}</div>
           <div class="hm-ar"><label class="chk" data-hint="Акорди переходять плавно: кожен голос рухається на найближчу ноту, як у живого піаніста"><input type="checkbox" id="hm-vl" ${st.vl ? "checked" : ""}> плавне голосоведення</label>
             <label class="chk" data-hint="Уже створені генератором партії (бас, пади, арпеджіо, гітара) перебудуються під нові акорди. Змінені вручну не чіпаються"><input type="checkbox" id="hm-rebuild" ${st.rebuild ? "checked" : ""}> перебудувати наявні партії</label>
-            <label class="chk" data-hint="Коли ви міняєте акорд правим кліком на рядку акордів, згенеровані партії одразу підлаштовуються"><input type="checkbox" id="hm-auto" ${hmHarm().autoRebuild !== false ? "checked" : ""}> завжди підлаштовувати партії під акорди</label></div>
+            <label class="chk" data-hint="Коли ви міняєте акорд правим кліком на рядку акордів, автоматичні партії одразу підлаштовуються"><input type="checkbox" id="hm-auto" ${hmHarm().autoRebuild !== false ? "checked" : ""}> завжди підлаштовувати партії під акорди</label></div>
           <div class="modal-actions"><button class="btn primary" id="hm-go" data-hint="Записати прогресію в рядок акордів пісні й створити вибрані доріжки. Скасувати — Ctrl+Z">Записати в пісню</button></div>
         </div>
       </div>
@@ -520,7 +520,7 @@ function hmBind() {
     const hasCh = chordList().some((c) => c.label !== "N" && c.root != null), user = tracksAll().filter((t) => !t.is_drums && !(S.mix.gens || []).some((g) => g.id === t.id && g.spec) && trackNotes(t).length);
     if (d && (hasCh || HM.prog.length)) {
       const p = inkConfirm("Перенести в нову тональність?", `<p>Тональність змінюється з <b>${NOTE_NAMES[old]}</b> на <b>${NOTE_NAMES[nt]}</b> (${d > 0 ? "+" : ""}${d} півтонів).</p>
-        <label class="chk"><input type="checkbox" id="hk-ch" checked> перенести акорди пісні й прогресію конструктора, а згенеровані партії перебудувати</label>
+        <label class="chk"><input type="checkbox" id="hk-ch" checked> перенести акорди пісні й прогресію конструктора, а автоматичні партії перебудувати</label>
         ${user.length ? `<label class="chk"><input type="checkbox" id="hk-notes"> також транспонувати ноти власних MIDI-доріжок (${user.length})</label>` : ""}
         <p class="muted small">Записане аудіо не змінюється — для нього є «Темп / тон». Скасувати — Ctrl+Z.</p>`, "Перенести");
       const ok = await p;

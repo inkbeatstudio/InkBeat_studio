@@ -19,7 +19,7 @@ DEPS = [
     ("imageio_ffmpeg", "imageio-ffmpeg", "Кодування MP3, OGG, M4A і читання стиснених форматів.", False, "BSD-2-Clause (FFmpeg — LGPL/GPL)"),
     ("reportlab", "reportlab", "Якісніші PDF-звіти з таблицями та вбудованими шрифтами.", False, "BSD-3-Clause"),
     ("psutil", "psutil", "Визначення обсягу пам'яті для режиму економії.", False, "BSD-3-Clause"),
-    ("torch", "torch", "Нейромережеве розділення та придушення протікання (необов'язково).", False, "BSD-3-Clause"),
+    ("torch", "torch", "Розділення на доріжки та придушення протікання (необов'язково).", False, "BSD-3-Clause"),
 ]
 
 MODEL_LABELS = {

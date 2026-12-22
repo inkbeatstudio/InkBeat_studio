@@ -296,7 +296,7 @@ async function openSoundBrowser(opts) {
       ["Аудіо з файлу: барабанний луп…", () => importAudioTrack("drums")],
       ["Записати з мікрофона…", () => openRecorder()],
       null,
-      ["Згенерувати партію за акордами…", () => openGenerator()]
+      ["Додати партію за акордами…", () => openGenerator()]
     ]);
   };
   const tools = MENUS["Інструменти"];

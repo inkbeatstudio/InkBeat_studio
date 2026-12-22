@@ -319,7 +319,7 @@ function homeBuild() {
     </div>
     <div class="hm-more"><span class="muted small">${escapeHtml(tr("Ще"))}:</span>
       <button class="btn ghost sm" data-k="new">${escapeHtml(tr("Порожній проєкт"))}</button>
-      <button class="btn ghost sm" data-k="song" data-hint="${escapeHtml(tr("Модуль генерації пісень створює готовий аудіофайл з вокалом. Його не можна редагувати нотами — лише розібрати на доріжки"))}">${escapeHtml(tr("Готовий трек з тексту (аудіо)"))}</button>
+      <button class="btn ghost sm" data-k="song" data-hint="${escapeHtml(tr("Модуль створення пісень створює готовий аудіофайл з вокалом. Його не можна редагувати нотами — лише розібрати на доріжки"))}">${escapeHtml(tr("Готовий трек з тексту (аудіо)"))}</button>
       <button class="btn ghost sm" data-k="pad">${escapeHtml(tr("Лончпад"))}</button>
       <button class="btn ghost sm" data-k="beatbox">${escapeHtml(tr("Бітбокс і лупи"))}</button>
       <span class="hm-mode"><span class="muted small">${escapeHtml(tr("Режим"))}:</span>${homeLevelPicker()}</span>

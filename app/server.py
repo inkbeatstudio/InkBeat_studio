@@ -101,7 +101,7 @@ def _friendly(e: Exception) -> str:
         return ("Не вдалося завантажити модуль розділення. Перший запуск потребує інтернету "
                 "(модуль завантажується один раз). Перевірте з'єднання і спробуйте ще раз.")
     if "CUDA out of memory" in s or "out of memory" in s.lower():
-        return "Не вистачило пам'яті відеокарти. Закрийте інші програми або оберіть модель «4 стеми, швидко»."
+        return "Не вистачило пам'яті відеокарти. Закрийте інші програми або оберіть якість «4 · швидко»."
     if isinstance(e, ModuleNotFoundError):
         return f"Не встановлено модуль {e.name}. Запустіть інсталятор ще раз."
     busy = WFS.busy_message(e)
@@ -1857,7 +1857,7 @@ def song_generate():
 
     data = request.get_json(force=True) or {}
     if XM.path("song") is None:
-        return jsonify({"error": "Потрібен модуль «Генерація пісень». Встановіть його: Налаштування → Додаткові модулі."}), 400
+        return jsonify({"error": "Потрібен модуль «Створення пісень». Встановіть його: Налаштування → Додаткові модулі."}), 400
     args = {k: data.get(k) for k in ("task", "title", "prompt", "lyrics", "duration", "bpm", "key", "ts", "lang", "seed", "steps", "cfg", "instrumental", "strength", "form")}
     if data.get("tier"):
         from .engine import device as DV
@@ -2611,7 +2611,7 @@ def arrange_vocal(pid):
     d = _pdir(pid)
     data = request.get_json(force=True) or {}
     if XM.path("song") is None:
-        return jsonify({"error": "Потрібен модуль «Генерація пісень». Встановіть його: Налаштування → Додаткові модулі."}), 400
+        return jsonify({"error": "Потрібен модуль «Створення пісень». Встановіть його: Налаштування → Додаткові модулі."}), 400
     up = P.workspace() / "_generated" / "_src"
     sid = Path(str(data.get("src_id") or "")).name
     src = up / sid
@@ -2633,14 +2633,14 @@ def arrange_vocal(pid):
         from .engine import device as DV
 
         args["plan"] = DV.tier_check(str(data["tier"]))["plan"]
-    name = str(data.get("name") or "Вокал (аудіо, згенерований)").strip()[:60]
+    name = str(data.get("name") or "Вокал (аудіо)").strip()[:60]
 
     def run(progress):
         import numpy as np
         import soundfile as sf
 
         try:
-            progress(0.01, "Готую модель генерації пісень…")
+            progress(0.01, "Готую модуль створення пісень…")
             out = CM.song(args, P.workspace() / "_generated", lambda f: progress(0.02 + 0.76 * f, "Співаю за вашим текстом поверх аранжування…"))
             progress(0.8, "Відокремлюю вокал від музики…")
             y, sr = sf.read(str(out), dtype="float32", always_2d=True)
@@ -3299,7 +3299,7 @@ def project_regen_track(pid):
 
     d = _pdir(pid)
     if XM.path("song") is None:
-        return jsonify({"error": "Потрібен модуль «Генерація пісень». Встановіть його: Налаштування → Додаткові модулі."}), 400
+        return jsonify({"error": "Потрібен модуль «Створення пісень». Встановіть його: Налаштування → Додаткові модулі."}), 400
     f = request.files.get("file")
     if f is None:
         return jsonify({"error": "Не вдалося підготувати звук пісні для нової доріжки."}), 400

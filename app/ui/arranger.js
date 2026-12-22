@@ -32,25 +32,29 @@ function arrPanelHtml(st) {
   const a = st.arr || {};
   const off = new Set(a.exclude || []);
   return `<div id="sga-panel" class="sga" hidden>
-    <p class="muted small">InkBeat складе повноцінний редагований проєкт: форму пісні, гармонію, MIDI-ноти кожної партії, інструменти (записані фортепіано, струнні, гітари й ударні з вбудованої бібліотеки та синтезатори), ефекти, шини ревербератора й дилея та автоматизацію. Усе можна правити нота за нотою. Працює без інтернету й без додаткових модулів.</p>
+    <p class="muted small sga-lead">Повноцінний проєкт, який можна правити нота за нотою: MIDI-партії, інструменти, ефекти й мікс. Працює без інтернету.</p>
     <div class="sga-row">
       <label data-hint="Кількість долей у такті. 3/4 — вальс і багато кінематографічної музики, 4/4 — більшість сучасних пісень, 6/8 і 12/8 — пісні з «гойдалкою» на три (балади, фолк, блюз, шафл). Темп і тут вказується в четвертних, як у більшості музичних програм">Розмір <select id="sga-meter">${["2/4", "3/4", "4/4", "5/4", "7/4", "6/8", "12/8"].map((v) => `<option value="${v}" ${arrMeterVal(a.meter) === v ? "selected" : ""}>${v}</option>`).join("")}</select></label>
       <label data-hint="Наскільки щільно й гучно звучать кульмінації. Ліворуч — спокійніше, праворуч — потужніше">Енергія <input type="range" id="sga-energy" min="0.2" max="1" step="0.05" value="${a.energy ?? 0.75}"></label>
-      <label data-hint="Скільки партій і деталей: контрмелодії, арпеджіо, збивки, варіації">Насиченість <input type="range" id="sga-complex" min="0" max="1" step="0.05" value="${a.complexity ?? 0.55}"></label>
-      <label data-hint="Природні мікровідхилення часу й сили удару, як у живого музиканта. 0 — ідеально рівно">Живість <input type="range" id="sga-human" min="0" max="1" step="0.05" value="${a.humanize ?? 0.5}"></label>
-      <label data-hint="Найкращий — записані інструменти з пакетів звуків (рояль, струнні, гітари, баси, живі ударні), якщо їх встановлено. Легкий — лише вбудовані звуки: менше пам'яті й навантаження на процесор">Звук <select id="sga-sound"><option value="best">${tr("Найкращий")}</option><option value="light" ${a.sound === "light" ? "selected" : ""}>${tr("Легкий")}</option></select></label>
+      <label data-hint="Скільки варіантів композиції скласти й порівняти перед вибором найкращого. Швидко — один варіант. Студія — 4, найкращі два ще й порівнюються за звучанням. Максимум — 10, за звучанням порівнюються три; це довше">Якість <select id="sga-quality"><option value="fast">${tr("Швидко")}</option><option value="studio" ${(a.quality || "studio") === "studio" ? "selected" : ""}>${tr("Студія")}</option><option value="ultimate" ${a.quality === "ultimate" ? "selected" : ""}>${tr("Максимум")}</option></select></label>
       <label data-hint="Створити кілька різних варіантів одразу — кожен окремим проєктом">Варіантів <select id="sga-var">${[1, 2, 3].map((n) => `<option value="${n}" ${(a.variants || 1) === n ? "selected" : ""}>${n}</option>`).join("")}</select></label>
     </div>
-    <div class="sg-chips sga-roles"><span class="muted small">Партії</span>${ARG.roles.map(([k, n]) => `<button class="chip ${off.has(k) ? "" : "on"}" data-arole="${k}" data-hint="${escapeHtml(tr("Натисніть, щоб увімкнути або вимкнути цю партію"))}">${escapeHtml(n)}</button>`).join("")}</div>
-    <label class="sga-voc" data-hint="Гібрид: після створення проєкту відкриється вікно, де можна написати текст і вибрати голос. Модуль «Генерація пісень» заспіває його поверх вашого аранжування, а вокал стане окремою аудіодоріжкою — усі інші партії залишаться MIDI"><input type="checkbox" id="sga-voc" ${a.vocal ? "checked" : ""}> Додати вокал аудіодоріжкою (гібрид)</label>
-    <div class="sg-row sga-q">
-      <label data-hint="Скільки варіантів композиції скласти й порівняти перед вибором найкращого. Швидко — один варіант. Студія — 4, найкращі два ще й порівнюються за звучанням. Максимум — 10, за звучанням порівнюються три; це довше">Якість <select id="sga-quality"><option value="fast">${tr("Швидко")}</option><option value="studio" ${(a.quality || "studio") === "studio" ? "selected" : ""}>${tr("Студія")}</option><option value="ultimate" ${a.quality === "ultimate" ? "selected" : ""}>${tr("Максимум")}</option></select></label>
+    <details class="sga-more"><summary>Більше налаштувань</summary>
+    <div class="sga-row">
+      <label data-hint="Скільки партій і деталей: контрмелодії, арпеджіо, збивки, варіації">Насиченість <input type="range" id="sga-complex" min="0" max="1" step="0.05" value="${a.complexity ?? 0.55}"></label>
+      <label data-hint="Природні мікровідхилення часу й сили удару, як у живого музиканта. 0 — ідеально рівно">Живість <input type="range" id="sga-human" min="0" max="1" step="0.05" value="${a.humanize ?? 0.5}"></label>
+      <label data-hint="Найкращий — записані інструменти з пакетів звуків (рояль, струнні, гітари, баси, живі ударні), якщо їх встановлено. Легкий — лише вбудовані звуки: менше пам'яті й навантаження на процесор">Звук інструментів <select id="sga-sound"><option value="best">${tr("Найкращий")}</option><option value="light" ${a.sound === "light" ? "selected" : ""}>${tr("Легкий")}</option></select></label>
       <label data-hint="Підняти тональність в останньому приспіві на пів тону або тон — класичний прийом поп-музики й балад, щоб фінал прозвучав яскравіше. «Авто» — інколи, для пісенних стилів, якщо приспівів кілька">Підйом у фіналі <select id="sga-mod"><option value="auto">${tr("Авто")}</option><option value="on" ${a.modulate === "on" ? "selected" : ""}>${tr("Так")}</option><option value="off" ${a.modulate === "off" ? "selected" : ""}>${tr("Ні")}</option></select></label>
+    </div>
+    <div class="sg-chips sga-roles"><span class="muted small">Партії</span>${ARG.roles.map(([k, n]) => `<button class="chip ${off.has(k) ? "" : "on"}" data-arole="${k}" data-hint="${escapeHtml(tr("Натисніть, щоб увімкнути або вимкнути цю партію"))}">${escapeHtml(n)}</button>`).join("")}</div>
+    <label class="sga-voc" data-hint="Після створення проєкту відкриється вікно, де можна написати текст і вибрати голос. Модуль «Створення пісень» заспіває його поверх вашого аранжування, а вокал стане окремою аудіодоріжкою — усі інші партії залишаться MIDI"><input type="checkbox" id="sga-voc" ${a.vocal ? "checked" : ""}> Додати вокал (аудіодоріжкою)</label>
+    <div class="sg-row sga-q">
       <label class="sga-voc" data-hint="InkBeat пам'ятає короткі описи ваших попередніх композицій (лише на цьому комп'ютері) і відкидає варіанти, надто схожі на них"><input type="checkbox" id="sga-hist" ${a.history === false ? "" : "checked"}> ${tr("Не повторювати попередні ідеї")}</label>
       <label class="sga-voc" data-hint="Програма пам'ятає ваші оцінки 👍 і 👎 (лише на цьому комп'ютері) і серед кандидатів трохи частіше вибирає схожі на ті, що сподобалися"><input type="checkbox" id="sga-taste" ${a.taste === false ? "" : "checked"}> ${tr("Враховувати мій смак")} <span class="muted small" id="sga-taste-st"></span></label>
       <button class="btn ghost sm" id="sga-tclear" data-hint="Забути всі оцінки 👍 і 👎. Самі проєкти не змінюються">${tr("Забути мої оцінки")}</button>
       <button class="btn ghost sm" id="sga-hclear" data-hint="Забути описи попередніх композицій. Самі проєкти не видаляються">${tr("Очистити історію ідей")}</button>
     </div>
+    </details>
     <div class="sga-actions"><button class="btn ghost sm" id="sga-plan" data-hint="Показати форму, акорди й інструменти до створення проєкту">Переглянути план</button><button class="btn sm" id="sga-surprise" data-hint="Один натиск: InkBeat сам вибере жанр, настрій, темп, тональність, форму й інструменти та створить редагований проєкт. Тривалість, якість і кількість варіантів беруться з налаштувань вище">Здивуй мене</button><span class="muted small" id="sga-planinfo"></span></div>
     <div id="sga-preview" class="sga-preview" hidden></div>
   </div>`;
@@ -105,7 +109,7 @@ async function arrPreview(st, m) {
     <div class="muted small">${tr("Акорди")}: ${r.chords.map(escapeHtml).join(" · ")}${r.chords.length >= 16 ? " …" : ""}</div>
     <div class="sga-insts">${r.roles.map((x) => `<span><b>${escapeHtml(tr(x.name))}</b> ${escapeHtml(tr(x.inst || ""))}</span>`).join("")}</div>
     ${arrSoundsHtml(r)}
-    <div class="muted small">${tr("Щоб отримати ту саму форму й акорди, впишіть цей номер у поле «Варіант».")}</div>`;
+    <div class="muted small">${tr("Щоб отримати ту саму форму й акорди, впишіть цей номер у поле «Номер варіанта».")}</div>`;
   box.hidden = false;
   st.arrSeed = r.seed;
   const ib = $("#sga-snd-go", box);
@@ -424,16 +428,16 @@ async function openArrVocal(o = {}) {
   const def = arrVocalStyle(o);
   const prompt = st.pid === S.pid && st.prompt ? st.prompt : def.prompt;
   const lang = st.lang || def.lang;
-  const m = sgModal("arr-vocal", tr("Додати вокал (гібрид)"), `
-    <p class="muted small">${tr("Модуль «Генерація пісень» заспіває ваш текст поверх цього аранжування: InkBeat передасть йому звук проєкту, темп, тональність і розмір, потім відокремить голос і покладе його окремою аудіодоріжкою «Вокал (аудіо, згенерований)». Ноти, інструменти й ефекти інших партій не змінюються. Вокал — це звук, а не ноти: його можна різати, зсувати, обробляти ефектами й автотюном.")}</p>
-    ${opt.ready ? "" : `<div class="sg-warn">${tr("Модуль «Генерація пісень» ще не встановлено.")} <button class="btn ghost sm" id="av-set">${tr("Відкрити модулі")}</button></div>`}
+  const m = sgModal("arr-vocal", tr("Додати вокал"), `
+    <p class="muted small">${tr("Модуль «Створення пісень» заспіває ваш текст поверх цього аранжування: InkBeat передасть йому звук проєкту, темп, тональність і розмір, потім відокремить голос і покладе його окремою аудіодоріжкою «Вокал (аудіо)». Ноти, інструменти й ефекти інших партій не змінюються. Вокал — це звук, а не ноти: його можна різати, зсувати, обробляти ефектами й автотюном.")}</p>
+    ${opt.ready ? "" : `<div class="sg-warn">${tr("Модуль «Створення пісень» ще не встановлено.")} <button class="btn ghost sm" id="av-set">${tr("Відкрити модулі")}</button></div>`}
     <label>${tr("Голос і звучання")} <textarea id="av-prompt" rows="3" data-hint="${escapeHtml(tr("Опис англійською працює найточніше: жанр, голос, подача. Кнопки нижче додають підказку про голос"))}">${escapeHtml(prompt)}</textarea></label>
     <div class="sg-chips"><span class="muted small">${tr("Голос")}</span>${sgChips(SG_VOICE, "vo")}</div>
     <label>${tr("Текст пісні")} <textarea id="av-lyrics" rows="9" placeholder="[verse]&#10;…&#10;&#10;[chorus]&#10;…" data-hint="${escapeHtml(tr("Позначки [verse], [chorus], [bridge] допомагають розкласти текст по частинах пісні. Порожні частини стануть програшами"))}">${escapeHtml(st.lyrics)}</textarea></label>
     <div class="sg-chips">${SG_TAGS.map(([n, tg]) => `<button class="chip tg" data-tag="${tg}">${escapeHtml(tr(n))}</button>`).join("")}</div>
     <div class="sg-row">
       <label>${tr("Мова співу")} <select id="av-lang">${(opt.langs || []).map(([k, n]) => `<option value="${k}" ${lang === k ? "selected" : ""}>${escapeHtml(n)}</option>`).join("")}</select></label>
-      <label data-hint="${escapeHtml(tr("Праворуч — модель точніше тримається вашого аранжування (темп, акорди, форма), ліворуч — вільніше співає, але вокал може розійтися з партіями"))}">${tr("Близькість до аранжування")} <input type="range" id="av-str" min="0.3" max="0.8" step="0.05" value="${st.strength}"></label>
+      <label data-hint="${escapeHtml(tr("Праворуч — програма точніше тримається вашого аранжування (темп, акорди, форма), ліворуч — вільніше співає, але вокал може розійтися з партіями"))}">${tr("Близькість до аранжування")} <input type="range" id="av-str" min="0.3" max="0.8" step="0.05" value="${st.strength}"></label>
       <label data-hint="${escapeHtml(tr("Більше кроків — чистіший звук, але довше"))}">${tr("Якість")} <select id="av-steps"><option value="8">${tr("Швидко")}</option><option value="12" ${st.steps == 12 ? "selected" : ""}>${tr("Краще")}</option><option value="20" ${st.steps == 20 ? "selected" : ""}>${tr("Найкраще")}</option></select></label>
     </div>
     ${(S.mix.gens || []).some((g) => g.arr && g.arr.role === "lead") ? `<label data-hint="${escapeHtml(tr("MIDI-мелодія і вокал часто співають різне. Доріжку буде лише вимкнено кнопкою M — її можна ввімкнути будь-коли"))}"><input type="checkbox" id="av-mute" checked> ${tr("Вимкнути MIDI-мелодію, щоб не заважала вокалу")}</label>` : ""}
@@ -482,7 +486,7 @@ async function openArrVocal(o = {}) {
         const lg = (S.mix.gens || []).find((g) => g.arr && g.arr.role === "lead");
         if (lg) { mt(lg.id).mute = true; saveMix(); await flushMix(); draw(); }
       }
-      toast(tr("Вокал додано окремою аудіодоріжкою. Повну згенеровану пісню можна послухати в Студії пісень.") + (Math.abs(j.result.shift_ms) > 5 ? ` ${tr("Зсув для збігу з тактами")}: ${j.result.shift_ms} ${tr("мс")}.` : ""));
+      toast(tr("Вокал додано окремою аудіодоріжкою. Повну створену пісню можна послухати в Студії пісень.") + (Math.abs(j.result.shift_ms) > 5 ? ` ${tr("Зсув для збігу з тактами")}: ${j.result.shift_ms} ${tr("мс")}.` : ""));
     } catch (e) {
       bar.hidden = true;
       toast(e.message, true);
@@ -550,12 +554,12 @@ function openArrRegen(opts = {}) {
   const gens = (S.mix.gens || []).filter((g) => g.arr);
   const secs = arrSections();
   const pre = opts.tid ? [opts.tid] : gens.filter((g) => !g.arr.locked).map((g) => g.id);
-  const m = sgModal("arr-regen", tr("Перегенерувати партії"), `
+  const m = sgModal("arr-regen", tr("Переписати партії"), `
     <p class="muted small">${tr("Нові ноти будуються на тих самих акордах, формі й темпі. Інструменти, ефекти, гучність і ваші інші партії не змінюються. Бас і 808 ідуть за бочкою з поточної партії барабанів, разом із вашими правками. Будь-яку зміну можна скасувати Ctrl+Z.")}</p>
     <label>${tr("Де")} <select id="arr-scope"><option value="">${tr("Уся пісня")}</option>${secs.map((s) => `<option value="${s.id}" ${opts.sec === s.id ? "selected" : ""}>${escapeHtml(tr(s.name_ua))} (${tr("такт")} ${s.start_bar + 1}–${s.start_bar + s.bars})</option>`).join("")}</select></label>
-    <div class="sg-chips arr-parts">${gens.map((g) => `<button class="chip ${pre.includes(g.id) ? "on" : ""}" data-g="${g.id}" ${g.arr.locked ? "disabled" : ""} data-hint="${escapeHtml(g.arr.locked ? tr("Партію заблоковано — розблокуйте її в меню доріжки") : tr("Перегенерувати цю партію"))}">${g.arr.locked ? "🔒 " : ""}${escapeHtml(tr(g.name))}</button>`).join("")}</div>
+    <div class="sg-chips arr-parts">${gens.map((g) => `<button class="chip ${pre.includes(g.id) ? "on" : ""}" data-g="${g.id}" ${g.arr.locked ? "disabled" : ""} data-hint="${escapeHtml(g.arr.locked ? tr("Партію заблоковано — розблокуйте її в меню доріжки") : tr("Переписати цю партію"))}">${g.arr.locked ? "🔒 " : ""}${escapeHtml(tr(g.name))}</button>`).join("")}</div>
     <label data-hint="${escapeHtml(tr("Більше деталей, варіацій і контрмелодій або простіші партії"))}">${tr("Насиченість")} <input type="range" id="arr-cx" min="0" max="1" step="0.05" value="${S.mix.arr.meta.complexity ?? 0.55}"></label>
-    <div class="row-end"><button class="btn primary" id="arr-go">${tr("Перегенерувати")}</button></div>`, "arr-card");
+    <div class="row-end"><button class="btn primary" id="arr-go">${tr("Переписати")}</button></div>`, "arr-card");
   $$("[data-g]", m).forEach((b) => b.onclick = () => b.classList.toggle("on"));
   $("#arr-go", m).onclick = async () => {
     const ids = $$("[data-g].on", m).map((b) => b.dataset.g);
@@ -572,7 +576,7 @@ function openArrRegen(opts = {}) {
 }
 
 function arrApply(r, ids, gens) {
-  pushUndo("перегенерація партій");
+  pushUndo("переписування партій");
   const pad = S.B.timing.pad / S.B.timing.period;
   const inR = (b) => r.ranges.some(([a, z]) => b >= a + pad - 1e-6 && b < z + pad - 1e-6);
   let n = 0;
@@ -585,22 +589,22 @@ function arrApply(r, ids, gens) {
   }
   _tracksKey = "";
   afterEdit(true);
-  toast(`${tr("Перегенеровано партій")}: ${n}. ${tr("Не сподобалось — Ctrl+Z повертає попередній варіант.")}`);
+  toast(`${tr("Переписано партій")}: ${n}. ${tr("Не сподобалось — Ctrl+Z повертає попередній варіант.")}`);
 }
 
 function arrToggleLock(g) {
   pushUndo(g.arr.locked ? "розблокування партії" : "блокування партії");
   g.arr.locked = !g.arr.locked;
   afterEdit();
-  toast(g.arr.locked ? tr("Партію заблоковано: перегенерація її не змінить.") : tr("Партію розблоковано."));
+  toast(g.arr.locked ? tr("Партію заблоковано: переписування її не змінить.") : tr("Партію розблоковано."));
 }
 
 function arrTrackItems(t) {
   const g = S.mix && (S.mix.gens || []).find((x) => x.id === t.id && x.arr);
   const out = [];
   if (g && S.mix.arr) {
-    out.push([tr("Перегенерувати партію…"), () => openArrRegen({ tid: g.id })]);
-    out.push([g.arr.locked ? tr("Розблокувати партію") : tr("Заблокувати партію від перегенерації"), () => arrToggleLock(g)]);
+    out.push([tr("Переписати партію…"), () => openArrRegen({ tid: g.id })]);
+    out.push([g.arr.locked ? tr("Розблокувати партію") : tr("Заблокувати партію від переписування"), () => arrToggleLock(g)]);
   }
   return out;
 }
@@ -644,5 +648,5 @@ function openArrAdd() {
 (function arrMenus() {
   if (typeof MENUS === "undefined") return;
   const tools = MENUS["Інструменти"];
-  MENUS["Інструменти"] = () => tools().concat([["Зведення під жанр…", needProject(() => openArrMixRef())], ["Полегшити відтворення: заморозити синтезатори", needProject(() => arrLighten())], ["Додати партії за акордами…", needProject(() => openArrAdd())], ["Перегенерувати партії…", needProject(() => openArrRegen())], ["Додати вокал аудіодоріжкою (гібрид)…", needProject(() => openArrVocal())]]);
+  MENUS["Інструменти"] = () => tools().concat([["Зведення під жанр…", needProject(() => openArrMixRef())], ["Полегшити відтворення: заморозити синтезатори", needProject(() => arrLighten())], ["Додати партії за акордами…", needProject(() => openArrAdd())], ["Переписати партії…", needProject(() => openArrRegen())], ["Додати вокал аудіодоріжкою…", needProject(() => openArrVocal())]]);
 })();

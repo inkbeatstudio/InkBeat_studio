@@ -25,7 +25,7 @@ async function openRegen(opts = {}) {
   const o = await api.get("/api/song/options").catch(() => ({ ready: false }));
   const loop = S.loop && S.loop.on;
   const st = Object.assign({ role: rgRoleOf(t), method: "audio", strength: 0.6, scope: loop ? "loop" : "all", tier: sgTierPick() || (o.device && o.device.recommended) || "eco" }, openRegen.last || {}, opts.tid ? { role: rgRoleOf(t) } : {});
-  const title = t ? `${tr("Перегенерувати доріжку")} «${escapeHtml(t.name)}»` : tr("Нова доріжка з описом");
+  const title = t ? `${tr("Переписати доріжку")} «${escapeHtml(t.name)}»` : tr("Нова доріжка з описом");
   const dv = o.device;
   const m = sgModal("rg-modal", title, `
     <p class="muted">${t ? tr("InkBeat прослухає решту пісні (без цієї доріжки) і створить для неї нову партію в тому самому темпі й тональності. Стара доріжка лишиться в проєкті вимкненою — її можна повернути або видалити.") : tr("InkBeat прослухає пісню і допише нову доріжку в тому самому темпі й тональності — за вашим описом.")}</p>
@@ -34,7 +34,7 @@ async function openRegen(opts = {}) {
     <div class="sg-chips" id="rg-ideas"></div>
     <div class="rg-vocal" hidden><label>${tr("Текст для вокалу")} <textarea id="rg-lyr" rows="4" placeholder="[verse]&#10;…" data-hint="${escapeHtml(tr("Позначки [verse], [chorus] задають структуру. Порожньо — вокал без слів"))}">${escapeHtml(st.lyrics || "")}</textarea></label></div>
     <div class="sg-row">
-      <label data-hint="${escapeHtml(tr("Звук — нейромережа створює справжній запис нової партії. Ноти — швидка MIDI-партія, яку можна правити й озвучити будь-яким інструментом"))}">${tr("Спосіб")} <select id="rg-method"><option value="audio">${tr("Звук (нейромережа)")}</option><option value="notes">${tr("Ноти (швидко)")}</option></select></label>
+      <label data-hint="${escapeHtml(tr("Звук — програма створює готовий запис нової партії. Ноти — швидка MIDI-партія, яку можна правити й озвучити будь-яким інструментом"))}">${tr("Спосіб")} <select id="rg-method"><option value="audio">${tr("Звук (аудіо)")}</option><option value="notes">${tr("Ноти (швидко)")}</option></select></label>
       <label>${tr("Де")} <select id="rg-scope"><option value="all">${tr("Уся пісня")}</option><option value="loop" ${loop ? "" : "disabled"}>${tr("Виділений цикл")}${loop ? "" : ` (${tr("не виділено")})`}</option></select></label>
       <label class="rg-aud" data-hint="${escapeHtml(tr("Праворуч — нова партія точніше тримається гармонії й ритму пісні; ліворуч — більше свободи й несподіванок"))}">${tr("Тримати пісню")} <input type="range" id="rg-str" min="0.3" max="0.85" step="0.05" value="${st.strength}"> <b id="rg-strv"></b></label>
       ${dv ? `<label class="rg-aud">${tr("Режим")} <select id="rg-tier">${SG_TIERS.map(([k, n]) => `<option value="${k}" ${st.tier === k ? "selected" : ""}>${tr(n)}${k === dv.recommended ? ` · ${tr("рекомендовано")}` : dv.tiers[k].status === "risky" ? ` · ${tr("може не потягнути")}` : ""}</option>`).join("")}</select></label>` : ""}
@@ -42,7 +42,7 @@ async function openRegen(opts = {}) {
     </div>
     <div id="rg-warn" class="sg-warn soft" hidden></div>
     <div id="rg-bar" hidden></div>
-    <div class="row-end"><span class="muted small">${tr("Нова доріжка з'явиться окремо — оригінал не зміниться. Усе скасовується Ctrl+Z.")}</span><button class="btn primary" id="rg-go">${t ? tr("Перегенерувати") : tr("Додати доріжку")}</button></div>`, "rg-card");
+    <div class="row-end"><span class="muted small">${tr("Нова доріжка з'явиться окремо — оригінал не зміниться. Усе скасовується Ctrl+Z.")}</span><button class="btn primary" id="rg-go">${t ? tr("Переписати") : tr("Додати доріжку")}</button></div>`, "rg-card");
   const warn = $("#rg-warn", m);
   const refresh = () => {
     $$("#rg-role button", m).forEach((b) => b.classList.toggle("active", b.dataset.role === st.role));
@@ -52,7 +52,7 @@ async function openRegen(opts = {}) {
     $$(".rg-aud", m).forEach((x) => x.hidden = st.method !== "audio");
     $("#rg-method", m).value = st.method;
     let w = "";
-    if (st.method === "audio" && !o.ready) w = tr("Для способу «Звук» потрібен модуль «Генерація пісень» (≈ 6 ГБ): «Налаштування» → «Додаткові модулі». Спосіб «Ноти» працює одразу.");
+    if (st.method === "audio" && !o.ready) w = tr("Для способу «Звук» потрібен модуль «Створення пісень» (≈ 6 ГБ): «Налаштування» → «Додаткові модулі». Спосіб «Ноти» працює одразу.");
     else if (st.method === "audio" && dv) w = (o.warns || {})[st.tier] || "";
     if (st.method === "notes" && st.role === "vocals") w = tr("Вокал можна створити лише способом «Звук».");
     warn.hidden = !w;
@@ -84,7 +84,7 @@ async function openRegen(opts = {}) {
   };
 }
 async function rgAudio(st, t, from, to, bar, o) {
-  if (!o.ready) throw new Error(tr("Потрібен модуль «Генерація пісень»: «Налаштування» → «Додаткові модулі»."));
+  if (!o.ready) throw new Error(tr("Потрібен модуль «Створення пісень»: «Налаштування» → «Додаткові модулі»."));
   if (st.role === "vocals" && !st.lyrics.trim() && !st.desc) throw new Error(tr("Напишіть текст для вокалу або опишіть, яким має бути голос."));
   const secs = (to - from) * period();
   if (secs > 285) throw new Error(tr("Пісня довша за 4:45 — виділіть циклом частину, для якої створити доріжку."));
@@ -115,12 +115,12 @@ async function rgAudio(st, t, from, to, bar, o) {
     await new Promise((res) => setTimeout(res, 800));
     const p = await api.get(`/api/process/${j.job}`);
     const f = p.progress || 0;
-    sgBar(bar, f, f < 0.12 ? tr("Завантажую модель…") : f < 0.68 ? tr("Створюю нову партію…") : f < 0.9 ? tr("Виділяю доріжку…") : tr("Додаю в проєкт…"));
+    sgBar(bar, f, f < 0.12 ? tr("Готую модуль…") : f < 0.68 ? tr("Створюю нову партію…") : f < 0.9 ? tr("Виділяю доріжку…") : tr("Додаю в проєкт…"));
     if (p.status === "done") break;
     if (p.status === "error") throw new Error(p.error || tr("Не вдалося"));
   }
   if (t) {
-    pushUndo("перегенерувати доріжку");
+    pushUndo("переписати доріжку");
     mt(t.id).mute = true;
   }
   await reloadProject();
@@ -149,7 +149,7 @@ async function rgNotes(st, t, from, to, bar) {
   if (!parts.length) throw new Error(tr("Не вдалося скласти партію. Спробуйте ще раз — щоразу виходить новий варіант."));
   parts = parts.map((p) => Object.assign({}, p, { kind: RG_KIND[st.role] || p.kind, program, name: `${tr(rgRole(st.role)[1])} · ${(st.desc || tr("нова")).slice(0, 30)}` }));
   if (t) {
-    pushUndo("перегенерувати доріжку");
+    pushUndo("переписати доріжку");
     mt(t.id).mute = true;
   }
   sgAddTracks(parts, tr(rgRole(st.role)[1]));

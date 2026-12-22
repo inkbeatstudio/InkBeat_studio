@@ -123,7 +123,7 @@ function addTrackMenu(e) {
     ["Аудіо з файлу: барабанний луп…", () => importAudioTrack("drums")],
     ["Записати з мікрофона…", () => openRecorder()],
     null,
-    ["Згенерувати партію за акордами…", () => openGenerator()]
+    ["Додати партію за акордами…", () => openGenerator()]
   ]);
 }
 (function scratchHooks() {
@@ -151,7 +151,7 @@ function addTrackMenu(e) {
     const b = document.createElement("button");
     b.className = "add-track";
     b.textContent = "+ Додати доріжку";
-    b.dataset.hint = "Нова MIDI-доріжка з інструментом, аудіо з файлу, запис з мікрофона або згенерована партія";
+    b.dataset.hint = "Нова MIDI-доріжка з інструментом, аудіо з файлу, запис з мікрофона або автоматична партія";
     b.onclick = (e) => {
       e.stopPropagation();
       addTrackMenu(e);

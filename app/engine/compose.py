@@ -470,7 +470,7 @@ def song(args: dict, out_dir: Path, progress=None) -> Path:
         n += 1
     task = args.get("task") or "text2music"
     if task not in ("text2music", "cover", "repaint"):
-        raise ValueError("Невідомий режим генерації.")
+        raise ValueError("Невідомий режим створення.")
     dur = int(max(10, min(285, float(args.get("duration") or 60))))
     lyrics = str(args.get("lyrics") or "").strip()
     prompt = str(args.get("prompt") or "").strip()
@@ -540,9 +540,9 @@ def _song_run(payload: dict, out: Path, title: str, want: str | None, progress=N
                 raise
             raise RuntimeError("Не вдалося створити пісню. Спробуйте коротшу тривалість або закрийте інші програми. Технічна причина: " + msg[:200]) from e
     else:
-        raise RuntimeError(f"{last} Генерація не вдалася навіть в найекономнішому режимі: закрийте інші програми, збільште файл підкачки Windows до 16 ГБ і спробуйте коротшу тривалість.")
+        raise RuntimeError(f"{last} Створення не вдалося навіть в найекономнішому режимі: закрийте інші програми, збільште файл підкачки Windows до 16 ГБ і спробуйте коротшу тривалість.")
     if not out.exists() or out.stat().st_size < 1000:
-        raise RuntimeError("Генерація не дала результату. Спробуйте ще раз з іншим описом.")
+        raise RuntimeError("Створення не дало результату. Спробуйте ще раз з іншим описом.")
     (out.with_suffix(".json")).write_text(json.dumps({**{k: v for k, v in payload.items() if k not in ("models", "out")}, "title": title, "seconds_spent": round(time.time() - t0, 1)},
                                                      ensure_ascii=False, indent=1), encoding="utf-8")
     return out

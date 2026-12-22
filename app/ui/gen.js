@@ -106,7 +106,7 @@ $(".tl-top").addEventListener("contextmenu", (e) => {
     ["Поміняти місцями з наступною", () => sectionOp("right", h.i)],
     ["Вставити такт тиші перед секцією", () => sectionOp("gap", h.i)],
     ["Перейменувати секцію…", () => { const n = prompt("Назва секції:", s.name_ua); if (!n) return; ownArrangement(); pushUndo("назва секції"); const ss = S.mix.sections[h.i]; ss.name_ua = n.trim(); ss.name = n.trim(); ss.custom = true; afterEdit(); }],
-    ["Генерувати партію для цієї секції…", () => openGenerator(h.i)],
+    ["Створити партію для цієї секції…", () => openGenerator(h.i)],
     null,
     [`Видалити «${s.name_ua}»`, () => sectionOp("del", h.i), "danger"],
   ]);
@@ -129,7 +129,7 @@ function chordPicker(e, idx) {
       <select id="cp-kind">${Object.keys(CH_IV).map((k) => `<option value="${k}" ${k === ch.kind ? "selected" : ""}>${k || "мажор"}${k === "m" ? " (мінор)" : ""}</option>`).join("")}</select>
       <button class="btn primary sm" id="cp-go">Замінити</button></div>
     <label class="cp-opt"><input type="checkbox" id="cp-mel"> змінити й мелодію (вокал, соло)</label>
-    <div class="cp-note">Змінюються MIDI-ноти баса, клавішних, гітари, пад, акордів і згенерованих партій у межах цього акорду. Аудіозапис не змінюється — слухайте в режимі MIDI.</div>`;
+    <div class="cp-note">Змінюються MIDI-ноти баса, клавішних, гітари, пад, акордів і автоматичних партій у межах цього акорду. Аудіозапис не змінюється — слухайте в режимі MIDI.</div>`;
   document.body.appendChild(box);
   const r = box.getBoundingClientRect();
   box.style.left = Math.min(e.clientX, innerWidth - r.width - 8) + "px";
@@ -357,7 +357,7 @@ function openGenerator(secIdx = null) {
     stopPrev();
     const r = read(), notes = genNotes(type, r.style, opt, r.range);
     if (!notes.length) return $("#gen-info").textContent = "Тут немає акордів для побудови партії.";
-    pushUndo("генерація партії");
+    pushUndo("нова партія");
     if (!S.mix.gens) S.mix.gens = [];
     const g = GEN[type], id = uid("gen");
     const name = `${g.name} · ${g.styles[r.style]}${r.scopeName}`;

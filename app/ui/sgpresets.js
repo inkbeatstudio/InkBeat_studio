@@ -252,7 +252,7 @@ function sgPresetsBind(st, m, o, api2) {
     const vocal = st.task !== "text2music" || st.vocal;
     const needText = vocal && !$("#sgg-lyrics", m).value.trim();
     info.hidden = false;
-    info.innerHTML = `${escapeHtml(tr("Стиль підставлено. Натисніть цю саму кнопку ще раз — буде інший варіант опису, темпу й тональності."))}${needText && p.q && o.plan_ready ? ` <button class="btn ghost sm" id="sgp-lyr" data-hint="${escapeHtml(tr("Мовна модель напише текст під цей стиль, а опис звучання, темп і тональність залишаться"))}">${escapeHtml(tr("Скласти текст під цей стиль"))}</button>` : needText ? ` ${escapeHtml(tr("Для пісні з вокалом напишіть текст або виберіть «Інструменталка»."))}` : ""}`;
+    info.innerHTML = `${escapeHtml(tr("Стиль підставлено. Натисніть цю саму кнопку ще раз — буде інший варіант опису, темпу й тональності."))}${needText && p.q && o.plan_ready ? ` <button class="btn ghost sm" id="sgp-lyr" data-hint="${escapeHtml(tr("Програма напише текст під цей стиль, а опис звучання, темп і тональність залишаться"))}">${escapeHtml(tr("Скласти текст під цей стиль"))}</button>` : needText ? ` ${escapeHtml(tr("Для пісні з вокалом напишіть текст або виберіть «Інструментал (аудіо)»."))}` : ""}`;
     const lb = $("#sgp-lyr", info);
     if (lb) lb.onclick = () => api2.lyricsFor(p.q);
   };
