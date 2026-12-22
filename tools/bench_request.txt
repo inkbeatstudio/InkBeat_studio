@@ -1,5 +1,2 @@
 6
-6 --no-bleed
-4
 best
-best --no-bleed

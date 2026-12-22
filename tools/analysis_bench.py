@@ -193,7 +193,7 @@ def song_metrics(gt: dict, b: dict, mode: str) -> dict:
 
 def summarize(rows: list) -> dict:
     out = {}
-    for key in ("bpm_err", "bpm_ok", "bpm_exact", "key_ok", "key_rel", "chord_root", "chord_full", "section_f"):
+    for key in ("bpm_err", "bpm_ok", "bpm_exact", "key_ok", "key_rel", "chord_root", "chord_full", "section_f", "seconds"):
         vals = [r[key] for r in rows if r.get(key) is not None]
         if vals:
             out[key] = round(statistics.mean(vals), 4)
@@ -273,7 +273,7 @@ def compare(new: dict, old: dict, tol: float = 0.01) -> list[str]:
     for k, v in b.items():
         if k not in a:
             continue
-        if not isinstance(v, (int, float, dict)):
+        if not isinstance(v, (int, float, dict)) or k == "seconds":
             continue
         if k == "bpm_err":
             if a[k] > v + 0.05:
