@@ -125,7 +125,8 @@ async function xmChipWatch() {
   }
   const pct = Math.round((a.progress || 0) * 100);
   chip.dataset.hint = tr("Програма у фоні встановлює модулі для найвищої якості. Можна працювати далі. Натисніть, щоб подивитися подробиці або вимкнути автовстановлення");
-  chip.innerHTML = `<span class="fx-spin"></span><span>${escapeHtml(tr(a.title))}</span><b>${pct}%</b>${a.total ? `<em>${Math.min(a.done + 1, a.total)}/${a.total}</em>` : ""}`;
+  chip.innerHTML = `<span class="fx-spin"></span><span>${tr("Встановлюю")} «${escapeHtml(tr(a.title))}»</span><b>${pct}%</b>${a.total ? `<em>${Math.min(a.done + 1, a.total)}/${a.total}</em>` : ""}`;
+  chip.setAttribute("aria-label", `${tr("Встановлюю")} ${tr(a.title)} ${pct}%`);
   XMC.t = setTimeout(xmChipWatch, 2000);
 }
 const XMM = { t: 0, skip: false, open: false };

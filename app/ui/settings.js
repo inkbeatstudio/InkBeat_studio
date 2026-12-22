@@ -70,6 +70,7 @@ function setPaint() {
   const box = $("#set-pane");
   if (!box) return;
   box.scrollTop = 0;
+  box.innerHTML = "";
   const f = { ui: setUi, audio: setAudio, midi: setMidi, projects: setProjects, sep: setSep, extra: setExtra, sounds: setSounds, vst: setVst, updates: setUpdates, reports: setReports, phone: setPhone, reset: setReset }[SET.tab] || setUi;
   f(box);
 }
@@ -296,7 +297,9 @@ async function setProjects(box) {
   $("#sp-dawp", box).onchange = (e) => { UIP.exDawp = e.target.checked; saveUI(); };
 }
 async function setSep(box) {
+  if (!box.querySelector(".set-h")) box.innerHTML = setHead("Розбір пісні на доріжки", "") + `<p class="muted small set-wait"><span class="fx-spin"></span> ${tr("Перевіряю стан модуля…")}</p>`;
   const [st, sys] = await Promise.all([sepStatus(), api.get("/api/system").catch(() => ({}))]);
+  if (SET.tab !== "sep" || !box.isConnected) return;
   const ok = st && st.ready;
   const dev = sys.device === "cuda" ? `Відеокарта NVIDIA${sys.gpu ? " · " + escapeHtml(sys.gpu) : ""}` : sys.device === "mps" ? "Apple Silicon (GPU)" : "Процесор";
   box.innerHTML = setHead("Розбір пісні на доріжки", "Програма розділяє готову пісню на вокал, барабани, бас, гітару, клавішні та інше.")
@@ -313,7 +316,14 @@ async function setSep(box) {
 }
 const XMS = { st: null, poll: 0 };
 async function setExtra(box) {
+  if (!box.querySelector(".xm-list")) box.innerHTML = setHead("Додаткові модулі", "") + `<p class="muted small set-wait"><span class="fx-spin"></span> ${tr("Перевіряю, які модулі вже встановлені…")}</p>`;
+  const prev = XMS.st;
   const st = XMS.st = await api.get("/api/modules/extra").catch(() => null);
+  if (SET.tab !== "extra" || !box.isConnected) return;
+  if (st && prev) {
+    const done = Object.keys(st.models).filter((k) => st.models[k].ready && prev.models[k] && !prev.models[k].ready).map((k) => `«${tr(st.models[k].title)}»`);
+    if (done.length) toast(`${tr("Встановлено")}: ${done.join(", ")}. ${tr("Можна користуватися.")}`);
+  }
   if (!st) { box.innerHTML = setHead("Додаткові модулі", "") + `<p class="warn">${tr("Не вдалося отримати стан модулів.")}</p>`; return; }
   const cards = (st.order || Object.keys(st.models)).map((k) => [k, st.models[k]]).map(([k, m]) => {
     const size = m.size ? "≈ " + setFmt(m.size) : tr("кілька сотень МБ");
@@ -325,7 +335,7 @@ async function setExtra(box) {
   }).join("");
   box.innerHTML = setHead("Додаткові модулі" + qhBtn("extra"), "Необов'язкові модулі для найвищої якості. Кожен модуль завантажується окремо й лише тоді, коли він вам потрібен.")
     + `<label class="chk xm-auto" data-hint="${escapeHtml(tr("Після встановлення або оновлення програма сама у фоні завантажить обчислювальний рушій і всі модулі по черзі. Працювати можна одразу — модулі вмикаються, щойно завантажаться"))}"><input type="checkbox" id="xm-auto" ${st.auto && st.auto.enabled ? "checked" : ""}> ${tr("Встановлювати все автоматично")}</label>`
-    + (st.auto && st.auto.running ? `<p class="small">${tr("Автовстановлення")}: ${escapeHtml(tr(st.auto.title || "готую"))}${st.auto.total ? ` · ${Math.min(st.auto.done + 1, st.auto.total)} ${tr("з")} ${st.auto.total}` : ""} · <b>${Math.round((st.auto.progress || 0) * 100)}%</b></p>` : "")
+    + (st.auto && st.auto.running ? xmNowHtml(st.auto) : "")
     + (st.engine ? "" : `<p class="warn small">${tr("Модулі працюють на обчислювальному рушії розбору пісні. Якщо автовстановлення вимкнене, встановіть його у вкладці «Розбір пісні».")}</p>`)
     + `<div class="xm-list">${cards}</div>`
     + `<p class="muted small">${tr("Де використовуються: «Студійний вокал» — якість розбору «Студія» на головному екрані й точне очищення вокалу; «Музичне шумоочищення» — метод «Музика (точне)» у шумоприбиранні та «Точний» в реставрації; «Прибирання реверберації» — метод «Точний» в придушенні відлуння; «Точні барабани» — ноти барабанів під час розбору; «Синхронізація тексту» — кнопка «Синхронізувати за голосом» у субтитрах відеоредактора; «Точні ноти фортепіано» — меню доріжки з фортепіано; «Пошук звуків за описом» — «Інструменти» → «Пошук звуків за описом» і «Жанр, настрій та інструменти»; «Акомпанемент до мелодії» — «Інструменти» → «Акомпанемент до мелодії»; «Створення пісень» — «Студія пісень» на головному екрані. Без відеокарти найважчі модулі працюють повільно: пісня на 3 хвилини — 10–30 хвилин.")}</p>`;
@@ -349,11 +359,17 @@ function setExtraWatch(box) {
   XMS.poll = setInterval(async () => {
     if (!box.isConnected || SET.tab !== "extra") { clearInterval(XMS.poll); return; }
     await setExtra(box);
-    if (!Object.values(XMS.st ? XMS.st.models : {}).some((m) => m.running) && !(XMS.st && XMS.st.auto && XMS.st.auto.running)) {
-      clearInterval(XMS.poll);
-      if (Object.values(XMS.st.models).some((m) => m.ready)) toast(tr("Модуль готовий до роботи."));
-    }
+    if (XMS.st && !Object.values(XMS.st.models).some((m) => m.running) && !(XMS.st.auto && XMS.st.auto.running)) clearInterval(XMS.poll);
   }, 1500);
+}
+function xmNowHtml(a) {
+  const pct = Math.round((a.progress || 0) * 100);
+  const stage = !a.stage ? "" : /\.whl|\.tar|\.zip|https?:/i.test(a.stage) ? tr("Завантажую файли") : escapeHtml(tr(a.stage));
+  const what = a.current === "engine" ? tr("Основа для розбору пісень і модулів. Встановлюється один раз.") : a.current === "sounds" ? tr("Записані інструменти для «Створити інструментал».") : "";
+  return `<div class="xm-now"><div class="xm-now-h"><span class="fx-spin"></span><b>${tr("Зараз у фоні")}: ${escapeHtml(tr(a.title || "підготовка"))}</b><span class="xm-now-p">${pct}%</span></div>
+    <div class="xm-bar"><i style="width:${pct}%"></i></div>
+    <div class="muted small">${[stage, a.total ? `${tr("модуль")} ${Math.min(a.done + 1, a.total)} ${tr("з")} ${a.total}` : "", what].filter(Boolean).join(" · ")}</div>
+    <div class="muted small">${tr("Можна працювати далі: кожна функція вмикається, щойно її модуль встановиться.")}</div></div>`;
 }
 function setModelDefault() {
   const v = UIP.sepModel || "best";

@@ -44,5 +44,27 @@ def test_running_module_is_not_probed(monkeypatch):
 
     monkeypatch.setitem(X.STATE, "piano", {"running": True, "progress": 0.1, "stage": "Встановлюю пакет"})
     assert X.path("piano") is None
+    X._STATUS.update(t=0.0, data=None)
     st = X.status()["models"]["piano"]
     assert st["stage"] == "Встановлюю пакет" and st["running"]
+
+
+def test_status_is_cached_and_does_not_import_modules(monkeypatch):
+    from app.engine import extra_models as X
+
+    calls = []
+    real = X._status
+    monkeypatch.setattr(X, "_status", lambda: calls.append(1) or real())
+    X._STATUS.update(t=0.0, data=None)
+    X.status()
+    X.status()
+    assert len(calls) == 1
+    monkeypatch.setitem(X.CATALOG, "imp", {"title": "t", "about": "", "pip": ["x"], "module": "json", "import_check": True, "file": None, "size": 0})
+    monkeypatch.setattr(X.importlib, "import_module", lambda *a: (_ for _ in ()).throw(AssertionError("imported")))
+    X._STATUS.update(t=0.0, data=None)
+    assert X.status()["models"]["imp"]["ready"] is True
+
+
+def test_activity_pill_names_what_is_happening():
+    src = (ROOT / "app" / "ui" / "loading.js").read_text(encoding="utf-8")
+    assert "function ldWhat" in src and "Перевіряю модулі…" in src and "Складаю аранжування…" in src

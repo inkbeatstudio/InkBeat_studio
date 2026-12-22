@@ -150,6 +150,9 @@ def folder() -> Path:
     return d
 
 
+_QUICK = threading.local()
+
+
 def _has_module(it: dict) -> bool:
     from importlib.util import find_spec
 
@@ -157,11 +160,13 @@ def _has_module(it: dict) -> bool:
 
     if not it.get("module"):
         return True
-    refresh_imports()
+    quick = getattr(_QUICK, "on", False)
+    if not quick:
+        refresh_imports()
     try:
         if find_spec(it["module"]) is None:
             return False
-        if it.get("import_check"):
+        if it.get("import_check") and not quick:
             from . import modules
 
             if not modules.engine_check(wait=False):
@@ -362,7 +367,27 @@ def has_engine(wait: bool = True) -> bool:
     return modules.engine_check(wait=wait)
 
 
+_STATUS = {"t": 0.0, "data": None}
+_STATUS_LOCK = threading.Lock()
+
+
 def status() -> dict:
+    with _STATUS_LOCK:
+        if _STATUS["data"] is not None and time.time() - _STATUS["t"] < 1.0:
+            return _STATUS["data"]
+        from .modules import refresh_imports
+
+        refresh_imports()
+        _QUICK.on = True
+        try:
+            data = _status()
+        finally:
+            _QUICK.on = False
+        _STATUS.update(t=time.time(), data=data)
+        return data
+
+
+def _status() -> dict:
     out = {}
     for k, it in CATALOG.items():
         st = STATE.get(k) or {}
@@ -651,8 +676,15 @@ def auto_state() -> dict:
     cur = AUTO.get("current")
     st = STATE.get(cur) or {}
     title = CATALOG[cur]["title"] if cur in CATALOG else {"engine": "Обчислювальний рушій", "sounds": "Звуки для інструменталу"}.get(cur, "")
-    return {"enabled": auto_enabled(), "running": AUTO["running"], "current": cur, "title": title, "done": AUTO["done"],
-            "total": AUTO["total"], "progress": st.get("progress", 0.0), "errors": AUTO["errors"][-3:],
+    stage = st.get("stage") or ""
+    prog = st.get("progress", 0.0)
+    if cur == "engine":
+        from . import modules
+
+        stage = modules.STATE.get("stage") or stage
+        prog = modules.STATE.get("progress", prog)
+    return {"enabled": auto_enabled(), "running": AUTO["running"], "current": cur, "title": title, "stage": stage, "done": AUTO["done"],
+            "total": AUTO["total"], "progress": prog, "errors": AUTO["errors"][-3:],
             "engine_progress": (STATE.get("engine") or {}).get("progress", 0.0)}
 
 
