@@ -2794,7 +2794,16 @@ def project_full_audio(pid, sid):
 def project_mix_get(pid):
     from .engine import recovery as RC
 
-    return jsonify(RC.load_mix(_pdir(pid)))
+    from .engine import content as CT
+
+    d = _pdir(pid)
+    mix = RC.load_mix(d)
+    try:
+        if isinstance(mix, dict) and CT.refresh_mix(mix):
+            RC.save_mix(d, mix)
+    except Exception:
+        pass
+    return jsonify(mix)
 
 
 @app.post("/api/project/<pid>/mix")

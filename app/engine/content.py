@@ -141,12 +141,46 @@ def _installed(pid: str) -> set:
         return set()
 
 
+def _rezone(pid: str, info: dict) -> bool:
+    p = _pack(pid)
+    have, want = int(info.get("rev", 1)), int(p.get("rev", 1))
+    if not all(r in (p.get("rezone") or []) for r in range(have + 1, want + 1)):
+        return False
+    d = pack_dir(pid)
+    with _REZONE:
+        for inst in p["instruments"]:
+            f = d / inst["id"] / "zones.json"
+            if not f.exists():
+                continue
+            data = json.loads(f.read_text(encoding="utf-8"))
+            if len(data.get("zones") or []) != len(inst["zones"]):
+                return False
+            for z, m in zip(data["zones"], inst["zones"]):
+                z.update({"lo": m["lo"], "hi": m["hi"], "root": m["root"]})
+            tmp = f.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(f)
+        info["rev"] = want
+        (d / "installed.json").write_text(json.dumps(info), encoding="utf-8")
+    return True
+
+
+_REZONE = threading.Lock()
+
+
 def outdated(pid: str) -> bool:
     try:
         info = json.loads((pack_dir(pid) / "installed.json").read_text(encoding="utf-8"))
     except Exception:
         return False
-    return int(info.get("rev", 1)) < int(_pack(pid).get("rev", 1))
+    if int(info.get("rev", 1)) >= int(_pack(pid).get("rev", 1)):
+        return False
+    try:
+        if _rezone(pid, info):
+            return False
+    except Exception:
+        pass
+    return True
 
 
 def _fetch(url: str, dest: Path, tries: int = 3):
@@ -277,10 +311,37 @@ def uninstall(pid: str, iid: str | None = None) -> dict:
 
 
 def pack_zones(pid: str, iid: str) -> dict:
+    outdated(pid)
     f = pack_dir(pid) / iid / "zones.json"
     if not f.exists():
         raise ValueError("Пакет ще не встановлено.")
     return json.loads(f.read_text(encoding="utf-8"))
+
+
+def refresh_mix(mix: dict) -> int:
+    n = 0
+    cache: dict = {}
+    for m in (mix.get("tracks") or {}).values():
+        inst = m.get("inst") if isinstance(m, dict) else None
+        src = inst.get("src") if isinstance(inst, dict) else None
+        if not isinstance(src, dict) or src.get("kind") != "pack" or not inst.get("zones"):
+            continue
+        key = (src.get("pack"), src.get("inst"))
+        if key not in cache:
+            try:
+                cache[key] = pack_zones(*key)["zones"]
+            except Exception:
+                cache[key] = None
+        cur = cache[key]
+        if not cur or len(cur) != len(inst["zones"]):
+            continue
+        if any(a.get("file") != b.get("file") or a.get("vlo") != b.get("vlo") for a, b in zip(inst["zones"], cur)):
+            continue
+        for a, b in zip(inst["zones"], cur):
+            if (a.get("lo"), a.get("hi"), a.get("root")) != (b["lo"], b["hi"], b["root"]):
+                a.update({"lo": b["lo"], "hi": b["hi"], "root": b["root"]})
+                n += 1
+    return n
 
 
 def file_path(spec: str) -> Path | None:

@@ -207,6 +207,7 @@ async function arrOpen(pid, m, st) {
   const voc = st && st.arr && st.arr.vocal;
   setTimeout(async () => {
     await arrAutoGain().catch((e) => console.warn(e));
+    if (typeof docAfterCreate === "function") await docAfterCreate();
     if (voc) openArrVocal({ prompt: st.prompt, lang: st.lang });
   }, 300);
 }
@@ -271,14 +272,14 @@ async function arrMixRef(opts = {}) {
   if (!S.mix || !S.B) return;
   const arch = opts.arch || (S.mix.arr && S.mix.arr.meta && S.mix.arr.meta.arch) || "pop";
   const R0 = ARG_REF[arch] || ARG_REF.pop, ref = opts.ref || null;
-  const R = ref ? Object.assign({}, R0, { lufs: ref.clean }) : R0;
+  const R = Object.assign({}, R0, ref ? { lufs: ref.clean } : {}, Number.isFinite(opts.lufs) ? { lufs: opts.lufs } : {});
   const secs = (S.mix.arr && S.mix.arr.meta && S.mix.arr.meta.sections) || [];
   const bpb = S.B.timing.bpb, hot = secs.length ? secs.reduce((a, b) => (b.energy > a.energy ? b : a)) : null;
   const from = hot ? hot.start_bar * bpb : 0, to = hot ? Math.min(hot.start_bar * bpb + 16 * bpb, (hot.start_bar + hot.bars) * bpb) : Math.min(arrEnd(), 32 * bpb);
   const keep = (S.mix.master.fx || []).filter((f) => !String(f.preset || "").startsWith("Мастеринг") && f.preset !== "Під жанр" && f.preset !== "Під зразок" && !["Тепліше", "Master: делікатно"].includes(f.preset));
   const vol0 = S.mix.master.vol || 0;
   S.mix.master.vol = 0;
-  const raw = await renderMixQuick(keep, from, to);
+  const raw = await renderMixQuick([], from, to);
   const mine = thirdOctave(raw, 30), target = ref ? ref.curve : arrRefCurve(arch);
   const rawd = target.map((t, i) => t - mine[i]);
   const diff = rawd.map((_, i) => {

@@ -69,6 +69,12 @@ PACKS = {
     67: [("bearsax", "solo")],
     104: [("gmreal", "sitar")],
     111: [("gmreal", "shanai")],
+    68: [("vsco_winds", "oboe")],
+    69: [("vsco_winds", "oboe")],
+    70: [("vsco_winds", "bassoon")],
+    71: [("vsco_winds", "clarinet")],
+    72: [("vsco_winds", "piccolo")],
+    73: [("vsco_winds", "flute")],
 }
 SECTION = {48: [("vsco_strings", "vc_sus", 0, 52), ("vsco_strings", "vla_sus", 53, 61), ("vsco_strings", "vln_sus", 62, 127)],
            49: [("vsco_strings", "vc_sus", 0, 52), ("vsco_strings", "vla_sus", 53, 61), ("vsco_strings", "vln_sus", 62, 127)]}
