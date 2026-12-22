@@ -30,11 +30,40 @@ def running_instance(port=47800):
         return False
 
 
-def watchdog(server_mod, idle=150):
+def pid_alive(pid):
+    if sys.platform == "win32":
+        import ctypes
+
+        k = ctypes.windll.kernel32
+        h = k.OpenProcess(0x1000, False, int(pid))
+        if not h:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            return bool(k.GetExitCodeProcess(h, ctypes.byref(code))) and code.value == 259
+        finally:
+            k.CloseHandle(h)
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except OSError:
+        return False
+
+
+def watchdog(server_mod, idle=150, parent=None):
+    prev = time.time()
     while True:
         time.sleep(10)
+        now = time.time()
+        if now - prev > 40:
+            server_mod._PING["t"] = now
+        prev = now
+        if parent:
+            if not pid_alive(parent):
+                os._exit(0)
+            continue
         last = server_mod._PING["t"]
-        if last and time.time() - last > idle and not server_mod.busy():
+        if last and now - last > idle and not server_mod.busy():
             os._exit(0)
 
 
@@ -316,7 +345,8 @@ def server_main(port):
     from app.server import app
 
     boot_stage(62, "Запускаю рушій…")
-    threading.Thread(target=watchdog, args=(server_mod,), daemon=True).start()
+    parent = int(sys.argv[sys.argv.index("--parent") + 1]) if "--parent" in sys.argv else None
+    threading.Thread(target=watchdog, args=(server_mod, 150, parent), daemon=True).start()
     threading.Thread(target=warm_engine, daemon=True).start()
     t = threading.Timer(4, auto_modules)
     t.daemon = True
@@ -417,9 +447,12 @@ def desktop_main():
         os.environ["INKBEAT_BOOT"] = bootfile
         quiet = sys.stdout is None or "pythonw" in Path(sys.executable).name.lower() or getattr(sys.stdout, "name", "") != "<stdout>"
         out = open(logdir / "server.log", "a", encoding="utf-8") if quiet else None
-        child = subprocess.Popen([sys.executable, str(ROOT / "run.py"), "--server", str(port)], cwd=str(ROOT),
+        spawn = lambda: subprocess.Popen([sys.executable, str(ROOT / "run.py"), "--server", str(port), "--parent", str(os.getpid()), "--no-update"], cwd=str(ROOT),
+                                         stdout=out, stderr=out, creationflags=0x08000000 if quiet else 0)
+        child = subprocess.Popen([sys.executable, str(ROOT / "run.py"), "--server", str(port), "--parent", str(os.getpid())], cwd=str(ROOT),
                                  stdout=out, stderr=out, creationflags=0x08000000 if quiet else 0)
     url = f"http://127.0.0.1:{port}/"
+    state = {"closing": False}
     api = DesktopApi()
     store = logdir / "webview"
     store.mkdir(parents=True, exist_ok=True)
@@ -473,6 +506,30 @@ def desktop_main():
         show(100, "Відкриваю студію…")
         time.sleep(0.35)
         win.load_url(url)
+        if child is not None:
+            threading.Thread(target=keeper, daemon=True).start()
+
+    def keeper():
+        nonlocal child
+        while not state["closing"]:
+            time.sleep(5)
+            if state["closing"] or child.poll() is None:
+                continue
+            try:
+                with open(logdir / "server.log", "a", encoding="utf-8") as f:
+                    f.write(f"\n[{time.strftime('%Y-%m-%d %H:%M:%S')}] рушій зупинився (код {child.returncode}), перезапускаю\n")
+            except Exception:
+                pass
+            child = spawn()
+            t0 = time.time()
+            while not state["closing"] and time.time() - t0 < 180 and child.poll() is None:
+                if ping():
+                    try:
+                        win.evaluate_js("window.inkbeatEngineBack ? inkbeatEngineBack() : location.reload()")
+                    except Exception:
+                        pass
+                    break
+                time.sleep(0.5)
 
     def busy():
         try:
@@ -494,6 +551,7 @@ def desktop_main():
         webview.start(boot, private_mode=False, storage_path=str(store), icon=str(icon), **extra)
     except TypeError:
         webview.start(boot, private_mode=False, storage_path=str(store), **extra)
+    state["closing"] = True
     if child is not None:
         try:
             child.terminate()

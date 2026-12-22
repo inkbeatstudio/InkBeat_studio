@@ -32,20 +32,36 @@ const ROLE_UA = {
   drums: "барабани",
   skip: "лише аудіо"
 };
+async function netFetch(u, o) {
+  try {
+    return await fetch(u, o);
+  } catch (e) {
+    if (e && e.name === "AbortError") throw e;
+    if (!o || !o.method || o.method === "GET") {
+      await new Promise((x) => setTimeout(x, 1500));
+      try { return await fetch(u, o); } catch (e2) {}
+    }
+    throw new Error(tr("Немає зв'язку з рушієм InkBeat. Якщо він зупинився, програма перезапустить його сама за кілька секунд."));
+  }
+}
+window.inkbeatEngineBack = () => {
+  toast(tr("Рушій InkBeat перезапущено. Оновлюю вікно…"));
+  setTimeout(() => location.reload(), 1200);
+};
 const api = {
   async get(u) {
-    const r = await fetch(u);
+    const r = await netFetch(u);
     if (!r.ok) throw new Error(await r.text());
     return r.json();
   },
   async post(u, body2) {
-    const r = await fetch(u, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body2 || {}) });
+    const r = await netFetch(u, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body2 || {}) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || r.statusText);
     return j;
   },
   async del(u) {
-    const r = await fetch(u, { method: "DELETE" });
+    const r = await netFetch(u, { method: "DELETE" });
     return r.json();
   }
 };
