@@ -11,6 +11,18 @@ import threading
 import time
 from pathlib import Path
 
+_IMP_LOCK = threading.Lock()
+
+
+def refresh_imports() -> None:
+    with _IMP_LOCK:
+        for _ in range(3):
+            try:
+                importlib.invalidate_caches()
+                return
+            except (KeyError, RuntimeError):
+                continue
+
 TORCH = "2.6.0"
 DEMUCS = "demucs==4.0.1"
 STATE: dict = {"running": False, "progress": 0.0, "stage": "", "error": None, "done": False, "log": []}
@@ -42,12 +54,12 @@ def _spec_dir(name: str) -> Path | None:
 
 
 def present() -> bool:
-    importlib.invalidate_caches()
+    refresh_imports()
     return _spec_dir("torch") is not None and _spec_dir("torchaudio") is not None
 
 
 def _stamp() -> str | None:
-    importlib.invalidate_caches()
+    refresh_imports()
     parts = []
     for name in ("torch", "torchaudio"):
         d = _spec_dir(name)
@@ -236,7 +248,7 @@ def _repair(base, use_gpu: bool):
 
 
 def status() -> dict:
-    importlib.invalidate_caches()
+    refresh_imports()
     have_torch = present()
     have_demucs = _spec_dir("demucs") is not None
     model = False
@@ -334,7 +346,7 @@ def install_separation(gpu: bool | None = None):
         STATE["progress"] = max(STATE["progress"], 0.7)
         if not status()["demucs"]:
             _run(base + [DEMUCS], 0.7, 0.85, "Модуль розділення", 60)
-        importlib.invalidate_caches()
+        refresh_imports()
         _repair(base, use_gpu)
         _run([sys.executable, "-c", "from demucs.pretrained import get_model; get_model('htdemucs_6s'); print('ok')"], 0.95, 1.0,
              "Модель розділення", 90)

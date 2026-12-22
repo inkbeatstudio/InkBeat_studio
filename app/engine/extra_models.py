@@ -150,12 +150,13 @@ def folder() -> Path:
 
 
 def _has_module(it: dict) -> bool:
-    import importlib
     from importlib.util import find_spec
+
+    from .modules import refresh_imports
 
     if not it.get("module"):
         return True
-    importlib.invalidate_caches()
+    refresh_imports()
     try:
         if find_spec(it["module"]) is None:
             return False
