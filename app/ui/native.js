@@ -161,10 +161,13 @@ function nativeVoices(plan, ibuf, SR) {
     t.notes = t.notes.map((n) => {
       const nt0 = (n[0] - plan.from) * plan.period, raw = drums ? null : n[4] || null;
       const mods = raw && (raw.bend || raw.vib) ? Object.fromEntries(["bend", "vib"].filter((k) => raw[k]).map((k) => [k, raw[k].map(([t, c]) => [t - nt0, c])])) : null;
-      const key = n[2] + "|" + n[3] + "|" + n[1] + "|" + (mods ? JSON.stringify(mods) : "");
+      const take = drums && typeof libKitTake === "function" ? libKitTake(t.inst.kit, n[2], nt0) : 0;
+      const key = n[2] + "|" + n[3] + "|" + n[1] + "|" + take + "|" + (mods ? JSON.stringify(mods) : "");
       let idx = cache.get(key);
       if (idx === undefined) {
-        const v = nativeRecordVoice(t.inst, n[2], n[3] / 127, n[1] * plan.period, ibuf, specs, SR, tables, mods);
+        DSP.voiceAt = nt0;
+        let v;
+        try { v = nativeRecordVoice(t.inst, n[2], n[3] / 127, n[1] * plan.period, ibuf, specs, SR, tables, mods); } finally { DSP.voiceAt = undefined; }
         if (!v) { failed++; idx = -1; }
         else {
           const usesSample = v.nodes.some((x) => x.t === "src" && x.buf && !x.buf.noise);

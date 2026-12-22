@@ -32,6 +32,15 @@ window.__renderPlan = async (plan, samples, audio) => {
     s.channels.forEach((d, c) => b.copyToChannel(Float32Array.from(d), c));
     ibuf.set(name.includes(":") ? name : "multi:" + name, b);
   }
+  if (plan.pk_test) {
+    const kit = {};
+    for (const [role, files] of Object.entries(plan.pk_test)) {
+      const bufs = files.map((n) => ibuf.get("drum:" + role + ":" + n));
+      kit[role] = [{ b: bufs[0], it: { role, name: role }, takes: bufs.slice(1) }];
+    }
+    SLIB.ready.set("ptest", kit);
+    delete plan.pk_test;
+  }
   nativeVoices(plan, ibuf, plan.sr);
   const buf = await renderPlanWeb(plan, ibuf, plan.sr, abuf);
   const enc = (a) => { const u = new Uint8Array(a.buffer); let s = ""; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s); };
@@ -236,6 +245,21 @@ def main():
         snr_s = write_wav(tmp / "samples" / "snr1.wav", snr)
         pads = {"kick": {"sample": "kick1.wav", "vol": 0.9}, "snare": {"sample": "snr1.wav", "pan": -0.4, "decay": 0.5, "tune": -2}}
         cases.append(("kit: song kit with own samples", {"id": "ks", "inst": {"type": "drums", "kit": "song", "pads": pads}, "vol": -3, "pan": 0, "notes": drum_notes() + [[0.37, 0.25, 36, 90]]}, {"drum:kick:kick1.wav": kick_s, "drum:snare:snr1.wav": snr_s, "drum:kick": kick_s, "drum:snare": snr_s}, False))
+        pk_files, pk_samples = {}, {}
+        for role, n, f0, dec in [("kick", 3, 55, 5000), ("snare", 4, 190, 3500), ("hat", 6, 0, 1200), ("open", 3, 0, 5000)]:
+            names = []
+            for k in range(n):
+                rng = np.random.default_rng(100 + k + len(pk_samples))
+                ln = 16000
+                tt = np.arange(ln) / 44100
+                y = (np.sin(2 * np.pi * f0 * (1 + 0.01 * k) * tt) * 0.6 if f0 else 0) + rng.standard_normal(ln) * (0.3 if f0 else 0.5)
+                y = (y * np.exp(-np.arange(ln) / (dec * (1 + 0.05 * k)))).astype(np.float32)
+                nm = f"pk_{role}{k}.wav"
+                pk_samples[f"drum:{role}:{nm}"] = write_wav(tmp / "samples" / nm, {"sr": 44100, "channels": [y.tolist(), (y * 0.9).tolist()]})
+                names.append(nm)
+            pk_files[role] = names
+        pk_notes = [[i * 0.25, 0.2, 42, 40 + (i * 37) % 88] for i in range(32)] + [[i * 1.0, 0.25, 36, 70 + (i % 3) * 25] for i in range(8)] + [[i * 1.0 + 0.5, 0.25, 38, 50 + (i % 4) * 25] for i in range(8)] + [[3.75, 0.25, 46, 90], [7.75, 0.25, 46, 60]]
+        cases.append(("kit: genre kit takes and soft hits", {"id": "pk", "inst": {"type": "drums", "kit": "pk:ptest", "pads": {}}, "vol": -3, "pan": 0, "notes": pk_notes, "_pk": pk_files}, pk_samples, True))
         waves = page.evaluate("Object.entries(WAVES).map(([k, v]) => [k, v[1]])")
         lfo_sets = [("pitch", [{"on": True, "dest": "pitch", "depth": 0.4, "rate": 5.5, "shape": "sine"}]), ("filter", [{"on": True, "dest": "filter", "depth": 0.5, "rate": 3, "shape": "triangle"}]),
                     ("amp", [{"on": True, "dest": "amp", "depth": 0.7, "rate": 6, "shape": "square"}]), ("pan", [{"on": True, "dest": "pan", "depth": 0.8, "rate": 1.5, "shape": "sine"}]),
@@ -273,6 +297,7 @@ def main():
             extra = track.pop("_extra", [])
             start = track.pop("_from", 0)
             key = track.pop("_key", None)
+            pk_test = track.pop("_pk", None)
             last = [n[0] + n[1] for n in track["notes"]] + [c["start"] + c["dur"] / 0.5 for c in (track.get("audio") or {}).get("clips", [])]
             plan = plan_for(track, buses, end=max(8.0, max(last)))
             plan["from"] = start
@@ -281,6 +306,8 @@ def main():
             plan["tracks"] = [track] + extra
             plan["master"]["fx"] = master_fx
             plan["bpm"] = 120
+            if pk_test:
+                plan["pk_test"] = pk_test
             plan["project_dir"] = str(tmp)
             pf = tmp / "plan.json"
             pf.write_text(json.dumps(plan), encoding="utf-8")

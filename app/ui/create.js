@@ -730,7 +730,7 @@ async function openSongStudio(opts = {}) {
         ${r.orig_url ? `<div class="sg-orig"><span class="muted small">Той самий варіант з голосом, який створила програма:</span><audio controls src="${r.orig_url}"></audio></div>` : ""}
         ${r.enriched ? `<div class="sg-enr-res"><span class="muted small">Розгорнутий опис, за яким створено пісню${r.enriched.bpm ? ` · ${r.enriched.bpm} BPM` : ""}${r.enriched.key ? ` · ${escapeHtml(r.enriched.key)}` : ""}:</span><div class="small">${escapeHtml(r.enriched.prompt)}</div><button class="btn ghost sm" id="sgg-enr-use" data-hint="Записати цей опис у поле «Стиль і звучання», щоб доопрацювати або повторити">Підставити в поле</button></div>` : ""}
         <div id="sgm-bar" hidden></div>
-        <div class="row-end">${canMine ? `<button class="btn ghost sm" id="sgg-mine-go" data-hint="Перезаспівати вокал цієї пісні вашим голосом. Оригінал залишиться">Заспівати моїм голосом</button>` : ""}<button class="btn ghost sm" id="sgg-again" data-hint="Ті самі налаштування, інший варіант">Ще варіант</button><button class="btn ghost sm" id="sgg-keep" data-hint="Запам'ятати номер варіанта, щоб доопрацьовувати саме його">Залишити цей варіант</button><button class="btn primary sm" id="sgg-open" data-hint="Розкласти пісню на доріжки, ноти й акорди та відкрити як звичайний проєкт">Відкрити як проєкт</button></div>`;
+        <div class="row-end">${canMine ? `<button class="btn ghost sm" id="sgg-mine-go" data-hint="Перезаспівати вокал цієї пісні вашим голосом. Оригінал залишиться">Заспівати моїм голосом</button>` : ""}<button class="btn ghost sm" id="sgg-again" data-hint="Ті самі налаштування, інший варіант">Ще варіант</button><button class="btn ghost sm" id="sgg-keep" data-hint="Запам'ятати номер варіанта, щоб доопрацьовувати саме його">Залишити цей варіант</button><button class="btn primary sm" id="sgg-open" data-hint="Розкласти пісню на доріжки, ноти й акорди та відкрити як звичайний проєкт">Відкрити як проєкт</button><button class="btn sm" id="sgg-edit" data-hint="Розібрати результат і скласти за ним редагований проєкт: той самий темп, тональність, акорди, форма й ритм ударних, але кожна партія — MIDI-ноти з інструментами, які можна правити">Зробити редагований проєкт</button></div>`;
       $("#sgg-again", m).onclick = () => { $("#sgg-seed", m).value = ""; $("#sgg-go", m).click(); };
       const eu = $("#sgg-enr-use", m);
       if (eu) eu.onclick = () => {
@@ -762,6 +762,7 @@ async function openSongStudio(opts = {}) {
         } catch (e) { sgBusy(m, null); mb.hidden = true; toast(e.message, true); }
       };
       $("#sgg-keep", m).onclick = () => { $("#sgg-seed", m).value = body.seed; toast(`Номер варіанта ${body.seed} збережено в полі «Номер варіанта».`); };
+      $("#sgg-edit", m).onclick = () => sgToProject(m, r);
       $("#sgg-open", m).onclick = async () => {
         const j = await api.post("/api/analyze_path", { paths: [r.path], mode: "mix", model: S.model || "best", title: r.name }).catch((e) => ({ error: e.message }));
         if (j.error) return toast(j.error, true);
@@ -772,6 +773,35 @@ async function openSongStudio(opts = {}) {
     } catch (e) { sgBusy(m, null); bar.hidden = true; toast(e.message, true); }
     btn.disabled = !o.ready;
   };
+}
+async function sgToProject(m, r) {
+  const bar = $("#sgm-bar", m), up = sgBusy(m, "Складаю редагований проєкт…");
+  const step = (f, t) => { sgBar(bar, f, t); up(f, t); };
+  try {
+    step(0.01, "Розбираю результат на доріжки й ноти…");
+    const j = await api.post("/api/analyze_path", { paths: [r.path], mode: "mix", model: S.model || "best", title: r.name });
+    if (j.error) throw new Error(j.error);
+    let pid = null;
+    for (;;) {
+      await new Promise((x) => setTimeout(x, 800));
+      const s = await api.get(`/api/job/${j.job_id}`);
+      if (s.status === "error") throw new Error(s.error || tr("Не вдалося розібрати результат."));
+      if (s.status === "cancelled") throw new Error(tr("Розбір скасовано."));
+      step(0.02 + 0.68 * (s.progress || 0), s.stage || "Розбираю результат на доріжки й ноти…");
+      if (s.status === "done") { pid = s.project_id; break; }
+    }
+    step(0.71, "Визначаю жанр і план пісні…");
+    const info = await api.get(`/api/arrange/reference/${encodeURIComponent(pid)}`);
+    if (info.error) throw new Error(info.error);
+    const genre = info.genres && info.genres[0] ? info.genres[0].id : null;
+    const res = await sgJob("/api/arrange/reference", { pid, genre, keep_tempo: true, keep_chords: true, keep_key: true, keep_drums: true, melody: true, quality: UIP.arrQuality || "studio" },
+      (f) => step(0.72 + 0.27 * f, f < 0.15 ? "Пишу партії за планом результату…" : "Збираю проєкт: інструменти, ефекти, мікс…"));
+    sgBusy(m, null);
+    bar.hidden = true;
+    const p = res.projects[0];
+    toast(tr("Готово: редагований проєкт за звучанням результату. Розібраний результат збережено окремим проєктом."));
+    await arrOpen(p.pid, m, null);
+  } catch (e) { sgBusy(m, null); bar.hidden = true; toast(e.message, true); }
 }
 async function openMyVoice(t) {
   if (!S.B || !S.pid || !t) return;

@@ -69,8 +69,14 @@ function libKitLoad(gid) {
   const p = (async () => {
     if (!SLIB.items.length) await libLoad();
     const its = SLIB.items.filter((i) => i.genre === gid && i.kind !== "loop" && i.role);
-    const out = {};
-    await Promise.all(its.map(async (it) => { try { const b = await libBuffer(it.id); (out[it.role] = out[it.role] || []).push({ b, it }); } catch (e) {} }));
+    const out = {}, tk = (libGenreOf(gid) || {}).takes || {};
+    await Promise.all(its.map(async (it) => {
+      try {
+        const b = await libBuffer(it.id);
+        const takes = (await Promise.all((tk[it.id] || []).map((id) => libBuffer(id).catch(() => null)))).filter(Boolean);
+        (out[it.role] = out[it.role] || []).push({ b, it, takes });
+      } catch (e) {}
+    }));
     for (const k of Object.keys(out)) out[k].sort((a, b) => a.it.name.localeCompare(b.it.name, "uk", { numeric: true }));
     SLIB.ready.set(gid, out);
     return out;
@@ -80,13 +86,13 @@ function libKitLoad(gid) {
   return p;
 }
 function libKitPick(kit, note) {
-  const pick = (role, i) => { const a = kit[role]; return a && a.length ? a[Math.min(a.length - 1, i)].b : null; };
+  const pick = (role, i) => { const a = kit[role]; return a && a.length ? a[Math.min(a.length - 1, i)] : null; };
   if (note === 36) return pick("kick", 0);
   if (note === 35) return pick("kick", 1);
   if (note === 38) return pick("snare", 0);
   if (note === 40) return pick("snare", 1) || pick("snare", 0);
   if (note === 39) return pick("clap", 0) || pick("snare", 0);
-  if (note === 37) return (kit.perc || []).find((x) => /Рімшот/.test(x.it.name))?.b || pick("perc", 0);
+  if (note === 37) return (kit.perc || []).find((x) => /Рімшот/.test(x.it.name)) || pick("perc", 0);
   if (note === 42) return pick("hat", 0);
   if (note === 44) return pick("hat", 1) || pick("hat", 0);
   if (note === 46) return pick("open", 0) || pick("hat", 0);
@@ -94,16 +100,33 @@ function libKitPick(kit, note) {
   if (note === 51 || note === 59 || note === 53) return pick("ride", 0) || pick("crash", 0);
   if ([41, 43, 45, 47, 48, 50].includes(note)) return pick("perc", [41, 43, 45, 47, 48, 50].indexOf(note) % Math.max(1, (kit.perc || []).length)) || pick("kick", 2);
   const all = (kit.perc || []).concat(kit.fx || []);
-  return all.length ? all[note % all.length].b : pick("kick", 0);
+  return all.length ? all[note % all.length] : pick("kick", 0);
 }
+function libTakeIdx(e, note, t) {
+  const n = 1 + ((e && e.takes) || []).length;
+  if (n < 2) return 0;
+  const h = Math.sin(Math.round(t * 1000) * 0.6173 + note * 5.113) * 31337.77, r = h - Math.floor(h);
+  return Math.min(n - 1, Math.floor(r * n));
+}
+function libTake(e, note, t) {
+  const i = libTakeIdx(e, note, t);
+  return i ? e.takes[i - 1] : e.b;
+}
+function libKitTake(kit, note, t) {
+  if (typeof kit !== "string" || !kit.startsWith("pk:")) return 0;
+  const ready = SLIB.ready.get(kit.slice(3)), e = ready && libKitPick(ready, note);
+  return e ? libTakeIdx(e, note, t) : 0;
+}
+const LIB_SOFT = { kick: [2600, 9], snare: [2400, 10], clap: [2400, 9], hat: [3500, 8], open: [3500, 8], crash: [3000, 6], ride: [3000, 6], perc: [2500, 8] };
 if (typeof kitSynth === "function") {
   const libBaseKit = kitSynth;
   kitSynth = function (ctx, out, kit, note, vel, t0, pad) {
     if (typeof kit !== "string" || !kit.startsWith("pk:")) return libBaseKit(ctx, out, kit, note, vel, t0, pad);
     const gid = kit.slice(3), ready = SLIB.ready.get(gid);
     if (!ready) { libKitLoad(gid); return libBaseKit(ctx, out, LIB_SYN[gid] || "trap", note, vel, t0, pad || {}); }
-    const b = libKitPick(ready, note);
-    if (!b) return libBaseKit(ctx, out, LIB_SYN[gid] || "trap", note, vel, t0, pad || {});
+    const e = libKitPick(ready, note);
+    if (!e) return libBaseKit(ctx, out, LIB_SYN[gid] || "trap", note, vel, t0, pad || {});
+    const b = libTake(e, note, typeof DSP.voiceAt === "number" ? DSP.voiceAt : t0);
     pad = pad || {};
     const s = ctx.createBufferSource(), g = ctx.createGain();
     s.buffer = b;
@@ -113,7 +136,15 @@ if (typeof kitSynth === "function") {
     if (pad.decay != null && pad.decay < 0.99) g.gain.setTargetAtTime(0, t0 + 0.02 + b.duration * pad.decay * 0.3, b.duration * pad.decay * 0.2 + 0.01);
     let dest = out;
     if (pad.pan && ctx.createStereoPanner) { const pn = ctx.createStereoPanner(); pn.pan.value = pad.pan; pn.connect(out); dest = pn; }
-    s.connect(g); g.connect(dest);
+    const soft = LIB_SOFT[e.it.role];
+    if (soft && vel < 0.97) {
+      const sh = ctx.createBiquadFilter();
+      sh.type = "highshelf";
+      sh.frequency.value = soft[0];
+      sh.gain.value = -soft[1] * Math.min(1, (0.97 - vel) / 0.67);
+      s.connect(sh); sh.connect(g);
+    } else s.connect(g);
+    g.connect(dest);
     s.start(t0);
   };
 }

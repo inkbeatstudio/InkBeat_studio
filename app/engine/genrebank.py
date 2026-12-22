@@ -323,6 +323,39 @@ def _variants(rng, base, n, spread):
     return out
 
 
+TAKES = {"kick": 3, "snare": 4, "clap": 4, "hat": 6, "open": 3}
+TAKE_FN = {"kick": "kick", "snare": "snare", "clap": "clap", "hat": "hat", "open": "hat"}
+TAKE_PITCH = {"f0", "f1", "tone", "pitch", "f"}
+TAKE_FIXED = {"bursts", "fn"}
+
+
+def _take_params(rng, base):
+    d = dict(base)
+    for k, v in base.items():
+        if k in TAKE_FIXED or isinstance(v, bool) or not isinstance(v, (int, float)):
+            continue
+        d[k] = float(v) * (rng.uniform(0.985, 1.015) if k in TAKE_PITCH else rng.uniform(0.95, 1.05))
+    return d
+
+
+def _take_jobs(J, kit_spec, seed):
+    trng = np.random.default_rng(seed)
+    first = {}
+    for i, j in enumerate(J):
+        if j.get("kind") == "hit" and j.get("role") in TAKES and j["role"] not in first:
+            first[j["role"]] = i
+    out = []
+    for role, n in TAKES.items():
+        if role not in first:
+            continue
+        base = dict(kit_spec["hat"], **kit_spec["open"]) if role == "open" else kit_spec[role]
+        fn = getattr(S, TAKE_FN[role])
+        for t in range(1, n):
+            p = _take_params(trng, base)
+            out.append(dict(name=f"{J[first[role]]['name']} · дубль {t + 1}", fn=lambda r, a=p, f=fn: f(r, **a), kind="take", pad=role, role=role, of_job=first[role]))
+    return out
+
+
 def _roots(g, prog):
     tonic = g["key"][0]
     return [tonic + ch[0] for ch in prog]
@@ -603,7 +636,7 @@ def _jobs(g, st, rng, gs):
         return S.glue(S.normalize(y, 0.85), 0.6, 1.6, 1.0)
 
     loop("Готовий біт", full, "full", False, "готовий біт луп", bars=bars)
-    return J
+    return J + _take_jobs(J, kit_spec, sum(ord(c) for c in gid) + 4049)
 
 
 def pack_id(gid: str) -> str:
@@ -622,6 +655,16 @@ def _version(gid):
         return None
 
 
+def takes(gid: str) -> dict:
+    try:
+        import json
+
+        d = json.loads(SB._index_path(pack_id(gid)).read_text(encoding="utf-8"))
+        return (d.get("takes") or {}) if d.get("version") == VERSION else {}
+    except Exception:
+        return {}
+
+
 def status() -> list:
     out = []
     for g in GENRES:
@@ -629,7 +672,7 @@ def status() -> list:
         v = _version(g["id"])
         out.append({"id": g["id"], "name": g["name"], "bpm": g["bpm"], "key": f"{NAMES[g['key'][0]]} {'мінор' if g['key'][1] == 'minor' else 'мажор'}",
                     "built": bool(items) and v == VERSION, "old": bool(items) and v != VERSION, "count": len(items) if v == VERSION else 0,
-                    "building": _STATE["building"] == g["id"], "progress": _STATE["progress"] if _STATE["building"] == g["id"] else 0})
+                    "building": _STATE["building"] == g["id"], "progress": _STATE["progress"] if _STATE["building"] == g["id"] else 0, "takes": takes(g["id"])})
     return out
 
 
@@ -661,6 +704,8 @@ def build(gid: str, progress=None, limit=None, pause=0.0) -> list:
             if limit:
                 jobs = jobs[:limit]
             items = []
+            takes = {}
+            job_ids = {}
             for k, j in enumerate(jobs):
                 try:
                     y = j["fn"](rng)
@@ -670,6 +715,18 @@ def build(gid: str, progress=None, limit=None, pause=0.0) -> list:
                 if y is None or not np.size(y):
                     continue
                 y = S.st(y)
+                if j["kind"] == "take":
+                    base = job_ids.get(j["of_job"])
+                    if base is None:
+                        continue
+                    y = S.trim(S.finish(y, PAD_PEAK.get(j.get("pad") or j.get("role"), 0.89)))
+                    fname = f"{k:03d}.flac"
+                    _save(tmp / fname, y)
+                    takes.setdefault(base, []).append(f"sb:{pk}/{fname}")
+                    _STATE["progress"] = (k + 1) / len(jobs)
+                    if progress:
+                        progress((k + 1) / len(jobs))
+                    continue
                 if j["kind"] != "loop":
                     y = S.trim(S.finish(y, PAD_PEAK.get(j.get("pad") or j.get("role"), 0.89)))
                 else:
@@ -694,6 +751,7 @@ def build(gid: str, progress=None, limit=None, pause=0.0) -> list:
                     except Exception as e:
                         print("midi", e)
                 items.append(it)
+                job_ids[k] = it["id"]
                 _STATE["progress"] = (k + 1) / len(jobs)
                 if progress:
                     progress((k + 1) / len(jobs))
@@ -701,13 +759,52 @@ def build(gid: str, progress=None, limit=None, pause=0.0) -> list:
                     time.sleep(pause)
             import json
 
-            (tmp / "index.json").write_text(json.dumps({"items": [dict(x, id=x["id"]) for x in items], "at": time.time(), "version": VERSION}, ensure_ascii=False), encoding="utf-8")
+            (tmp / "index.json").write_text(json.dumps({"items": [dict(x, id=x["id"]) for x in items], "takes": takes, "at": time.time(), "version": VERSION}, ensure_ascii=False), encoding="utf-8")
             shutil.rmtree(d, ignore_errors=True)
             tmp.rename(d)
             _noauto(False)
             return items
         finally:
             _STATE["building"], _STATE["progress"] = None, 0.0
+
+
+def add_takes(gid: str) -> int:
+    import json
+
+    g = BY_ID.get(gid)
+    if not g or _version(gid) != VERSION:
+        return 0
+    pk = pack_id(gid)
+    d = SB.root() / pk
+    ip = SB._index_path(pk)
+    with SB._LOCK:
+        data = json.loads(ip.read_text(encoding="utf-8"))
+        if data.get("takes"):
+            return 0
+        st = STYLE.get(gid) or STYLE["pop"]
+        rng = np.random.default_rng(sum(ord(c) * (i + 1) for i, c in enumerate(gid)) + 2024)
+        jobs = _jobs(g, st, rng, SB._GS())
+        have = {it["id"] for it in data.get("items") or []}
+        takes = {}
+        for k, j in enumerate(jobs):
+            if j.get("kind") != "take":
+                continue
+            base = f"sb:{pk}/{j['of_job']:03d}.flac"
+            if base not in have:
+                continue
+            try:
+                y = S.trim(S.finish(S.st(j["fn"](rng)), PAD_PEAK.get(j.get("pad") or j.get("role"), 0.89)))
+            except Exception as e:
+                print("take", gid, j["name"], e)
+                continue
+            fname = f"{k:03d}.flac"
+            _save(d / fname, y)
+            takes.setdefault(base, []).append(f"sb:{pk}/{fname}")
+        data["takes"] = takes
+        tmp = ip.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(ip)
+        return sum(len(v) for v in takes.values())
 
 
 def _flag():
@@ -755,9 +852,15 @@ def autobuild(delay=25.0):
     import time
 
     time.sleep(delay)
+    order = [x for x in AUTO_FIRST if x in BY_ID] + [g["id"] for g in GENRES if g["id"] not in AUTO_FIRST]
+    for gid in order:
+        if _version(gid) == VERSION:
+            try:
+                add_takes(gid)
+            except Exception as e:
+                print("takes", gid, e)
     if _flag().exists():
         return
-    order = [x for x in AUTO_FIRST if x in BY_ID] + [g["id"] for g in GENRES if g["id"] not in AUTO_FIRST]
     for gid in order:
         if _flag().exists():
             return

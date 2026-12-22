@@ -194,7 +194,7 @@ const kit={kick:mk(5),snare:mk(3),clap:mk(3),hat:mk(3),open:mk(2),perc:[{b:'R',i
 const pick=vm.runInContext('libKitPick',ctx);
 const lay=vm.runInContext('lpPackLayout',ctx)(kit,0);
 const inst=vm.runInContext('lpInstCached',ctx)('pk:808');
-console.log(JSON.stringify({roles,k:pick(kit,36),k2:pick(kit,35),rim:pick(kit,37),oh:pick(kit,46),lay:lay.length,first:lay[0].b,inst}));
+console.log(JSON.stringify({roles,k:pick(kit,36).b,k2:pick(kit,35).b,rim:pick(kit,37).b,oh:pick(kit,46).b,lay:lay.length,first:lay[0].b,inst}));
 """)
     assert out["roles"] == ["oneshot", "oneshot", "drums", "bass", "chords", "melody", "vox", "fx", "full"]
     assert out["k"] == "B0" and out["k2"] == "B1" and out["rim"] == "R" and out["oh"] == "B0"
