@@ -111,7 +111,7 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const S = {
   view: "home",
   mode: "mix",
-  model: "6",
+  model: "best",
   files: [],
   system: null,
   job: null,

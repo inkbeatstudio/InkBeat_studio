@@ -759,7 +759,7 @@ async function openSongStudio(opts = {}) {
       };
       $("#sgg-keep", m).onclick = () => { $("#sgg-seed", m).value = body.seed; toast(`Номер варіанта ${body.seed} збережено в полі «Варіант».`); };
       $("#sgg-open", m).onclick = async () => {
-        const j = await api.post("/api/analyze_path", { paths: [r.path], mode: "mix", model: "6", title: r.name }).catch((e) => ({ error: e.message }));
+        const j = await api.post("/api/analyze_path", { paths: [r.path], mode: "mix", model: S.model || "best", title: r.name }).catch((e) => ({ error: e.message }));
         if (j.error) return toast(j.error, true);
         m.hidden = true;
         startJob(j.job_id, r.name);

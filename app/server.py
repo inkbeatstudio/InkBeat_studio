@@ -458,7 +458,7 @@ def system():
 
 def _start(inputs, form, batch=None):
     job = P.Job(id=uuid.uuid4().hex[:10], inputs=[str(i) for i in inputs], mode=form.get("mode", "auto"),
-                model=form.get("model", "6"), title=(form.get("title") or "").strip() or None, batch=batch)
+                model=form.get("model", "best"), title=(form.get("title") or "").strip() or None, batch=batch)
     JOBS[job.id] = job
     ANALYSIS_TASKS[job.id] = TM.new(job.id, kind="analysis", title=job.title or None, status="queued", cancellable=True)
     job.say("У черзі…")
@@ -488,7 +488,7 @@ def upload():
         bid = uuid.uuid4().hex[:8]
         ids = []
         for f in saved:
-            r = _start([f], {"mode": "mix", "model": form.get("model", "6"), "title": f.stem}, batch=bid)
+            r = _start([f], {"mode": "mix", "model": form.get("model", "best"), "title": f.stem}, batch=bid)
             ids.append(r.get_json()["job_id"])
         return jsonify({"batch": bid, "jobs": ids})
     if not form.get("title"):
@@ -521,7 +521,7 @@ def analyze_path():
         return jsonify({"error": "Шлях не знайдено: " + ", ".join(missing or ["(порожньо)"])}), 400
     if data.get("batch") and len(paths) > 1:
         bid = uuid.uuid4().hex[:8]
-        ids = [_start([x], {"mode": "mix", "model": data.get("model", "6"), "title": x.stem}, batch=bid).get_json()["job_id"]
+        ids = [_start([x], {"mode": "mix", "model": data.get("model", "best"), "title": x.stem}, batch=bid).get_json()["job_id"]
                for x in paths]
         return jsonify({"batch": bid, "jobs": ids})
     return _start(paths, data)
@@ -1920,7 +1920,7 @@ def song_generate():
         if orig is not None:
             res.update(orig_url="/api/song/file/" + orig.name, orig_name=orig.stem)
         if data.get("analyze", True):
-            res["analysis_job"] = _start([out], {"mode": "mix", "model": data.get("model") or "6", "title": out.stem}).get_json()["job_id"]
+            res["analysis_job"] = _start([out], {"mode": "mix", "model": data.get("model") or "best", "title": out.stem}).get_json()["job_id"]
         return res
 
     return _bg(run)

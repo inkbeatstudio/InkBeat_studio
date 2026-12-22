@@ -67,7 +67,7 @@ async function openPolish() {
       auds.forEach((a, i) => a.onplay = () => auds.forEach((b, j) => { if (j !== i) b.pause(); }));
       $("#pol-again", res).onclick = () => { go.disabled = false; go.click(); };
       $("#pol-open", res).onclick = async () => {
-        const j = await api.post("/api/analyze_path", { paths: [r.path], mode: "mix", model: "6", title: r.name }).catch((e) => ({ error: e.message }));
+        const j = await api.post("/api/analyze_path", { paths: [r.path], mode: "mix", model: S.model || "best", title: r.name }).catch((e) => ({ error: e.message }));
         if (j.error) return toast(j.error, true);
         m.hidden = true;
         startJob(j.job_id, r.name);

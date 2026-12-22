@@ -95,7 +95,7 @@ class O extends AudioWorkletProcessor{constructor(){super();this.lo=0;this.hi=0;
     const fd = new FormData();
     fd.append("files", new Blob([DSP.encodeWav(buf)], { type: "audio/wav" }), (title || "Запис") + ".wav");
     fd.append("mode", "mix");
-    fd.append("model", "6");
+    fd.append("model", S.model || "best");
     fd.append("title", title || "");
     return fetch("/api/upload", { method: "POST", body: fd }).then((r) => r.json()).then((j) => { if (!j.job_id) throw new Error(j.error || "помилка"); startJob(j.job_id, title || "Запис"); });
   },

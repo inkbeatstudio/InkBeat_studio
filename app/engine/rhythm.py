@@ -6,6 +6,9 @@ import librosa
 HOP = 256
 DOUBLE_RATIO = 0.8
 DOUBLE_MAX = 140
+BUSY_RANGE = (78, 95)
+BUSY_HATS = 2.6
+BUSY_KICKS = 1.6
 
 
 def onset_envelope(y: np.ndarray, sr: int, low_only: bool = False) -> np.ndarray:
@@ -49,6 +52,20 @@ def half_ratio(env: np.ndarray, fps: float, bpm: float, phase: float) -> float:
     on = _at(env, fps, bpm, phase)
     off = _at(env, fps, bpm, phase + 30.0 / bpm)
     return float(np.mean(off) / (np.mean(on) + 1e-9))
+
+
+def busy_half(y: np.ndarray, sr: int, bpm: float) -> bool:
+    S = np.abs(librosa.stft(y, n_fft=1024, hop_length=128)) ** 2
+    fr = librosa.fft_frequencies(sr=sr, n_fft=1024)
+    beats = len(y) / sr * bpm / 60.0
+    if beats < 8:
+        return False
+    out = []
+    for m in (fr >= 6000, (fr >= 30) & (fr < 150)):
+        b = np.log1p(100 * np.sqrt(S[m].sum(axis=0)))
+        fl = np.maximum(0, np.diff(b, prepend=b[:1]))
+        out.append(len(librosa.onset.onset_detect(onset_envelope=fl, sr=sr, hop_length=128, units="frames")) / beats)
+    return out[0] >= BUSY_HATS and out[1] >= BUSY_KICKS
 
 
 def estimate_grid(perc: np.ndarray, sr: int, bpm_hint: float | None = None) -> dict:
@@ -104,6 +121,9 @@ def estimate_grid(perc: np.ndarray, sr: int, bpm_hint: float | None = None) -> d
                 break
             bpm = bpm * 2
             ph = ph % (60.0 / bpm)
+    if not bpm_hint and BUSY_RANGE[0] <= bpm <= BUSY_RANGE[1] and busy_half(perc, sr, bpm):
+        bpm = bpm * 2
+        ph = ph % (60.0 / bpm)
     r = round(bpm)
     if abs(bpm - r) < 0.12 and not bpm_hint:
         best_ph = max(np.arange(ph - 0.015, ph + 0.015, 0.001), key=lambda p: _grid_score(env, fps, r, p))
