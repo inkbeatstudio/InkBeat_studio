@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib
 import os
 import ssl
 import shutil
@@ -165,15 +166,44 @@ def _has_module(it: dict) -> bool:
 
             if not modules.engine_check(wait=False):
                 return False
+            os.environ.setdefault("MPLBACKEND", "Agg")
             importlib.import_module(it["module"])
         return True
     except Exception:
         return False
 
 
+def _why_missing(it: dict) -> str:
+    import subprocess
+    import sys
+    from importlib.util import find_spec
+
+    from . import modules
+
+    modules.refresh_imports()
+    try:
+        spec = find_spec(it["module"])
+    except Exception:
+        spec = None
+    if spec is None:
+        return "Пакет не встановився. Перевірте інтернет і спробуйте ще раз."
+    if it.get("import_check") and not modules.engine_check(wait=True):
+        return "Пакет встановлено, але обчислювальний рушій не запускається: " + modules.reason() + ". Відновіть модуль у розділі «Розбір пісні» й спробуйте ще раз."
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        r = subprocess.run([sys.executable, "-c", f"import {it['module']}"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300,
+                           creationflags=flags, env=dict(os.environ, PYTHONUTF8="1", MPLBACKEND="Agg"))
+    except Exception as e:
+        return f"Пакет встановлено, але його не вдалося перевірити: {e}"
+    if r.returncode == 0:
+        return ""
+    tail = [x for x in (r.stderr or r.stdout or "").strip().splitlines() if x.strip()]
+    return "Пакет встановлено, але він не запускається: " + (tail[-1][-300:] if tail else f"код {r.returncode}")
+
+
 def path(key: str) -> Path | None:
     it = CATALOG.get(key)
-    if not it:
+    if not it or (STATE.get(key) or {}).get("running"):
         return None
     if not it["file"]:
         return folder() if _has_module(it) else None
@@ -195,19 +225,135 @@ def path(key: str) -> Path | None:
     return p if p.exists() and p.stat().st_size > 1_000_000 and _has_module(it) else None
 
 
-def _pip(specs: list):
+def _pip(specs: list, progress=None, lo=0.02, hi=0.3, expect=120.0, extra=None) -> str:
     import subprocess
     import sys
 
     from .modules import _installer
 
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    env = dict(os.environ, PYTHONUTF8="1", PIP_DEFAULT_TIMEOUT="120")
-    for base in (_installer(), [sys.executable, "-m", "pip", "install", "--no-warn-script-location", "--disable-pip-version-check"]):
-        r = subprocess.run(base + specs, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=flags, env=env)
-        if r.returncode == 0:
-            return
-    raise RuntimeError((r.stdout + r.stderr).strip().splitlines()[-1][-300:] if (r.stdout + r.stderr).strip() else "pip")
+    env = dict(os.environ, PYTHONUTF8="1", PIP_DEFAULT_TIMEOUT="120", PIP_RETRIES="10")
+    out = ""
+    bases = [_installer(), [sys.executable, "-m", "pip", "install", "--no-warn-script-location", "--disable-pip-version-check"]]
+    if bases[0] == bases[1]:
+        bases = bases[:1]
+    for base in bases:
+        p = subprocess.Popen(base + list(extra or []) + specs, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
+                             creationflags=flags, env=env)
+        t0, lines = time.time(), []
+
+        def creep():
+            while p.poll() is None:
+                if progress:
+                    progress(lo + (hi - lo) * min(0.97, 1 - pow(2.718, -(time.time() - t0) / expect)))
+                time.sleep(0.5)
+
+        th = threading.Thread(target=creep, daemon=True)
+        th.start()
+        for line in p.stdout:
+            lines.append(line.rstrip())
+            del lines[:-60]
+        p.wait()
+        out = "\n".join(lines)
+        if p.returncode == 0:
+            if progress:
+                progress(hi)
+            return out
+    tail = [x for x in out.strip().splitlines() if x.strip()]
+    raise RuntimeError("Не вдалося встановити пакет: " + (tail[-1][-300:] if tail else "pip"))
+
+
+def _locate(module: str) -> str:
+    import subprocess
+    import sys
+
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    code = f"import importlib.util as u; s = u.find_spec({module!r}); print('IBLOC' + (s.origin or '') if s else 'IBLOC')"
+    try:
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
+                           creationflags=flags, env=dict(os.environ, PYTHONUTF8="1"))
+    except Exception:
+        return ""
+    for line in (r.stdout or "").splitlines():
+        if line.startswith("IBLOC"):
+            return line[5:].strip()
+    return ""
+
+
+def _sites_file() -> Path:
+    return Path.home() / ".inkbeat" / "extra_sites.json"
+
+
+def _load_sites():
+    import json
+    import site
+    import sys
+
+    try:
+        for d in json.loads(_sites_file().read_text(encoding="utf-8")):
+            if Path(d).is_dir() and d not in sys.path:
+                site.addsitedir(d)
+    except Exception:
+        pass
+
+
+def _remember_site(d: str):
+    import json
+
+    try:
+        f = _sites_file()
+        have = json.loads(f.read_text(encoding="utf-8")) if f.exists() else []
+        if d not in have:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps(have + [d], ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _make_visible(it: dict) -> bool:
+    import site
+    import sys
+    from importlib.util import find_spec
+
+    from .modules import refresh_imports
+
+    refresh_imports()
+    try:
+        if find_spec(it["module"]) is not None:
+            return True
+    except Exception:
+        pass
+    loc = _locate(it["module"])
+    if not loc:
+        return False
+    pkg = Path(loc).parent
+    base = pkg.parent if pkg.name == it["module"].split(".")[0] else pkg
+    if str(base) not in sys.path:
+        site.addsitedir(str(base))
+        _remember_site(str(base))
+    refresh_imports()
+    try:
+        return find_spec(it["module"]) is not None
+    except Exception:
+        return False
+
+
+def _install_pip(key: str, progress=None, hi=0.3):
+    it = CATALOG[key]
+    st = STATE.setdefault(key, {})
+    st["stage"] = "Встановлюю пакет"
+    out = _pip(it["pip"], progress, 0.02, hi, 90.0)
+    if _make_visible(it):
+        return
+    st["stage"] = "Перевстановлюю пакет"
+    out2 = _pip([it["pip"][0]], progress, hi * 0.5, hi, 30.0, ["--force-reinstall", "--no-deps"])
+    if _make_visible(it):
+        return
+    note = [x for x in (out2 or out).splitlines() if x.strip()]
+    user = any("user installation" in x or "not writeable" in x or "not writable" in x for x in (out + "\n" + out2).splitlines())
+    if user:
+        raise RuntimeError("Папка програми захищена від запису, тому пакет встановився не туди, де його шукає InkBeat. Запустіть InkBeat один раз від імені адміністратора або перевстановіть програму в папку, куди можна записувати, і спробуйте ще раз.")
+    raise RuntimeError("Пакет не встановився: " + (note[-1][-240:] if note else "невідома причина") + ". Надішліть звіт про помилку — у ньому буде видно подробиці.")
 
 
 def has_engine(wait: bool = True) -> bool:
@@ -221,7 +367,7 @@ def status() -> dict:
     for k, it in CATALOG.items():
         st = STATE.get(k) or {}
         out[k] = {"title": it["title"], "about": it["about"], "size": it["size"] or it.get("approx", 0), "ready": path(k) is not None, "removable": bool(it["file"]),
-                  "running": bool(st.get("running")), "progress": st.get("progress", 0.0), "error": st.get("error"), "gpu": bool(it.get("gpu")),
+                  "running": bool(st.get("running")), "progress": st.get("progress", 0.0), "stage": st.get("stage") if st.get("running") else None, "error": st.get("error"), "gpu": bool(it.get("gpu")),
                   "auto": k in auto_list()}
     return {"models": out, "order": list(CATALOG), "install": auto_list(), "engine": has_engine(False), "sounds": sounds_ready(), "sounds_error": (STATE.get("sounds") or {}).get("error"), "auto": auto_state(), "gpu": gpu_ok(), "free": free_bytes()}
 
@@ -317,12 +463,19 @@ def download(key: str, progress=None):
     if it.get("pip") and not _has_module(it):
         if progress:
             progress(0.02)
-        _pip(it["pip"])
+        _install_pip(key, progress, 0.3 if it["file"] else 0.95)
         if not _has_module(it):
-            raise RuntimeError("Пакет не встановився. Перевірте інтернет і спробуйте ще раз.")
+            why = _why_missing(it)
+            if why or not _has_module(it):
+                raise RuntimeError(why or "Пакет встановлено, але програма поки не бачить його. Перезапустіть InkBeat.")
     if not it["file"]:
         return folder()
+    STATE.setdefault(key, {})["stage"] = "Завантажую модель"
     dst = folder() / it["file"]
+    lo = 0.3 if it.get("pip") else 0.0
+    if progress and lo:
+        outer = progress
+        progress = lambda f: outer(lo + (1 - lo) * f)
     if it.get("hf"):
         return _hf(it, dst, progress)
     if it.get("unpack"):
@@ -392,12 +545,19 @@ def _hf(it: dict, dst: Path, progress=None) -> Path:
 def _worker(key: str):
     st = STATE[key]
     try:
-        download(key, lambda f: st.update(progress=round(f, 4)))
+        download(key, lambda f: st.update(progress=round(max(st.get("progress", 0.0), f), 4)))
         st.update(progress=1.0, error=None)
     except Exception as e:
         st["error"] = str(e)[-300:]
+        try:
+            from . import reports
+
+            reports.record_exception(e, f"модуль {key}")
+        except Exception:
+            pass
     finally:
         st["running"] = False
+        st["stage"] = None
 
 
 def start(key: str) -> dict:
@@ -583,3 +743,6 @@ def auto_start(include_engine: bool = True) -> bool:
         AUTO.update(running=True, done=0, total=0, errors=[], current=None)
     threading.Thread(target=_auto_run, args=(include_engine,), daemon=True).start()
     return True
+
+
+_load_sites()
