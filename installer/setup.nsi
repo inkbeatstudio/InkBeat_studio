@@ -311,11 +311,25 @@ Section "Uninstall"
   Pop $0
   Delete "$DESKTOP\InkBeat.lnk"
   RMDir /r "$SMPROGRAMS\InkBeat"
+  StrCpy $1 "0"
+  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Видалити також ваші проєкти, бібліотеку семплів, пресети та завантажені модулі (папки «Документи\InkBeat Projects» і «data» у папці програми)?$\r$\n$\r$\nЯкщо ви не впевнені — натисніть «Ні»." /SD IDNO IDNO keep
+    StrCpy $1 "1"
+  keep:
+  ${If} $1 == "0"
+    IfFileExists "$INSTDIR\data\*.*" 0 nodata_out
+      Rename "$INSTDIR\data" "$INSTDIR-data-keep"
+    nodata_out:
+  ${EndIf}
   RMDir /r "$INSTDIR"
-  DeleteRegKey HKCU "${UNKEY}"
-  DeleteRegKey HKCU "Software\InkBeat"
-  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Видалити також ваші проєкти, бібліотеку семплів і пресети (папка «Документи\InkBeat Projects»)?$\r$\n$\r$\nЯкщо ви не впевнені — натисніть «Ні»." /SD IDNO IDNO keep
+  ${If} $1 == "0"
+    IfFileExists "$INSTDIR-data-keep\*.*" 0 nodata_in
+      CreateDirectory "$INSTDIR"
+      Rename "$INSTDIR-data-keep" "$INSTDIR\data"
+    nodata_in:
+  ${Else}
     RMDir /r "$DOCUMENTS\InkBeat Projects"
     RMDir /r "$PROFILE\.inkbeat"
-  keep:
+  ${EndIf}
+  DeleteRegKey HKCU "${UNKEY}"
+  DeleteRegKey HKCU "Software\InkBeat"
 SectionEnd

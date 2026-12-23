@@ -394,7 +394,7 @@ def _status() -> dict:
         out[k] = {"title": it["title"], "about": it["about"], "size": it["size"] or it.get("approx", 0), "ready": path(k) is not None, "removable": bool(it["file"]),
                   "running": bool(st.get("running")), "progress": st.get("progress", 0.0), "stage": st.get("stage") if st.get("running") else None, "error": st.get("error"), "gpu": bool(it.get("gpu")),
                   "auto": k in auto_list()}
-    return {"models": out, "order": list(CATALOG), "install": auto_list(), "engine": has_engine(False), "sounds": sounds_ready(), "sounds_error": (STATE.get("sounds") or {}).get("error"), "auto": auto_state(), "gpu": gpu_ok(), "free": free_bytes()}
+    return {"models": out, "where": str(folder().parent), "order": list(CATALOG), "install": auto_list(), "engine": has_engine(False), "sounds": sounds_ready(), "sounds_error": (STATE.get("sounds") or {}).get("error"), "auto": auto_state(), "gpu": gpu_ok(), "free": free_bytes()}
 
 
 def _ctx():

@@ -41,9 +41,91 @@ def default_library() -> Path:
     return workspace() / "_library"
 
 
+APP_DIR = Path(__file__).resolve().parents[2]
+WINDOWS = os.name == "nt"
+
+
+def app_home() -> Path | None:
+    if not WINDOWS or os.environ.get("INKBEAT_NO_APP_HOME"):
+        return None
+    d = APP_DIR / "data"
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+        t = d / ".inkbeat_write_test"
+        t.write_bytes(b"ok")
+        t.unlink()
+        return d
+    except OSError:
+        return None
+
+
+def _has_files(p: Path) -> bool:
+    try:
+        return p.is_dir() and any(f.is_file() for f in p.rglob("*"))
+    except OSError:
+        return False
+
+
+def _old_content(kind: str) -> bool:
+    if kind == "models":
+        m = default_models()
+        return _has_files(m / "inkbeat") or _has_files(m / "hub")
+    return _has_files(default_library())
+
+
+def _place_defaults():
+    home = app_home()
+    if home is None:
+        return
+    cfg = config()
+    changed = False
+    for kind, name in KINDS.items():
+        if cfg.get(kind) or cfg.get(f"{kind}_kept"):
+            continue
+        if _old_content(kind):
+            continue
+        d = home / name
+        try:
+            d.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            continue
+        cfg[kind] = str(d)
+        changed = True
+    if changed:
+        _save(cfg)
+
+
+def suggest() -> dict:
+    home = app_home()
+    if home is None:
+        return {}
+    cfg = config()
+    out = {}
+    for kind in KINDS:
+        if cfg.get(kind) or cfg.get(f"{kind}_kept") or not _old_content(kind):
+            continue
+        out[kind] = str(home)
+    return out
+
+
+def keep(kind: str):
+    cfg = config()
+    cfg[f"{kind}_kept"] = True
+    _save(cfg)
+
+
 def apply():
     if "INKBEAT_DEFAULT_TORCH_HOME" not in os.environ:
         os.environ["INKBEAT_DEFAULT_TORCH_HOME"] = os.environ.get("TORCH_HOME") or str(Path.home() / ".cache" / "torch")
+    try:
+        _place_defaults()
+    except Exception:
+        pass
+    home = app_home()
+    if home is not None:
+        cache = home / "cache"
+        os.environ.setdefault("UV_CACHE_DIR", str(cache / "uv"))
+        os.environ.setdefault("PIP_CACHE_DIR", str(cache / "pip"))
     m = config().get("models")
     if m and Path(m).is_dir():
         os.environ["TORCH_HOME"] = str(m)
@@ -212,6 +294,7 @@ def reset(kind: str, progress=None, cancel=None) -> dict:
     dst.mkdir(parents=True, exist_ok=True)
     tmp = config()
     tmp.pop(kind, None)
+    tmp[f"{kind}_kept"] = True
     files, size = _tree(src)
     total = max(1, size)
     done = 0
@@ -241,7 +324,7 @@ def reset(kind: str, progress=None, cancel=None) -> dict:
 
 
 def status() -> dict:
-    out = {}
+    out = {"suggest": suggest(), "app_home": str(app_home() or "")}
     for k in KINDS:
         p = current(k)
         try:

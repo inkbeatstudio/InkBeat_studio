@@ -336,10 +336,13 @@ async function setExtra(box) {
   box.innerHTML = setHead("Додаткові модулі" + qhBtn("extra"), "Необов'язкові модулі для найвищої якості. Кожен модуль завантажується окремо й лише тоді, коли він вам потрібен.")
     + `<label class="chk xm-auto" data-hint="${escapeHtml(tr("Після встановлення або оновлення програма сама у фоні завантажить обчислювальний рушій і всі модулі по черзі. Працювати можна одразу — модулі вмикаються, щойно завантажаться"))}"><input type="checkbox" id="xm-auto" ${st.auto && st.auto.enabled ? "checked" : ""}> ${tr("Встановлювати все автоматично")}</label>`
     + (st.auto && st.auto.running ? xmNowHtml(st.auto) : "")
+    + (st.where ? `<p class="muted small xm-where">${tr("Модулі встановлюються в")} <code>${escapeHtml(st.where)}</code> · <a href="#" id="xm-where">${tr("змінити")}</a></p>` : "")
     + (st.engine ? "" : `<p class="warn small">${tr("Модулі працюють на обчислювальному рушії розбору пісні. Якщо автовстановлення вимкнене, встановіть його у вкладці «Розбір пісні».")}</p>`)
     + `<div class="xm-list">${cards}</div>`
     + `<p class="muted small">${tr("Де використовуються: «Студійний вокал» — якість розбору «Студія» на головному екрані й точне очищення вокалу; «Музичне шумоочищення» — метод «Музика (точне)» у шумоприбиранні та «Точний» в реставрації; «Прибирання реверберації» — метод «Точний» в придушенні відлуння; «Точні барабани» — ноти барабанів під час розбору; «Синхронізація тексту» — кнопка «Синхронізувати за голосом» у субтитрах відеоредактора; «Точні ноти фортепіано» — меню доріжки з фортепіано; «Пошук звуків за описом» — «Інструменти» → «Пошук звуків за описом» і «Жанр, настрій та інструменти»; «Акомпанемент до мелодії» — «Інструменти» → «Акомпанемент до мелодії»; «Створення пісень» — «Студія пісень» на головному екрані. Без відеокарти найважчі модулі працюють повільно: пісня на 3 хвилини — 10–30 хвилин.")}</p>`;
   const ax = $("#xm-auto", box);
+  const xw = $("#xm-where", box);
+  if (xw) xw.onclick = (e) => { e.preventDefault(); SET.tab = "sounds"; openSettings("sounds"); };
   if (ax) ax.onchange = async () => { await api.post(`/api/modules/extra/auto/${ax.checked ? "on" : "off"}`, {}).catch(() => {}); setExtra(box); setExtraWatch(box); xmChipWatch(); };
   $$("[data-xi]", box).forEach((b) => b.onclick = async () => {
     const r = await api.post(`/api/modules/extra/${b.dataset.xi}/install`, {}).catch((e) => ({ error: e.message }));
@@ -426,9 +429,14 @@ async function hubRender(el, box) {
       ${items.map((x) => `<div class="hub-it ${x.installed ? "on" : x.partial ? "part" : ""}"><i></i><div><b>${escapeHtml(tr(x.name))}</b><span class="muted small">${escapeHtml(tr(x.about || ""))}${x.license ? ` · ${escapeHtml(x.license)}` : ""}</span></div>
         <span class="small">${x.installed ? (x.bytes ? setFmt(x.bytes) : tr("є")) : x.partial ? `${x.count}/${x.total}` : x.approx ? `~${setFmt(x.approx)}` : tr("немає")}</span></div>`).join("")}</details>`;
   }).join("");
-  el.innerHTML = setHead("Де зберігати бібліотеки", "Звуки й модулі можна перенести на інший диск, щоб звільнити системний. Програма спершу копіює все, перевіряє копію і лише тоді видаляє старі файли.") + place
+  const sug = Object.keys(st.suggest || {}).map((k) => `<div class="hub-sug" data-sk="${k}"><div><b>${k === "models" ? tr("Модулі зараз лежать на системному диску") : tr("Звуки й пакети зараз лежать на системному диску")}</b>
+      <span class="muted small">${tr("Можна перенести їх у папку програми")} <code>${escapeHtml(st.suggest[k])}</code> ${tr("— тоді все InkBeat буде на одному диску, а нові модулі ставитимуться туди ж.")}</span></div>
+      <div class="hub-sug-b"><button class="btn primary sm" data-sgo="${k}" ${h.busy ? "disabled" : ""}>${tr("Перенести")}</button><button class="btn ghost sm" data-skeep="${k}">${tr("Залишити тут")}</button></div></div>`).join("");
+  el.innerHTML = sug + setHead("Де зберігати бібліотеки", "Звуки й модулі можна перенести на інший диск, щоб звільнити системний. Програма спершу копіює все, перевіряє копію і лише тоді видаляє старі файли.") + place
     + setHead("Пакети й модулі", "Усе, що встановлено або доступно для встановлення, в одному списку.") + groups;
   $$("[data-hmove]", el).forEach((b) => b.onclick = () => hubMove(b.dataset.hmove, h, () => setSounds(box)));
+  $$("[data-sgo]", el).forEach((b) => b.onclick = () => { b.disabled = true; hubJob({ kind: b.dataset.sgo, dest: st.suggest[b.dataset.sgo] }, null, () => setSounds(box)); });
+  $$("[data-skeep]", el).forEach((b) => b.onclick = async () => { await api.post("/api/storage/keep", { kind: b.dataset.skeep }).catch(() => {}); setSounds(box); });
   $$("[data-hreset]", el).forEach((b) => b.onclick = async () => {
     if (!(await inkConfirm(tr("Повернути у звичну папку?"), `<p>${escapeHtml(tr("Файли буде скопійовано назад, перевірено й лише тоді видалено з поточної папки."))}</p>`, tr("Повернути")))) return;
     hubJob({ kind: b.dataset.hreset, reset: true }, null, () => setSounds(box));

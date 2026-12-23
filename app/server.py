@@ -386,6 +386,12 @@ def soundhub_move():
     kind, dest = str(data.get("kind")), str(data.get("dest") or "")
     if any(j.status in ("queued", "running") for j in JOBS.values()):
         return jsonify({"error": "Зараз триває обробка. Дочекайтеся її завершення і спробуйте ще раз."}), 400
+    if kind == "models":
+        from .engine import extra_models as XM
+        from .engine import modules as MDL
+
+        if XM.AUTO.get("running") or any(v.get("running") for v in XM.STATE.values()) or MDL.STATE.get("running"):
+            return jsonify({"error": "Зараз встановлюються модулі. Дочекайтеся кінця встановлення й спробуйте ще раз."}), 400
     try:
         if not data.get("reset"):
             STO.check(kind, dest)
@@ -398,6 +404,15 @@ def soundhub_move():
         return STO.move(kind, dest, progress)
 
     return _bg(run)
+
+
+@app.post("/api/storage/keep")
+def storage_keep():
+    kind = str((request.get_json(silent=True) or {}).get("kind"))
+    if kind not in STO.KINDS:
+        return jsonify({"error": "Невідомий тип сховища."}), 400
+    STO.keep(kind)
+    return jsonify({"ok": True})
 
 
 @app.get("/api/modules/separation")
