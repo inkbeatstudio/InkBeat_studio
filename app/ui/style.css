@@ -2620,3 +2620,10 @@ body.hm-on.hm-an .hm-anback { display: flex; }
 .hub-sug-b{display:flex;gap:8px;flex:none}
 .xm-where{margin:4px 0 8px}
 .xm-where code{font-size:11.5px}
+.xm-line{display:flex;flex-direction:column;gap:5px;margin-top:4px;min-width:220px}
+.xm-line .xm-bar{margin:0}
+.xm-line span{font-size:12px;font-variant-numeric:tabular-nums}
+.xm-line b{color:var(--amber)}
+.hub-sug{flex-wrap:wrap}
+.hub-sug-line{flex:1 0 100%}
+#hub-bar .xm-line{margin-top:10px}

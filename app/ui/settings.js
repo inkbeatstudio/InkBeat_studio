@@ -328,7 +328,7 @@ async function setExtra(box) {
   const cards = (st.order || Object.keys(st.models)).map((k) => [k, st.models[k]]).map(([k, m]) => {
     const size = m.size ? "≈ " + setFmt(m.size) : tr("кілька сотень МБ");
     const gpuNote = m.gpu && !st.gpu && !m.ready && !m.running ? `<div class="small muted">${tr("Підходящої відеокарти немає (потрібна NVIDIA від 6 ГБ), тому автоматично не встановлюється. Можна встановити вручну — працюватиме повільно.")}</div>` : "";
-    const state = m.ready ? `<span class="ok">${tr("Встановлено")}</span>` : m.running ? `${tr(m.stage || "Завантажую")}… <b>${Math.round((m.progress || 0) * 100)}%</b><div class="pbar"><div style="width:${Math.round((m.progress || 0) * 100)}%"></div></div>` : m.error ? `<span class="warn">${tr("Не вдалося")}: ${escapeHtml(m.error.slice(0, 160))}</span>` : `<span class="muted">${tr("Не встановлено")} · ${size}</span>`;
+    const state = m.ready ? `<span class="ok">${tr("Встановлено")}</span>` : m.running ? `<div class="xm-line"><div class="xm-bar"><i style="width:${Math.round((m.progress || 0) * 100)}%"></i></div><span>${tr(m.stage || "Завантажую")}… <b>${Math.round((m.progress || 0) * 100)}%</b></span></div>` : m.error ? `<span class="warn">${tr("Не вдалося")}: ${escapeHtml(m.error.slice(0, 160))}</span>` : `<span class="muted">${tr("Не встановлено")} · ${size}</span>`;
     const btn = m.ready ? (!m.removable ? "" : `<button class="btn ghost sm" data-xr="${k}" data-hint="${escapeHtml(tr("Видалити файл моделі з диска. Встановити знову можна будь-коли"))}">${tr("Видалити")}</button>`)
       : m.running ? "" : `<button class="btn primary sm" data-xi="${k}" data-hint="${escapeHtml(tr("Завантажити модуль у фоні. Можна закрити вікно і працювати далі; якщо зв'язок обірветься, наступна спроба продовжить з місця зупинки"))}">${m.error ? tr("Спробувати ще раз") : tr("Встановити")}</button>`;
     return `<div class="xm-card"><div><b>${escapeHtml(tr(m.title))}</b><p class="muted small">${escapeHtml(tr(m.about))}</p><div class="small">${state}</div>${gpuNote}</div><div class="xm-act">${btn}</div></div>`;
@@ -435,7 +435,13 @@ async function hubRender(el, box) {
   el.innerHTML = sug + setHead("Де зберігати бібліотеки", "Звуки й модулі можна перенести на інший диск, щоб звільнити системний. Програма спершу копіює все, перевіряє копію і лише тоді видаляє старі файли.") + place
     + setHead("Пакети й модулі", "Усе, що встановлено або доступно для встановлення, в одному списку.") + groups;
   $$("[data-hmove]", el).forEach((b) => b.onclick = () => hubMove(b.dataset.hmove, h, () => setSounds(box)));
-  $$("[data-sgo]", el).forEach((b) => b.onclick = () => { b.disabled = true; hubJob({ kind: b.dataset.sgo, dest: st.suggest[b.dataset.sgo] }, null, () => setSounds(box)); });
+  $$("[data-sgo]", el).forEach((b) => b.onclick = () => {
+    const card = b.closest(".hub-sug");
+    $$("button", card).forEach((x) => { x.disabled = true; });
+    let line = card.querySelector(".hub-sug-line");
+    if (!line) { line = document.createElement("div"); line.className = "hub-sug-line"; card.appendChild(line); }
+    hubJob({ kind: b.dataset.sgo, dest: st.suggest[b.dataset.sgo] }, null, () => setSounds(box), line);
+  });
   $$("[data-skeep]", el).forEach((b) => b.onclick = async () => { await api.post("/api/storage/keep", { kind: b.dataset.skeep }).catch(() => {}); setSounds(box); });
   $$("[data-hreset]", el).forEach((b) => b.onclick = async () => {
     if (!(await inkConfirm(tr("Повернути у звичну папку?"), `<p>${escapeHtml(tr("Файли буде скопійовано назад, перевірено й лише тоді видалено з поточної папки."))}</p>`, tr("Повернути")))) return;
@@ -459,10 +465,23 @@ function hubMove(kind, h, done) {
   };
   go.onclick = () => { go.disabled = true; hubJob({ kind, dest: inp.value }, m, done); };
 }
-async function hubJob(body, m, done) {
-  const bar = m ? $("#hub-bar", m) : null;
+function lineBar(el, f, text) {
+  if (!el) return;
+  el.hidden = false;
+  if (!el.querySelector(".xm-line")) el.innerHTML = `<div class="xm-line"><div class="xm-bar"><i></i></div><span></span></div>`;
+  const pct = Math.max(0, Math.min(100, Math.round(f * 100)));
+  el.querySelector(".xm-bar i").style.width = pct + "%";
+  el.querySelector(".xm-line span").innerHTML = `${escapeHtml(tr(text || "Переношу"))}… <b>${pct}%</b>`;
+}
+async function hubJob(body, m, done, el) {
+  const bar = m ? $("#hub-bar", m) : el || null;
+  const msg = (st) => {
+    const t = st && (st.stage || st.message || st.msg);
+    return t && /^Копіюю /.test(t) ? tr("Копіюю файли") : t ? String(t).replace(/…$/, "") : tr("Переношу");
+  };
+  if (bar) lineBar(bar, 0, tr("Готую перенесення"));
   try {
-    const r = await sgJob("/api/soundhub/move", body, (f, st) => { if (bar) sgBar(bar, f, tr("Переношу…")); });
+    const r = await sgJob("/api/soundhub/move", body, (f, st) => lineBar(bar, f, msg(st)));
     if (m) m.hidden = true;
     toast(`${tr("Перенесено")}: ${r.files} ${tr("файлів")} → ${r.path}. ${r.left ? tr("Деякі старі файли були зайняті — їх можна видалити вручну після перезапуску.") + " " : ""}${tr("Перезапустіть InkBeat, щоб усі звуки підхопилися з нової папки.")}`);
   } catch (e) { toast(e.message, true); if (bar) bar.hidden = true; }

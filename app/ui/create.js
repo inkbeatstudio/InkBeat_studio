@@ -37,7 +37,7 @@ async function sgJob(url, body, onProgress) {
   for (;;) {
     await new Promise((res) => setTimeout(res, 700));
     const j = await api.get(`/api/process/${r.job}`);
-    if (onProgress) onProgress(j.progress || 0);
+    if (onProgress) onProgress(j.progress || 0, j);
     if (j.status === "done") return j.result;
     if (j.status === "error") throw new Error(j.error || "Не вдалося.");
   }
