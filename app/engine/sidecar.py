@@ -272,7 +272,8 @@ def run_cli(key: str, code: str, argv: list[str], progress=None, cwd: str | None
              PYTHONPATH=str(env_dir(key)), PYTHONNOUSERSITE="1")
     if env:
         e.update(env)
-    p = subprocess.Popen([sys.executable, "-c", code, *argv], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    head = f"import sys as _s, site as _t\n_e = {str(env_dir(key))!r}\n_t.addsitedir(_e)\n_s.path[:] = [_e] + [x for x in _s.path if x != _e]\ndel _s, _t, _e\n"
+    p = subprocess.Popen([sys.executable, "-c", head + code, *argv], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                          text=True, encoding="utf-8", errors="replace", creationflags=_flags(), env=e, cwd=cwd or str(env_dir(key)))
     out: list[str] = []
     done = threading.Event()
