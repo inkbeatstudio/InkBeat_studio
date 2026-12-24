@@ -39,6 +39,12 @@ const Plugins = (() => {
           p.bands[1].g = 3;
           p.bands[4].g = -3;
         },
+        "Шина: чисто": (p) => {
+          p.bands[0] = { ...p.bands[0], on: true, f: 180, q: 0.71 };
+          p.bands[2].f = 350;
+          p.bands[2].g = -2;
+          p.bands[4].g = -2.5;
+        },
         "Гітара: перед підсилювачем": (p) => {
           p.bands[0] = { ...p.bands[0], on: true, f: 110, q: 0.71 };
           p.bands[2].f = 800;
@@ -162,6 +168,7 @@ const Plugins = (() => {
         "Теплий бас": { type: "tube", drive: 8, tone: 6e3, output: -4, mix: 0.45 },
         "Вокал: тепло": { type: "soft", drive: 4, tone: 12e3, output: -2, mix: 0.3 },
         "Гітара: кранч": { type: "hard", drive: 18, tone: 5e3, output: -10, mix: 1 },
+        "Master: плівка": { type: "tube", drive: 3, tone: 17000, output: -3, mix: 0.25 },
         "Гітара: овердрайв": { type: "tube", drive: 16, tone: 6500, output: -9, mix: 1 },
         "Гітара: дисторшн": { type: "hard", drive: 26, tone: 6e3, output: -14, mix: 1 },
         "Барабани: агресія": { type: "tube", drive: 6, tone: 9000, output: -3, mix: 0.25 }

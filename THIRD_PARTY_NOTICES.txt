@@ -106,6 +106,9 @@ notices to be distributed together with the program.
      Bear Sax, Big Rusty Drums, Swirly Drums, Gogodze Phu Vol II,
      Unruly Drums — Karoryfer Samples, CC0
    Virtuosity Drums — Versilian Studios and Karoryfer Samples, CC0
+   VCSL Percussion (hi-hats, claps, tambourine, shakers, cabasa from the
+     Versilian Community Sample Library) — Versilian Studios, CC0,
+     https://github.com/sgossner/VCSL
    jRhodes3d — samples from jRhodes3d by Jeff Learman,
      https://github.com/sfzinstruments/jlearman.jRhodes3d, CC BY 4.0;
      control files CC0; music made with it: CC0

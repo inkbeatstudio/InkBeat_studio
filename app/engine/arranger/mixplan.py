@@ -5,15 +5,26 @@ PUMP = {"house", "techno", "trance", "dubstep", "dnb"}
 
 ROLE_MIX = {
     "drums": {"vol": -2.0, "pan": 0.0, "rev": -60, "dly": -60},
-    "perc": {"vol": -10.0, "pan": 0.3, "rev": -22, "dly": -60},
+    "perc": {"vol": -10.0, "pan": 0.3, "rev": -24, "dly": -60},
     "bass": {"vol": -3.0, "pan": 0.0, "rev": -60, "dly": -60},
-    "chords": {"vol": -7.0, "pan": -0.12, "rev": -16, "dly": -60},
-    "pad": {"vol": -11.0, "pan": 0.0, "rev": -12, "dly": -60},
-    "arp": {"vol": -12.0, "pan": 0.35, "rev": -16, "dly": -14},
-    "lead": {"vol": -5.0, "pan": 0.0, "rev": -15, "dly": -16},
-    "counter": {"vol": -10.0, "pan": -0.3, "rev": -13, "dly": -60},
-    "fx": {"vol": -13.0, "pan": 0.0, "rev": -10, "dly": -60},
+    "chords": {"vol": -7.0, "pan": -0.12, "rev": -18, "dly": -60},
+    "pad": {"vol": -11.0, "pan": 0.0, "rev": -13, "dly": -60},
+    "arp": {"vol": -12.0, "pan": 0.35, "rev": -18, "dly": -17},
+    "lead": {"vol": -5.0, "pan": 0.0, "rev": -18, "dly": -21},
+    "counter": {"vol": -10.0, "pan": -0.3, "rev": -15, "dly": -60},
+    "fx": {"vol": -13.0, "pan": 0.0, "rev": -12, "dly": -60},
 }
+ROOM_ARCH = {"rock", "folk", "ballad", "pop", "rnb", "lofi", "latin", "afro", "cine"}
+ROOM = {"drums": -17, "perc": -15, "chords": -24, "counter": -22, "lead": -27, "bass": -60, "pad": -60, "arp": -60, "fx": -60}
+
+
+def room_send(role: str, arch: str) -> float:
+    v = ROOM.get(role, -60)
+    if v <= -59:
+        return -60
+    return v if arch in ROOM_ARCH else v - 6
+
+
 TARGET_DB = {"drums": 0.0, "bass": -1.5, "chords": -7.0, "pad": -11.0, "lead": -4.0, "arp": -10.0, "counter": -10.0, "perc": -11.0, "fx": -12.0}
 
 
@@ -50,12 +61,14 @@ def chain(role: str, arch: str, inst: dict) -> list:
 
 def buses(arch: str) -> list:
     rev = "Кімната HD" if arch in ("trap", "techno", "latin", "afro") else "Собор HD" if arch == "cine" else "Плейт HD" if arch in ("pop", "rnb", "house", "lofi") else "Зал HD"
-    return [{"id": "bus_rev", "name": "Ревер", "color": "#38bdf8", "kind": "reverb", "fx": [["reverb", rev]], "vol": 0.0, "pan": 0.0, "mute": False},
-            {"id": "bus_dly", "name": "Дилей", "color": "#a78bfa", "kind": "delay", "fx": [["delay", "Ефірний"]], "vol": -2.0, "pan": 0.0, "mute": False}]
+    wet = {"mix": 1}
+    return [{"id": "bus_rev", "name": "Ревер", "color": "#38bdf8", "kind": "reverb", "fx": [["reverb", rev, wet], ["eq", "Шина: чисто"]], "vol": 0.0, "pan": 0.0, "mute": False},
+            {"id": "bus_room", "name": "Кімната", "color": "#22d3ee", "kind": "reverb", "fx": [["reverb", "Кімната HD", {"mix": 1, "decay": 0.55, "predelay": 4}], ["eq", "Шина: чисто"]], "vol": 0.0, "pan": 0.0, "mute": False},
+            {"id": "bus_dly", "name": "Дилей", "color": "#a78bfa", "kind": "delay", "fx": [["delay", "Ефірний", wet], ["eq", "Шина: чисто"]], "vol": -2.0, "pan": 0.0, "mute": False}]
 
 
 def master() -> list:
-    return [["eq", "Тепліше"], ["mbcomp", "Master: склеїти"], ["limiter", "Master: делікатно"]]
+    return [["eq", "Тепліше"], ["drive", "Master: плівка"], ["mbcomp", "Master: склеїти"], ["limiter", "Master: делікатно"]]
 
 
 def _lift(e: float, role: str) -> float:

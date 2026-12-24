@@ -416,19 +416,19 @@ async function nativeFreeze(ids) {
   return { ...r, frozen: n };
 }
 const _natFreezeWeb = freezeTrack;
-freezeTrack = async function (t) {
+freezeTrack = async function (t, quiet) {
   if (UIP.nativeFreeze !== false && await nativeAvailable()) {
     let why = "";
     try {
       const r = await nativeFreeze([t.id]);
-      if (r && r.ok && r.frozen) return toast(`«${t.name}» ${tr("заморожено новим ядром: інструмент і ефекти більше не навантажують процесор під час відтворення. Щоб змінити — «Розморозити».")}`);
+      if (r && r.ok && r.frozen) return quiet ? null : toast(`«${t.name}» ${tr("заморожено новим ядром: інструмент і ефекти більше не навантажують процесор під час відтворення. Щоб змінити — «Розморозити».")}`);
       why = r && r.warnings && r.warnings.length ? r.warnings.slice(0, 2).join("; ") : r && r.error || "";
     } catch (e) {
       why = e.message;
     }
-    if (why) toast(`${tr("Нове ядро цю доріжку поки не відтворить точно")} (${why}) — ${tr("заморожую звичним способом.")}`);
+    if (why && !quiet) toast(`${tr("Нове ядро цю доріжку поки не відтворить точно")} (${why}) — ${tr("заморожую звичним способом.")}`);
   }
-  return _natFreezeWeb(t);
+  return _natFreezeWeb(t, quiet);
 };
 async function nativeFreezeAll() {
   if (!S.B) return;

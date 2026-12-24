@@ -983,7 +983,7 @@ def test_drum_packs_have_round_robin_groups():
             groups = defaultdict(set)
             for z in inst["zones"]:
                 if z.get("seqn", 0) > 1:
-                    assert 1 <= z["seq"] <= z["seqn"] <= 3
+                    assert 1 <= z["seq"] <= z["seqn"] <= 8
                     key = (z["lo"], z["hi"], z["vlo"], z["vhi"], z["path"].split("/")[1] if "/" in z["path"] else "")
                     groups[key].add((z["seq"], z["seqn"]))
             for g in groups.values():

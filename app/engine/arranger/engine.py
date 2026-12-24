@@ -532,7 +532,7 @@ def generate(req: dict) -> dict:
         tracks.append({"id": tid, "role": r, "name": K.ROLE_NAMES[r], "color": K.ROLE_COLORS[r], "instrument_ref": inst,
                        "notes": [{"id": f"{tid}_{i}", "start_tick": n[0], "duration_tick": n[1], "pitch": n[2], "velocity": n[3]} for i, n in enumerate(p["notes"])],
                        "fx": MP.chain(r, prof["arch"], inst), "mix": {"vol": mix["vol"], "pan": mix["pan"]},
-                       "sends": {"bus_rev": mix["rev"], "bus_dly": mix["dly"]}, "automation": MP.automation(spec, r, prof["arch"], prof.get(r) if r in ("bass", "chords", "lead") else None), "glide": r == "bass" and str(prof["bass"]).startswith("808")})
+                       "sends": {"bus_rev": mix["rev"], "bus_room": MP.room_send(r, prof["arch"]), "bus_dly": mix["dly"]}, "automation": MP.automation(spec, r, prof["arch"], prof.get(r) if r in ("bass", "chords", "lead") else None), "glide": r == "bass" and str(prof["bass"]).startswith("808")})
     spec["tracks"] = tracks
     if isinstance(req.get("reference"), dict):
         from . import reference as REF

@@ -89,3 +89,39 @@ def test_amp_presets_exist_in_ui():
     js = (ROOT / "app" / "ui" / "plugins.js").read_text(encoding="utf-8")
     for name in {n for v in AD.AMP.values() for _, n in v}:
         assert f'"{name}"' in js
+
+
+def _fake_kit(monkeypatch, live=True):
+    from app.engine import genrebank as GB, soundbank as SB, content as CT
+
+    roles = ["kick", "kick", "snare", "snare", "clap", "hat", "hat", "open", "crash", "ride", "perc", "perc"]
+    items = [{"id": f"sb:genre_x/{i:03d}.flac", "name": f"X · {r} {i}", "kind": "hit", "role": r} for i, r in enumerate(roles)]
+    monkeypatch.setattr(SB, "_read_index", lambda p: items)
+    monkeypatch.setattr(GB, "takes", lambda gid: {"sb:genre_x/000.flac": ["sb:genre_x/100.flac", "sb:genre_x/101.flac"]})
+    monkeypatch.setattr(AD, "_sonicpi_ready", lambda: False)
+    live_z = [{"file": "pack:vcsl_perc/perc/z0.wav", "lo": n, "hi": n, "vlo": 0, "vhi": 127, "root": n, "gain": 1} for n in (39, 42, 44, 46, 54, 69, 70)]
+    monkeypatch.setattr(AD, "_installed", lambda p, i: live and (p, i) == AD.LIVE_PACK)
+    monkeypatch.setattr(CT, "pack_zones", lambda p, i: {"zones": live_z})
+
+
+def test_genre_kit_covers_every_arranger_note(monkeypatch):
+    from app.engine.arranger import grooves as GR
+
+    _fake_kit(monkeypatch, live=False)
+    k = AD.genre_kit("trap")
+    have = {z["lo"] for z in k["zones"]}
+    assert set(GR.NOTE.values()) <= have
+    assert set(GR.PERC.values()) <= have
+    kick = [z for z in k["zones"] if z["lo"] == 36]
+    assert len(kick) == 3 and {z["seq"] for z in kick} == {1, 2, 3} and all(z["seqn"] == 3 for z in kick)
+    assert k["drums"] and k["type"] == "multi"
+
+
+def test_live_hats_only_in_live_genres(monkeypatch):
+    _fake_kit(monkeypatch)
+    trap = AD.genre_kit("trap")
+    rnb = AD.genre_kit("rnb")
+    src = lambda k, n: {z["file"].split(":")[0] for z in k["zones"] if z["lo"] == n}
+    assert src(trap, 42) == {"sb"} and src(rnb, 42) == {"pack"}
+    assert src(trap, 39) == {"pack"} and src(AD.genre_kit("techno"), 39) == {"sb"}
+    assert src(trap, 54) == {"pack"}

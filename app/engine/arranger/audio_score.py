@@ -35,6 +35,8 @@ def _fx(lst: list, ids: dict) -> list:
             if not src:
                 continue
             params["source"] = src
+        if len(it) > 2 and isinstance(it[2], dict):
+            params.update(it[2])
         out.append({"type": typ, "on": True, "params": params})
     return out
 

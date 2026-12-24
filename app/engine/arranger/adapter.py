@@ -220,6 +220,13 @@ def resolve_instrument(pdir: Path, ref: dict, role: str, reasons: list, quality:
     if eng == "kit":
         pk = ref.get("pk")
         if pk and _pk_ready(pk):
+            if recorded_kit and quality != "light":
+                try:
+                    hk = genre_kit(pk)
+                except Exception:
+                    hk = None
+                if hk:
+                    return hk, 0
             return {"type": "drums", "kit": "pk:" + pk, "pads": {}}, 0
         if ref.get("gm_kit") is not None and (ref.get("kit") in ("acoustic", "rock") or (quality != "light" and recorded_kit)):
             if pk and ref.get("kit") not in ("acoustic", "rock"):
@@ -233,6 +240,123 @@ def resolve_instrument(pdir: Path, ref: dict, role: str, reasons: list, quality:
     return {"type": "synth", "preset": FALLBACK_SYNTH.get(role, "Плак"), "params": None}, ROLE_PROGRAM.get(role, 0)
 
 
+KIT_NOTES = {36: ("kick", 0), 35: ("kick", 1), 38: ("snare", 0), 40: ("snare", 1), 39: ("clap", 0), 37: ("rim", 0), 42: ("hat", 0), 44: ("hat", 1),
+             46: ("open", 0), 49: ("crash", 0), 57: ("crash", 0), 51: ("ride", 0), 59: ("ride", 0), 53: ("ride", 0),
+             41: ("perc", 0), 43: ("perc", 1), 45: ("perc", 2), 47: ("perc", 3), 48: ("perc", 4), 50: ("perc", 5)}
+PERC_NOTES = (54, 56, 60, 63, 64, 69, 70, 75, 76, 77, 81)
+REAL_CYMBALS = {49: [("drum_cymbal_soft", 0, 84, 0.36), ("drum_cymbal_hard", 85, 127, 0.5)], 57: [("drum_splash_soft", 0, 84, 0.3), ("drum_splash_hard", 85, 127, 0.4)],
+                51: [("ride_via", 0, 127, 0.4)], 59: [("ride_via", 0, 127, 0.4)], 53: [("ride_tri", 0, 127, 0.4)]}
+LIVE_HATS = {"rnb", "lofi", "boombap", "afrobeat", "reggaeton"}
+MACHINE_CLAPS = {"techno", "dnb", "synthwave"}
+LIVE_PACK = ("vcsl_perc", "perc")
+
+
+def _peak(spec: str) -> float:
+    import numpy as np
+    import soundfile as sf
+
+    from .. import soundbank as SB
+
+    f = SB.path(spec)
+    if not f:
+        return 0.0
+    y, _ = sf.read(str(f), dtype="float32", always_2d=True)
+    return float(np.abs(y).max()) if y.size else 0.0
+
+
+def _sonicpi_ready() -> bool:
+    try:
+        from .. import soundbank as SB
+
+        return bool(SB.sonicpi_status().get("installed"))
+    except Exception:
+        return False
+
+
+def _live_zones(pk: str) -> dict:
+    if not _installed(*LIVE_PACK):
+        return {}
+    from .. import content as CT
+
+    try:
+        zs = CT.pack_zones(*LIVE_PACK)["zones"]
+    except Exception:
+        return {}
+    keep = {54, 69, 70} | ({42, 44, 46} if pk in LIVE_HATS else set()) | (set() if pk in MACHINE_CLAPS else {39})
+    out = {}
+    for z in zs:
+        if z["lo"] in keep:
+            out.setdefault(z["lo"], []).append(dict(z, pan=0.12 if z["lo"] in (42, 44, 46) else 0.25 if z["lo"] in (54, 69, 70) else 0.0))
+    return out
+
+
+def _zone(fid: str, note: int, k: int, n: int, **kw) -> dict:
+    z = {"file": fid, "lo": note, "hi": note, "vlo": 0, "vhi": 127, "root": note, "tune": 0, "gain": 1, "pan": 0, "loop": None,
+         "a": 0.001, "h": 0, "d": 1, "s": 1, "r": 0.2, "fixed": True}
+    z.update(kw)
+    if n > 1:
+        z.update(seq=k + 1, seqn=n)
+    return z
+
+
+def genre_kit(pk: str) -> dict | None:
+    from .. import genrebank as GB, soundbank as SB
+
+    items = [i for i in SB._read_index(GB.pack_id(pk)) if i.get("kind") != "loop" and i.get("role")]
+    if not items:
+        return None
+    takes = GB.takes(pk)
+    by = {}
+    for it in sorted(items, key=lambda x: (x.get("name") or "", x["id"])):
+        by.setdefault(it["role"], []).append(it)
+    by["rim"] = [x for x in by.get("perc", []) if "Рімшот" in (x.get("name") or "")] or by.get("perc", [])
+    perc_all = by.get("perc", []) + by.get("fx", [])
+    real = _sonicpi_ready()
+    live = _live_zones(pk)
+    zones = []
+    extra = []
+
+    def files(it):
+        return [it["id"]] + list(takes.get(it["id"]) or [])
+
+    notes = dict(KIT_NOTES)
+    for n in PERC_NOTES:
+        notes.setdefault(n, ("perc*", 0))
+    for note, (role, idx) in sorted(notes.items()):
+        if note in live:
+            zones += live[note]
+            extra.append("live")
+            continue
+        if role == "perc*":
+            it = perc_all[note % len(perc_all)] if perc_all else None
+        else:
+            lst = by.get(role) or (by.get("snare") if role == "clap" else by.get("hat") if role == "open" else by.get("crash") if role == "ride" else by.get("kick") if role == "perc" else None)
+            it = lst[min(len(lst) - 1, idx)] if lst else None
+        if real and note in REAL_CYMBALS:
+            got = []
+            for name, vlo, vhi, target in REAL_CYMBALS[note]:
+                fid = f"sb:sonicpi/{name}.wav"
+                p = _peak(fid)
+                if p <= 0:
+                    got = []
+                    break
+                g = target / p
+                got.append(_zone(fid, note, 0, 1, vlo=vlo, vhi=vhi, gain=round(g, 4), pan=0.18 if note == 49 else -0.2 if note in (51, 59, 53) else 0.1, r=0.3))
+            if got:
+                zones += got
+                extra.append("cymbals")
+                continue
+        if not it:
+            continue
+        fl = files(it)
+        zones += [_zone(fid, note, k, len(fl)) for k, fid in enumerate(fl)]
+    if not zones:
+        return None
+    name = (GB.BY_ID.get(pk) or {}).get("name") or pk
+    return {"type": "multi", "name": f"{name} · InkBeat" + (" + живі тарілки й перкусія" if extra else ""), "zones": zones, "drums": True,
+            "src": {"kind": "genrekit", "pk": pk, "live": sorted(set(extra))}, "params": dict(MULTI_PARAMS)}
+
+
 def sound_needs(spec: dict) -> dict:
     kits, packs = [], {}
     if spec.get("sound") == "light":
@@ -241,6 +365,10 @@ def sound_needs(spec: dict) -> dict:
         ref = t.get("instrument_ref") or {}
         if ref.get("engine") == "kit" and ref.get("pk") and ref["pk"] not in kits and not _pk_ready(ref["pk"]):
             kits.append(ref["pk"])
+        if ref.get("engine") == "kit" and not _installed(*LIVE_PACK):
+            packs.setdefault(LIVE_PACK[0], [])
+            if LIVE_PACK[1] not in packs[LIVE_PACK[0]]:
+                packs[LIVE_PACK[0]].append(LIVE_PACK[1])
         ch = pack_choices(ref, t.get("role") or "")
         if not ch or any(all(_installed(p, i) for p, i in g) for g in ch):
             continue
@@ -264,7 +392,8 @@ def ensure_sounds(spec: dict, progress=None, cancel=None) -> list:
         return []
     need = sound_needs(spec)
     notes = []
-    steps = len(need["kits"]) + len(need["packs"])
+    cymbals = any((t.get("instrument_ref") or {}).get("engine") == "kit" for t in spec.get("tracks") or []) and not _sonicpi_ready() and spec.get("sound") != "light"
+    steps = len(need["kits"]) + len(need["packs"]) + (1 if cymbals else 0)
     if not steps:
         return notes
     names = {p["id"]: p["name"] for p in CT.manifest()["packs"]}
@@ -277,6 +406,17 @@ def ensure_sounds(spec: dict, progress=None, cancel=None) -> list:
             if _cancelled(e):
                 raise
             notes.append(f"Набір ударних «{gid}» не вдалося підготувати: {e}")
+        k += 1
+    if cymbals:
+        from .. import soundbank as SB
+
+        say(k / steps, "Завантажую записані тарілки й перкусію…")
+        try:
+            SB.install_sonicpi(progress=lambda f, a=k: say((a + f) / steps, "Завантажую записані тарілки й перкусію…"))
+        except Exception as e:
+            if _cancelled(e):
+                raise
+            notes.append(f"Записані тарілки не завантажено ({e}). Звучать тарілки з жанрового набору.")
         k += 1
     for p, insts in need["packs"].items():
         label = f"Завантажую записані інструменти: {names.get(p, p)} ({k + 1}/{steps})…"
@@ -297,6 +437,13 @@ def _fx(lst: list, ids: dict | None = None) -> list:
     for i, it in enumerate(lst):
         typ, preset = it[0], it[1]
         fx = {"id": f"fxa{i}{abs(hash((typ, preset))) % 10000}", "type": typ, "on": True, "params": None, "preset": preset}
+        if len(it) > 2 and isinstance(it[2], dict):
+            from .audio_score import presets
+
+            table = presets()["fx"].get(typ) or {}
+            fx["params"] = {**copy.deepcopy(table.get(preset) or table.get("") or {}), **it[2]}
+            out.append(fx)
+            continue
         if len(it) > 2 and str(it[2]).startswith("@"):
             src = (ids or {}).get(str(it[2])[1:])
             if not src:
