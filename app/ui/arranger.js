@@ -201,7 +201,7 @@ async function arrGo(st, m, surprise = false) {
   }
 }
 
-const ARP = { busy: false, play: false, heavy: false };
+const ARP = { busy: false, play: false, heavy: false, vox: false };
 function arrPrepBar(f, text) {
   let el = $("#arp-bar");
   if (f === null) { if (el) el.remove(); return; }
@@ -227,6 +227,7 @@ async function arrOpen(pid, m, st) {
     await loadInstrumentBuffers().catch((e) => console.warn(e));
     arrPrepBar(0.2, "Вирівнюю гучність партій…");
     await arrAutoGain().catch((e) => console.warn(e));
+    if (ARP.vox) { arrVocalSpace(); ARP.vox = false; }
     if (typeof docAfterCreate === "function") await docAfterCreate((f, t) => arrPrepBar(0.4 + 0.5 * f, t));
     if (ARP.heavy) {
       arrPrepBar(0.92, "Заморожую синтезатори в готовий звук, щоб відтворення не переривалося…");
@@ -521,6 +522,29 @@ function openArrMixRef() {
     } catch (e) { st.textContent = e.message; }
     b.disabled = false;
   };
+}
+
+function arrVocalSpace() {
+  if (!S.mix || !S.mix.arr) return 0;
+  let n = 0;
+  for (const t of tracksAll()) {
+    const g = (S.mix.gens || []).find((x) => x.id === t.id), role = g && g.arr && g.arr.role, m = mt(t.id);
+    if (!m || !role) continue;
+    if (role === "lead") { m.mute = true; n++; continue; }
+    if (["chords", "pad", "arp", "counter"].includes(role) && !(m.fx || []).some((f) => f.type === "eq" && f.preset === "Місце для голосу")) {
+      m.fx = m.fx || [];
+      m.fx.push(Plugins.newFx("eq", "Місце для голосу"));
+      n++;
+    }
+  }
+  if (n) {
+    S.mix.arr.vocalSpace = true;
+    _arrCache.clear(); _tracksKey = "";
+    saveMix();
+    if (typeof renderHeads === "function") renderHeads();
+    toast(tr("Мінус під вокал: головну мелодію вимкнено, акомпанементу звільнено місце для голосу. Мелодію можна ввімкнути кнопкою M на доріжці."));
+  }
+  return n;
 }
 
 async function arrLighten(prog) {

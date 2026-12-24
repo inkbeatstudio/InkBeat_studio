@@ -2631,3 +2631,4 @@ body.hm-on.hm-an .hm-anback { display: flex; }
 .arp-bar .hm-bar { width: 140px; flex: none; background: var(--panel); }
 .arp-bar span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 300px; }
 .save-state .ss-x { flex: none; width: 24px; height: 24px; padding: 0; line-height: 1; font-size: 15px; }
+.hm-inst label.hm-vox { flex-direction: row; align-items: center; gap: 7px; }

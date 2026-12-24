@@ -2186,6 +2186,15 @@ def arrange_generate():
     return _bg(run)
 
 
+@app.get("/api/doctor/refs")
+def doctor_refs():
+    from .engine import mixrefs as MR
+
+    r = MR.ready()
+    arch = str(request.args.get("arch") or "")[:40] or None
+    return jsonify({"pending": r["pending"], "count": len(r["songs"]), "target": MR.targets(arch, r["songs"])})
+
+
 @app.get("/api/arrange/reference/<pid>")
 def arrange_reference_info(pid):
     from .engine.arranger import profiles as APR, reference as REF

@@ -39,6 +39,13 @@ const Plugins = (() => {
           p.bands[1].g = 3;
           p.bands[4].g = -3;
         },
+        "Місце для голосу": (p) => {
+          p.bands[2].f = 450;
+          p.bands[2].g = -1;
+          p.bands[3].f = 2500;
+          p.bands[3].g = -3;
+          p.bands[3].q = 0.8;
+        },
         "Шина: чисто": (p) => {
           p.bands[0] = { ...p.bands[0], on: true, f: 180, q: 0.71 };
           p.bands[2].f = 350;

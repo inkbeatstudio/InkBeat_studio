@@ -44,6 +44,120 @@ function docStereo(buf) {
   return { corr: lr / Math.sqrt(ll * rr + 1e-20), lowSide: docDb(ls) - docDb(lm), lowPow: lm / Math.max(1, L.length), peak: 20 * Math.log10(pk + 1e-9) };
 }
 
+function docWidth(buf) {
+  const L = buf.getChannelData(0), R = buf.numberOfChannels > 1 ? buf.getChannelData(1) : L, sr = buf.sampleRate;
+  const a = Math.exp(-2 * Math.PI * 300 / sr);
+  let m1 = 0, m2 = 0, s1 = 0, s2 = 0, em = 0, es = 0;
+  for (let i = 0; i < L.length; i++) {
+    const m = (L[i] + R[i]) / 2, s = (L[i] - R[i]) / 2;
+    m1 = (1 - a) * m + a * m1; const hm = m - m1; m2 = (1 - a) * hm + a * m2; const om = hm - m2;
+    s1 = (1 - a) * s + a * s1; const hs = s - s1; s2 = (1 - a) * hs + a * s2; const os = hs - s2;
+    em += om * om; es += os * os;
+  }
+  return docDb(es) - docDb(em);
+}
+
+const DOC_SPACE = [-26, -8];
+
+async function docRefs(arch) {
+  try {
+    const r = await api.get(`/api/doctor/refs?arch=${encodeURIComponent(arch)}`);
+    return r && r.target && Array.isArray(r.target.curve) && r.target.curve.length === THIRD.length ? r.target : null;
+  } catch (e) { return null; }
+}
+
+function docRestore(snap) {
+  S.mix = JSON.parse(snap);
+  _tracksKey = "";
+  _arrCache.clear();
+}
+
+async function docWide(fix, from, to, mx, refT) {
+  const lo = refT ? refT.width - 4 : -19;
+  const w0 = mx.st.width;
+  if (!Number.isFinite(w0) || w0 >= lo) return null;
+  const it = { id: "narrow", title: tr("Мікс звучить вузько"), detail: refT ? `${tr("Ваші пісні-еталони ширші")}: ${docFmt(refT.width)} ${tr("дБ сторін")}.` : tr("Майже все звучить по центру, як у моно: немає відчуття простору між інструментами."), action: tr("Акордам, падам і арпеджіо розширено стерео, підголоски й перкусію розведено ліворуч і праворуч."), unit: tr("дБ сторін відносно центру"), before: w0, status: "found", better: "up" };
+  if (!fix) return it;
+  const snap = JSON.stringify(S.mix);
+  for (const t of tracksAll()) {
+    const m = mt(t.id), role = docRole(t);
+    if (!m || m.mute) continue;
+    if (["pad", "chords", "arp"].includes(role)) {
+      m.fx = m.fx || [];
+      const st = m.fx.find((f) => f.type === "stereo");
+      if (st) st.params.width = Math.max(st.params.width ?? 1, 1.4); else m.fx.push(Plugins.newFx("stereo", "Широко"));
+    }
+    if (["counter", "perc", "arp"].includes(role) && Math.abs(m.pan || 0) < 0.4) m.pan = (m.pan || 0) < 0 || role === "counter" ? -0.4 : 0.4;
+  }
+  _arrCache.clear(); _tracksKey = "";
+  const mx2 = await docMix(from, to);
+  if (mx2.st.width > w0 + 1.5 && mx2.st.corr >= 0.2) { it.status = "fixed"; it.after = mx2.st.width; return Object.assign(it, { mx: mx2 }); }
+  docRestore(snap);
+  it.status = "kept"; it.after = w0;
+  return it;
+}
+
+async function docWet(from, to) {
+  const bs = (S.mix.buses || []).filter((b) => (b.kind === "reverb" || b.kind === "delay") && !b.mute);
+  if (!bs.length) return null;
+  const full = lufsOf(await renderMixQuick([], from, to));
+  bs.forEach((b) => { b.mute = true; });
+  _arrCache.clear(); _tracksKey = "";
+  let dry;
+  try { dry = lufsOf(await renderMixQuick([], from, to)); } finally { bs.forEach((b) => { b.mute = false; }); _arrCache.clear(); _tracksKey = ""; }
+  const d = Math.pow(10, full / 10) - Math.pow(10, dry / 10);
+  return d > 0 ? Math.max(-40, 10 * Math.log10(d) - dry) : -40;
+}
+
+async function docSpace(fix, from, to, arch, prog) {
+  const range = DOC_SPACE;
+  if (prog) prog(0.82, "Слухаю простір: ревер і кімнату…");
+  const w0 = await docWet(from, to);
+  if (w0 == null || !Number.isFinite(w0) || (w0 >= range[0] && w0 <= range[1])) return null;
+  const dry = w0 < range[0];
+  const it = { id: dry ? "dry" : "wet", title: tr(dry ? "Мікс звучить сухо" : "Забагато ревербу"), detail: tr(dry ? "Інструменти звучать без простору, ніби кожен записаний окремо в коробці. Саме це часто видає штучний трек." : "Ревер і дилей розмивають мікс: удари й ноти втрачають чіткість."),
+    action: tr(dry ? "Шинам «Ревер» і «Кімната» додано гучності." : "Шинам ревербу й дилею зменшено гучність."), unit: tr("дБ відлуння відносно прямого звуку"), before: w0, status: "found" };
+  if (!fix) return it;
+  const snap = JSON.stringify(S.mix);
+  const step = dry ? Math.min(6, range[0] + 4 - w0) : -Math.min(6, w0 - range[1] + 2);
+  for (const b of S.mix.buses || []) if ((b.kind === "reverb" || b.kind === "delay") && !b.mute) b.vol = +Math.max(-24, Math.min(6, (b.vol || 0) + step)).toFixed(1);
+  _arrCache.clear(); _tracksKey = "";
+  const w1 = await docWet(from, to);
+  const d0 = dry ? range[0] - w0 : w0 - range[1], d1 = w1 == null ? d0 : dry ? Math.max(0, range[0] - w1) : Math.max(0, w1 - range[1]);
+  const over = dry ? w1 > range[1] + 0.3 : w1 < range[0] - 0.3;
+  if (Number.isFinite(w1) && d1 < d0 - 0.2 && !over) { it.status = "fixed"; it.after = w1; return it; }
+  docRestore(snap);
+  it.status = "kept"; it.after = w0;
+  return it;
+}
+
+function docPhoneRatio(x) {
+  const hi = docSum(x.p, docIdx(250, 1600)), lo = docSum(x.p, docIdx(30, 200));
+  return lo > 0 ? docDb(hi) - docDb(lo) : 0;
+}
+
+async function docPhone(fix, from, to, tr0) {
+  const b = tr0.filter((x) => x.role === "bass").sort((p, q) => q.lufs - p.lufs)[0];
+  if (!b) return null;
+  const r0 = docPhoneRatio(b);
+  if (r0 > -24 || (b.m.fx || []).some((f) => f.type === "drive" && f.on !== false)) return null;
+  const it = { id: "phone", title: tr("Бас зникне на телефоні"), detail: tr("Бас майже весь нижче 200 Гц. Маленькі динаміки телефона й ноутбука такого низу не відтворюють, тож бас там не буде чути."), action: tr("Басу додано теплу сатурацію: з'явилися обертони, які чути на будь-якому динаміку, а сам низ не змінився."), unit: tr("дБ обертонів відносно низу"), before: r0, status: "found", better: "up" };
+  if (!fix) return it;
+  const snap = JSON.stringify(S.mix);
+  b.m.fx = b.m.fx || [];
+  const at = b.m.fx.findIndex((f) => f.type === "stereo" || f.type === "duck");
+  const f = Plugins.newFx("drive", "Теплий бас");
+  if (at >= 0) b.m.fx.splice(at, 0, f); else b.m.fx.push(f);
+  _arrCache.clear(); _tracksKey = "";
+  let buf;
+  try { buf = await renderTrackQuick(b.t, from, to); } catch (e) { buf = null; }
+  const r1 = buf ? docPhoneRatio({ p: arrBandPow(buf) }) : r0;
+  if (r1 > r0 + 3) { it.status = "fixed"; it.after = r1; return it; }
+  docRestore(snap);
+  it.status = "kept"; it.after = r0;
+  return it;
+}
+
 function docPunch(buf) {
   const L = buf.getChannelData(0), R = buf.numberOfChannels > 1 ? buf.getChannelData(1) : L, sr = buf.sampleRate;
   const a = Math.exp(-2 * Math.PI * 120 / sr), hop = Math.max(1, Math.round(sr * 0.01));
@@ -83,7 +197,7 @@ async function docTracks(from, to, prog) {
 
 async function docMix(from, to) {
   const buf = await renderMixQuick(S.mix.master.fx, from, to);
-  const st = docStereo(buf), lufs = lufsOf(buf);
+  const st = Object.assign(docStereo(buf), { width: docWidth(buf) }), lufs = lufsOf(buf);
   return { lufs, curve: thirdOctave(buf, 30), p: arrBandPow(buf), st, punch: docPunch(buf), plr: st.peak - lufs };
 }
 
@@ -226,7 +340,9 @@ async function docRun(opts = {}) {
   try {
     if (S.playing) stopPlay();
     await loadInstrumentBuffers();
-    const [from, to] = docWindow(), arch = docArch(), target = arrRefCurve(arch), R = ARG_REF[arch] || ARG_REF.pop;
+    const [from, to] = docWindow(), arch = docArch(), base = arrRefCurve(arch), R = ARG_REF[arch] || ARG_REF.pop;
+    const refT = await docRefs(arch);
+    const target = refT ? base.map((v, i) => 0.5 * v + 0.5 * refT.curve[i]) : base;
     if (fix) pushUndo("перевірка й покращення звучання");
     const rep = docMidi(fix);
     prog(0.05, "Слухаю кожну партію окремо…");
@@ -317,6 +433,14 @@ async function docRun(opts = {}) {
     const con = await docContrast(fix, (f, t) => prog(f, t));
     if (con) rep.push(con);
     if (con && con.status === "fixed") mx = await docMix(from, to);
+    const wide = await docWide(fix, from, to, mx, refT);
+    if (wide) { if (wide.mx) mx = wide.mx; delete wide.mx; rep.push(wide); }
+    const sp = await docSpace(fix, from, to, arch, (f, t) => prog(f, t));
+    if (sp) rep.push(sp);
+    if (sp && sp.status === "fixed") mx = await docMix(from, to);
+    const ph = await docPhone(fix, from, to, tr0);
+    if (ph) rep.push(ph);
+    if (ph && ph.status === "fixed") mx = await docMix(from, to);
     const dev = arrCurveDev(target, mx.curve), loud = Math.abs(mx.lufs - R.lufs), lim = (S.mix.master.fx || []).some((f) => f.type === "limiter");
     if (dev > 3.5 || loud > 1.5 || !lim || mx.plr < 5) {
       const it = { id: "master", title: tr("Мастеринг не в балансі"), detail: `${tr("Гучність")} ${docFmt(mx.lufs)} LUFS (${tr("ціль")} ${docFmt(R.lufs)}), ${tr("запас динаміки")} ${docFmt(mx.plr)} ${tr("дБ")}, ${tr("відхилення тембру від жанру")} ${docFmt(dev)} ${tr("дБ")}.`, action: tr("Тембр і гучність Master підігнано під жанр; якщо мікс пересжатий, ціль гучності знижено."), unit: tr("дБ відхилення тембру"), before: dev, status: "found" };
@@ -336,7 +460,7 @@ async function docRun(opts = {}) {
       rep.push(it);
     }
     prog(1, "Готово");
-    const res = { at: Date.now(), fix, arch, items: rep, before: { lufs: first.lufs, dev: arrCurveDev(target, first.curve), corr: first.st.corr }, after: { lufs: mx.lufs, dev: arrCurveDev(target, mx.curve), corr: mx.st.corr } };
+    const res = { at: Date.now(), fix, arch, refs: refT ? { n: refT.n, same: refT.same, titles: refT.titles } : null, items: rep, before: { lufs: first.lufs, dev: arrCurveDev(target, first.curve), corr: first.st.corr }, after: { lufs: mx.lufs, dev: arrCurveDev(target, mx.curve), corr: mx.st.corr } };
     DOC.last = res;
     S.mix.doctor = { at: res.at, fixed: rep.filter((x) => x.status === "fixed").length, found: rep.length };
     if (fix) {
@@ -424,6 +548,7 @@ function docReportHtml(r) {
   return `<div class="doc-list">${r.items.map((x) => `<div class="doc-it doc-${x.status}"><div class="doc-h"><b>${escapeHtml(x.title)}</b><span class="doc-st">${st[x.status]}</span></div>
       <div class="muted small">${escapeHtml(x.detail)} ${x.action ? escapeHtml((x.status === "fixed" ? "" : tr("Виправлення") + ": ") + x.action) : ""}</div>
       ${x.before != null ? `<div class="small doc-num">${escapeHtml(x.unit || "")}: ${docFmt(x.before)}${x.after != null ? ` → ${docFmt(x.after)}` : ""}</div>` : ""}</div>`).join("")}</div>
+    ${r.refs ? `<p class="small">${tr("Еталон")}: ${r.refs.n} ${tr("ваших розібраних пісень")}${r.refs.same ? ` (${tr("того самого стилю")}: ${r.refs.same})` : ""} — <span data-notr>${escapeHtml(r.refs.titles.join(", "))}</span>. ${tr("Баланс частот і ширина стерео порівнюються з ними й з жанром.")}</p>` : ""}
     <p class="muted small">${tr("Відхилення тембру від балансу жанру")}: ${docFmt(r.before.dev)} → ${docFmt(r.after.dev)} ${tr("дБ")} · ${tr("гучність")} ${docFmt(r.before.lufs)} → ${docFmt(r.after.lufs)} LUFS · ${tr("сумісність з моно")} ${docFmt(r.before.corr)} → ${docFmt(r.after.corr)}. ${r.fix ? tr("Усе скасовується одним Ctrl+Z.") : ""}</p>`;
 }
 
