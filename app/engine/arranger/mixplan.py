@@ -100,6 +100,9 @@ def automation(spec: dict, role: str, arch: str, style: str | None = None) -> di
         o = 0.0 if role == "fx" else _lift(s["energy"], role)
         if s["kind"] in ("build", "prechorus") and role in ("chords", "pad", "arp", "lead") and s["bars"] >= 4:
             auto["cut"] += ([[a - 0.01, 20000.0]] if a > 0 else []) + [[a, 1500.0], [b - 0.25, 16000.0], [b, 20000.0]]
+        elif s["bars"] >= 8 and (s["kind"] in ("verse", "bridge", "breakdown") and role == "pad" or s["kind"] in ("verse", "breakdown") and role == "arp" and arch in ("house", "techno", "trance", "dnb", "dubstep")):
+            lo, hi = (2400.0, 9000.0) if role == "pad" else (1800.0, 12000.0)
+            auto["cut"] += ([[a - 0.01, 20000.0]] if a > 0 else []) + [[a, lo], [b - 0.25, hi], [b, 20000.0]]
         if prev is not None and prev != o and a > 0:
             vol.append([a - 0.25, prev])
         if s["kind"] == "intro" and i == 0 and role in ("pad", "chords", "arp") and s["bars"] >= 2:

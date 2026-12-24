@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import bisect
 import math
 import random
 
@@ -839,6 +840,11 @@ def fx(C: Ctx, s: dict, nxt: dict | None, prev: dict | None = None, kind: str = 
     return out
 
 
+POCKET = {"rnb": 14, "lofi": 18, "afro": 8, "latin": 4}
+LAID = ("chords", "pad", "counter", "arp")
+ACCENT = ("chords", "arp", "bass")
+
+
 def humanize(C: Ctx, notes: list, role: str) -> list:
     h = C.human
     if h <= 0 and C.swing <= 0:
@@ -847,11 +853,19 @@ def humanize(C: Ctx, notes: list, role: str) -> list:
     st16 = C.s16
     out = []
     live = role == "drums" and getattr(C, "human_drums", False)
+    laid = int(round(POCKET.get(str(C.p.get("arch") or ""), 0) * C.ppq / 960 * (0.5 + 0.5 * h))) if role in LAID else 0
+    kicks = (getattr(C, "kick_times", None) or sorted(k for v in C.kicks.values() for k in v)) if role == "bass" else []
     for st, du, p, v in notes:
         pos = (st // st16) % 2 if st % st16 == 0 else 0
         sw = int(C.swing * st16) if pos == 1 and not live else 0
         jitter = 0 if role in ("fx",) or live else int(rnd.uniform(-1, 1) * h * (6 if role == "drums" else 10))
         vel = v + int(rnd.uniform(-1, 1) * h * (8 if role != "drums" else 10) * (0.3 if live else 1.0))
-        ns = max(0, st + sw + jitter)
+        if role in ACCENT and h > 0:
+            vel += int(round((4 if st % C.ppq == 0 else -3 if st % (2 * st16) else 0) * h))
+        ns = max(0, st + sw + jitter + laid)
+        if kicks:
+            i = bisect.bisect_left(kicks, st - st16 // 2)
+            if i < len(kicks) and abs(kicks[i] - st) <= st16 // 2:
+                ns = kicks[i]
         out.append([ns, max(10, du - (ns - st if ns > st else 0)), p, max(1, min(127, vel))])
     return out
