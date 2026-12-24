@@ -20,7 +20,9 @@ def pytest_runtest_logreport(report):
     loc = report.location
     lines = [x for x in (report.longreprtext or "").splitlines() if x.strip()]
     msg = "\n".join(lines[-12:])[-1800:]
-    sys.__stdout__.write(f"::error file={loc[0]},line={(loc[1] or 0) + 1},title={_esc(report.nodeid)[:200]}::{_esc(msg)}\n")
+    line = f"::error file={loc[0]},line={(loc[1] or 0) + 1},title={_esc(report.nodeid)[:200]}::{_esc(msg)}\n"
+    enc = getattr(sys.__stdout__, "encoding", None) or "utf-8"
+    sys.__stdout__.write(line.encode(enc, "replace").decode(enc, "replace"))
     sys.__stdout__.flush()
 
 
