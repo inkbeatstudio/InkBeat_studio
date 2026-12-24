@@ -390,6 +390,11 @@ if (_natExportBtn) _natExportBtn.addEventListener("click", async () => {
   opt.innerHTML = `<input type="checkbox" ${UIP.nativeExport ? "checked" : ""}> <span><b>Рендерити новим швидким ядром</b> <span class="muted small">— експериментально</span> — доріжки, шини й мікс рахує нове ядро, у кілька разів швидше. Якщо в проєкті є те, чого ядро ще не вміє, програма сама зробить рендер звичним способом і скаже чому.</span>`;
   opt.querySelector("input").onchange = (e) => { UIP.nativeExport = e.target.checked; saveUI(); };
   box.insertBefore(opt, box.querySelector("button"));
+  const q = document.createElement("label");
+  q.className = "ex-opt nat-quick";
+  q.innerHTML = `<input type="checkbox" ${UIP.nativeQuick !== false ? "checked" : ""}> <span><b>${tr("Перевірки й доводку рахувати новим ядром")}</b> — ${tr("вирівнювання гучності, «Прослухати й покращити» і зведення під жанр слухають проєкт у 2–4 рази швидше. Якщо ядро чогось не вміє, програма сама переходить на звичний спосіб.")}</span>`;
+  q.querySelector("input").onchange = (e) => { UIP.nativeQuick = e.target.checked; saveUI(); };
+  box.insertBefore(q, box.querySelector("button"));
 });
 async function nativeFreeze(ids) {
   await loadInstrumentBuffers();
@@ -614,4 +619,66 @@ saveMix = function () {
     NATP.dirtyAt = performance.now();
   }
   return _natSaveMix();
+};
+const NATQ = { off: false, used: 0, why: "" };
+async function nativeQuick(masterFx, from, to, pick, opts = {}) {
+  await loadInstrumentBuffers();
+  const A = ensureCtx(), SR = opts.sr || A.ctx.sampleRate, end = to ?? arrEnd();
+  const plan = nativePlan(from, end);
+  if (opts.solo) {
+    const t = plan.tracks.find((x) => x.id === opts.solo);
+    if (!t) return null;
+    plan.tracks = [Object.assign(t, { vol: 0, pan: 0, mute: false, solo: false, auto: {}, sends: {}, out: "" })];
+    plan.buses = [];
+    plan.master = { vol: 0, fx: [] };
+  } else {
+    plan.master.fx = nativeFxList(masterFx || []);
+    if (pick) {
+      const keep = new Set(tracksAll().filter((t) => pick(t)).map((t) => t.id));
+      if (plan.tracks.some((t) => keep.has(t.id) && (mt(t.id).fx || []).some((f) => f.type === "duck" && f.on && !keep.has(f.params.source)))) return null;
+      plan.tracks = plan.tracks.filter((t) => keep.has(t.id));
+    }
+  }
+  if (plan.tracks.some((t) => t.audio)) return null;
+  nativeVoices(plan, A.ibuf, SR);
+  if (plan.tracks.some((t) => t.voice_failed)) return null;
+  const r = await fetch(`/api/project/${S.pid}/native/quick`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plan, sr: SR }) });
+  if (!r.ok) {
+    const j = await r.json().catch(() => ({}));
+    NATQ.why = (j.warnings || [j.error || r.status]).join("; ");
+    return null;
+  }
+  const ab = await r.arrayBuffer();
+  const buf = await new OfflineAudioContext(2, 1, SR).decodeAudioData(ab);
+  NATQ.used++;
+  return buf;
+}
+function natQuickOn() {
+  return UIP.nativeQuick !== false && !NATQ.off && !!S.pid;
+}
+const _natMixQuickWeb = renderMixQuick;
+renderMixQuick = async function (masterFx, from = 0, to = null, pick = null) {
+  if (natQuickOn() && await nativeAvailable()) {
+    try {
+      const b = await nativeQuick(masterFx, from, to, pick);
+      if (b) return b;
+    } catch (e) {
+      NATQ.off = true;
+      NATQ.why = e.message;
+    }
+  }
+  return _natMixQuickWeb(masterFx, from, to, pick);
+};
+const _natTrackQuickWeb = renderTrackQuick;
+renderTrackQuick = async function (t, from, end) {
+  if (natQuickOn() && await nativeAvailable()) {
+    try {
+      const b = await nativeQuick([], from, end, null, { solo: t.id, sr: 22050 });
+      if (b) return b;
+    } catch (e) {
+      NATQ.off = true;
+      NATQ.why = e.message;
+    }
+  }
+  return _natTrackQuickWeb(t, from, end);
 };

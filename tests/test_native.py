@@ -417,3 +417,31 @@ def test_native_play_ui_wiring():
         assert s in js
     st = (ROOT / "app" / "ui" / "settings.js").read_text(encoding="utf-8")
     assert "sa-native" in st and "UIP.nativePlay" in st
+
+
+def test_native_quick_endpoint(tmp_path, monkeypatch):
+    b = _binary()
+    if not b:
+        pytest.skip("native binary unavailable")
+    monkeypatch.setenv("INKBEAT_NATIVE_BIN", str(b))
+    from app.engine import extras as X
+    from app.server import app
+    import soundfile as sf
+
+    pid = X.create_empty("Швидка перевірка", 120, 4, 0, "major", 4)
+    c = app.test_client()
+    c.get("/", headers=HOST)
+    r = c.post(f"/api/project/{pid}/native/quick", json={"plan": _plan(), "sr": 22050}, headers=OWN)
+    assert r.status_code == 200
+    x, sr = sf.read(io.BytesIO(r.data), always_2d=True)
+    assert sr == 22050 and x.shape[1] == 2 and np.abs(x).max() > 0.01
+    bad = _plan()
+    bad["tracks"][0]["inst"] = {"type": "nope"}
+    assert c.post(f"/api/project/{pid}/native/quick", json={"plan": bad, "sr": 22050}, headers=OWN).status_code == 409
+    assert c.post(f"/api/project/{pid}/native/quick", json={"plan": {}}, headers=OWN).status_code == 400
+
+
+def test_native_quick_ui_falls_back():
+    js = (ROOT / "app" / "ui" / "native.js").read_text(encoding="utf-8")
+    for k in ("const _natMixQuickWeb = renderMixQuick", "const _natTrackQuickWeb = renderTrackQuick", "return _natMixQuickWeb(", "return _natTrackQuickWeb(", "/native/quick"):
+        assert k in js

@@ -2426,6 +2426,36 @@ def native_export(pid):
     return jsonify(res)
 
 
+@app.post("/api/project/<pid>/native/quick")
+def native_quick(pid):
+    import io
+    import tempfile
+
+    from .engine import native_render as NR
+
+    d = _pdir(pid)
+    if not NR.binary():
+        return jsonify({"error": "Нативне ядро не встановлено."}), 409
+    data = request.get_json(force=True, silent=True) or {}
+    plan = data.get("plan")
+    if not isinstance(plan, dict) or not isinstance(plan.get("tracks"), list):
+        return jsonify({"error": "Неправильний план рендеру."}), 400
+    sr = max(8000, min(96000, int(data.get("sr") or 44100)))
+    with tempfile.TemporaryDirectory(prefix="inkbeat_quick_") as tmp:
+        out = Path(tmp) / "quick.wav"
+        try:
+            rep = NR.render(plan, d, out, sr=sr, timeout=300)
+        except Exception as e:
+            return jsonify({"error": str(e)}), 500
+        warn = list(dict.fromkeys(rep.get("warnings") or []))
+        if warn:
+            return jsonify({"error": "warnings", "warnings": warn[:5]}), 409
+        body = io.BytesIO(out.read_bytes())
+    resp = send_file(body, mimetype="audio/wav", max_age=0)
+    resp.headers["X-Render-Seconds"] = str(rep.get("seconds") or "")
+    return resp
+
+
 @app.post("/api/project/<pid>/native/freeze")
 def native_freeze(pid):
     from .engine import native_render as NR
