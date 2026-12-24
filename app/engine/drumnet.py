@@ -110,7 +110,7 @@ def events(parts: dict, sr: int, sensitivity: float = 0.5, mix: np.ndarray | Non
         mono = np.atleast_2d(parts[name]).mean(0)
         if float(np.max(np.abs(mono))) < peak * 0.03:
             continue
-        sens = sensitivity - 0.1 if name == "toms" else sensitivity
+        sens = sensitivity + 0.05 if name == "toms" else sensitivity + 0.1 if name == "cymbals" else sensitivity
         out += [e for e in transcribe_drums(mono, sr, sens) if e["note"] in KEEP[name]]
     out = part_extras(parts, sr, out, sensitivity)
     if mix is not None:

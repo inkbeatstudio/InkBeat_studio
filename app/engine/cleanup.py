@@ -225,7 +225,7 @@ def process_track(notes: list[Note], role: str, mono: bool, min_dur: float, max_
     notes = [Note(n.start, n.end, n.pitch, n.amp, n.bend) for n in notes]
     notes = remove_duplicates(drop_weak(notes, min_dur * 0.75, 0.12))
     notes = refine_onsets(notes, onset_times, BASS_EARLY if role == "bass" else 0.09)
-    notes = remove_harmonic_ghosts(notes)
+    notes = remove_harmonic_ghosts(notes, 0.45 if not mono and role == "keys" else 0.65)
     if mono:
         notes = monophonize(notes, min_dur, prefer_low=(role == "bass"))
         notes = fix_octave_blips(notes)
