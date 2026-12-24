@@ -96,6 +96,7 @@ struct Zone {
     double root = 60;
     double tune = 0;
     bool fixed = false;
+    bool choke = false;
     double gain = 1;
     double pan = 0;
     double a = 0.002, d = 1, s = 1, r = 0.25, h = 0;

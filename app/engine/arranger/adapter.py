@@ -352,6 +352,10 @@ def genre_kit(pk: str) -> dict | None:
         zones += [_zone(fid, note, k, len(fl)) for k, fid in enumerate(fl)]
     if not zones:
         return None
+    for z in zones:
+        if z["lo"] == z["hi"] == 46:
+            z["choke"] = True
+            z["r"] = 0.06
     name = (GB.BY_ID.get(pk) or {}).get("name") or pk
     return {"type": "multi", "name": f"{name} · InkBeat" + (" + живі тарілки й перкусія" if extra else ""), "zones": zones, "drums": True,
             "src": {"kind": "genrekit", "pk": pk, "live": sorted(set(extra))}, "params": dict(MULTI_PARAMS)}

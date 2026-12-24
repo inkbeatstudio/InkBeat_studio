@@ -44,7 +44,7 @@ function multiNote(ctx, out, inst, pitch, vel, t0, dur, buffers) {
       s.stop(t0 + buf.duration / s.playbackRate.value + 0.02);
       continue;
     }
-    if (inst.drums && !s.loop) { s.stop(t0 + Math.min(buf.duration / s.playbackRate.value, 12) + 0.05); continue; }
+    if (inst.drums && !s.loop && !z.choke) { s.stop(t0 + Math.min(buf.duration / s.playbackRate.value, 12) + 0.05); continue; }
     if (tOff < t0 + a) {
       g.gain.cancelScheduledValues(t0 + 1e-6);
       g.gain.linearRampToValueAtTime(peak * (tOff - t0) / a, tOff);

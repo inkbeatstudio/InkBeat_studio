@@ -44,3 +44,21 @@ def test_pad_opens_through_long_breakdown():
     a = bd["start_bar"] * sp["meter"]["numerator"]
     cut = dict((round(t, 2), v) for t, v in T["pad"]["automation"]["cut"])
     assert cut[a] < 3000 and max(v for t, v in cut.items() if a < t < a + bd["bars"] * 4) >= 9000
+
+
+def test_open_hat_rings_until_next_hat():
+    from app.engine.arranger import parts as PT
+
+    ns = [[0, 240, 46, 100], [960, 240, 42, 90], [1920, 240, 46, 100], [9000, 240, 36, 100]]
+    out = {n[0]: n[1] for n in PT.choke(ns, 960) if n[2] == 46}
+    assert out[0] == 960 and out[1920] == 1920
+
+
+def test_chord_top_note_is_voiced_louder():
+    from types import SimpleNamespace
+    from app.engine.arranger import parts as PT
+
+    C = SimpleNamespace(human=1.0, swing=0.0, spec={"seed": 1}, s16=240, ppq=960, p={"arch": "pop"}, kicks={})
+    out = PT.humanize(C, [[0, 900, 60, 80], [0, 900, 64, 80], [0, 900, 67, 80], [0, 900, 72, 80]] * 50, "chords")
+    avg = lambda p: sum(n[3] for n in out if n[2] == p) / 50
+    assert avg(72) - avg(64) > 6

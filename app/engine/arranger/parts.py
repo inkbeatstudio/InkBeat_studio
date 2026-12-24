@@ -840,6 +840,18 @@ def fx(C: Ctx, s: dict, nxt: dict | None, prev: dict | None = None, kind: str = 
     return out
 
 
+def choke(notes: list, ppq: int) -> list:
+    hats = sorted(n[0] for n in notes if n[2] in (42, 44, 46))
+    out = []
+    for st, du, p, v in notes:
+        if p == 46:
+            i = bisect.bisect_right(hats, st)
+            nxt = hats[i] if i < len(hats) else None
+            du = max(ppq // 4, min(2 * ppq, (nxt - st) if nxt is not None else 2 * ppq))
+        out.append([st, du, p, v])
+    return out
+
+
 POCKET = {"rnb": 14, "lofi": 18, "afro": 8, "latin": 4}
 LAID = ("chords", "pad", "counter", "arp")
 ACCENT = ("chords", "arp", "bass")
@@ -855,7 +867,17 @@ def humanize(C: Ctx, notes: list, role: str) -> list:
     live = role == "drums" and getattr(C, "human_drums", False)
     laid = int(round(POCKET.get(str(C.p.get("arch") or ""), 0) * C.ppq / 960 * (0.5 + 0.5 * h))) if role in LAID else 0
     kicks = (getattr(C, "kick_times", None) or sorted(k for v in C.kicks.values() for k in v)) if role == "bass" else []
+    top = {}
+    if role == "chords" and h > 0:
+        groups = {}
+        for st, du, p, v in notes:
+            groups.setdefault(st, []).append(p)
+        for st, ps in groups.items():
+            if len(ps) >= 3:
+                top[st] = (max(ps), min(ps))
     for st, du, p, v in notes:
+        if st in top:
+            v += int(round((5 if p == top[st][0] else 0 if p == top[st][1] else -3) * h))
         pos = (st // st16) % 2 if st % st16 == 0 else 0
         sw = int(C.swing * st16) if pos == 1 and not live else 0
         jitter = 0 if role in ("fx",) or live else int(rnd.uniform(-1, 1) * h * (6 if role == "drums" else 10))

@@ -127,6 +127,7 @@ static Instrument instrument(const json& inst, std::vector<std::string>& warning
             zz.root = num(z, "root", 60);
             zz.tune = num(z, "tune", 0);
             zz.fixed = z.value("fixed", false);
+            zz.choke = z.value("choke", false);
             zz.gain = num(z, "gain", 1);
             zz.pan = num(z, "pan", 0);
             zz.a = num(z, "a", 0.002);

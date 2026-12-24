@@ -327,6 +327,7 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
             ns = [[a, b, p + mod["semitones"] if a >= mod["start_tick"] else p, v] for a, b, p, v in ns]
         ns = PT.humanize(C, ns, r)
         if r == "drums":
+            ns = PT.choke(ns, spec["ppq"])
             C.kick_times = sorted({n[0] for n in ns if n[2] == 36})
         ns = _clean(ns, r, spec["total_ticks"], spec["ppq"])
         if section_ids is not None:

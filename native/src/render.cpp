@@ -509,7 +509,7 @@ void renderMulti(const Context& c, const MultiSpec& inst, SampleCache& samples, 
         double stopAt;
         if (!loop && !inst.drums && bufDur / rate < std::max(0.03, dur)) {
             stopAt = t0 + bufDur / rate + 0.02;
-        } else if (inst.drums && !loop) {
+        } else if (inst.drums && !loop && !z.choke) {
             stopAt = t0 + std::min(bufDur / rate, 12.0) + 0.05;
         } else {
             if (tOff < t0 + a) {
