@@ -46,6 +46,8 @@ PACKS = {
     24: [("emilyguitar", "basic"), ("gmreal", "steel")],
     25: [("emilyguitar", "basic"), ("gmreal", "steel")],
     27: [("blackgreen", "green"), ("shinyguitar", "electric")],
+    29: [("blackgreen", "green"), ("shinyguitar", "electric")],
+    30: [("blackgreen", "green"), ("shinyguitar", "electric")],
     32: [("meatbass", "pizz")],
     33: [("growlybass", "clean"), ("blackbluebass", "dark_pluck"), ("gmreal", "fingerbass")],
     34: [("blackbluebass", "blue"), ("fashionbass", "clean")],
@@ -84,6 +86,8 @@ KIT_PACKS = {0: [("virtuosity", "basic"), ("bigrusty", "basic")], 16: [("bigrust
              40: [("swirly", "basic")], 8: [("virtuosity", "basic")], 32: [("virtuosity", "basic")]}
 PK_PACKS = {"boombap": [("gogodze", "kit")], "lofi": [("gogodze", "kit")]}
 DRUM_GROUPS = [[35, 36], [38, 40, 37], [42, 44], [46, 42], [41, 43, 45, 47, 48, 50], [49, 57, 52, 55], [51, 59, 53], [39, 37, 38], [54, 70, 69], [56, 75]]
+AMP = {29: [["eq", "Гітара: перед підсилювачем"], ["drive", "Гітара: овердрайв"], ["eq", "Гітарний кабінет"]],
+       30: [["eq", "Гітара: перед підсилювачем"], ["drive", "Гітара: дисторшн"], ["eq", "Гітарний кабінет"]]}
 HD = {"Суперсо-лід": "Суперсо-лід HD", "Суперсо-пад": "Суперсо-пад HD", "Reese": "Reese HD"}
 
 
@@ -319,6 +323,13 @@ def analysis_from_spec(spec: dict) -> tuple[list, list]:
     return chords, sections
 
 
+def _amp(ref: dict, inst: dict) -> list:
+    src = inst.get("src") if isinstance(inst, dict) else None
+    if ref.get("engine") != "gm" or not isinstance(src, dict) or src.get("kind") != "pack":
+        return []
+    return [list(x) for x in AMP.get(int(ref.get("program", -1)), [])]
+
+
 def gens_and_tracks(spec: dict, pdir: Path, reasons: list, period: float, end_beats: float) -> tuple[list, dict]:
     ppq = K.beat_ticks(spec)
     gens, tracks = [], {}
@@ -329,7 +340,7 @@ def gens_and_tracks(spec: dict, pdir: Path, reasons: list, period: float, end_be
         gens.append({"id": t["id"], "name": t["name"], "color": t["color"], "role": t["role"], "is_drums": t["role"] in ("drums", "perc"),
                      "program": program, "notes": notes, "arr": {"role": t["role"], "locked": t["id"] == "arr_vocal", "ref": t["instrument_ref"]},
                      "spec": {"type": "arr", "style": spec["genre"], "role": t["role"]}})
-        tracks[t["id"]] = {"vol": t["mix"]["vol"], "pan": t["mix"]["pan"], "mute": False, "solo": False, "mode": "midi", "fx": _fx(t["fx"], ids), "inst": inst,
+        tracks[t["id"]] = {"vol": t["mix"]["vol"], "pan": t["mix"]["pan"], "mute": False, "solo": False, "mode": "midi", "fx": _fx(_amp(t["instrument_ref"], inst) + list(t["fx"]), ids), "inst": inst,
                            "mfx": [{"type": "glide", "on": True, "time": 0.07}] if t.get("glide") else None, "source": None, "notes": None,
                            "sends": {k: v for k, v in t["sends"].items() if v > -59}, "auto": copy.deepcopy(t["automation"]),
                            "clips": [{"id": f"c_{t['id']}", "start": 0, "src": 0, "dur": round((end_beats + 16) * period, 4), "gain": 0, "fi": 5e-3, "fo": 5e-3, "mute": False}]}
