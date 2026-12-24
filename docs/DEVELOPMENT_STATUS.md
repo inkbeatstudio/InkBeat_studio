@@ -3,7 +3,7 @@
 Оновлено 24.12.2026. Цей файл описує поточний стан, а не історію: історія змін — `CHANGELOG.md`, повна директива власника — `docs/PRODUCT_VISION.md`.
 
 ## Поточна версія
-- Гілка `main`, застосунок 3.94.0 (`app/engine/project.py`, `VERSION`), рушій аранжувань 1.8.5 (`app/engine/arranger/contracts.py`, `ENGINE_VERSION`).
+- Гілка `main`, застосунок 3.97.0 (`app/engine/project.py`, `VERSION`), рушій аранжувань 1.8.5 (`app/engine/arranger/contracts.py`, `ENGINE_VERSION`).
 - Зміна `VERSION` у `main` запускає збірку випуску (Release). Інші перевірки CI: tests (windows-latest, ubuntu-latest), native-win, Native core, windows-full.
 - Еталон заміру рушія: `docs/benchmark/arranger_1.8.5.json`; еталон розбору пісень: `docs/benchmark/analysis_stems_3.96.0.json`.
 
@@ -38,6 +38,9 @@
 - «Прослухати й покращити» перевіряє ноти, рівні, баланс частот, контраст приспіву, ширину стерео, простір, бас на телефоні й Master. Еталоном є жанрова крива разом із розібраними піснями користувача (`app/engine/mixrefs.py`, `/api/doctor/refs`).
 - Нативне ядро (`native/`) робить експорт, заморожування й доводку (`/native/quick`). Відтворення поки йде через браузерний рушій.
 - Модулі (розділення, транскрипція, голос) встановлюються в `<папка програми>/data` на Windows (`app/engine/storage.py`).
+- Розбір «Усі інструменти» (`separation.refine_all`): після «Максимум»/«Студія» модуль `allinst` (BS-RoFormer на 53 виходи, MIT) обраховує лише 10 потрібних виходів (`bandnet.load(keep=…)`) і ділить вокал та «інше» масками. Якість на справжніх піснях не перевірено.
+- Самоперевірка: `tools/payload.sh` і `tools/make_update_zip.py` кладуть у збірку `app/manifest.json` (`app/engine/integrity.py`); інтерфейс перевіряє його через `/api/integrity` і відновлює через `/api/integrity/repair`.
+- Сайт і генератор документації (`/home/claude/site_out`, `docs_content.py`, `gen_docs.py`) зникли разом зі старим середовищем; довідка F1 (`app/ui/help.js`) актуальна.
 
 ## Відомі прогалини
 - Звук не прослуховано людиною: пресети синтезаторів, баланс і сила ефектів чекають оцінки власника.

@@ -305,9 +305,9 @@ def _why(e) -> str:
     return t[:300] or "невідома причина."
 
 
-def install(progress=None) -> dict:
+def install(progress=None, repair: bool = False) -> dict:
     info = check(force=True)
-    if not info.get("available"):
+    if not info.get("available") and not (repair and info.get("url")):
         raise RuntimeError(info.get("error") or "У вас уже найновіша версія.")
     TMP.mkdir(parents=True, exist_ok=True)
     dest = TMP / ("github-update-" + uuid.uuid4().hex[:6] + ".zip")

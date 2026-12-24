@@ -12,4 +12,5 @@ payload() {
   done
   find "$dst" -name "__pycache__" -type d -prune -exec rm -rf {} +
   find "$dst" -name "*.pyc" -delete
+  "$(command -v python3 || command -v python)" -c "import sys; sys.path.insert(0, sys.argv[1]); from app.engine import integrity; from pathlib import Path; integrity.write(Path(sys.argv[2]), sys.argv[3])" "$REPO" "$dst" "$VER" || true
 }

@@ -51,6 +51,7 @@ async function updClick(e) {
     $("#upd-ok").onclick = () => { $("#care-modal").hidden = true; };
   }
   if (k === "install") updInstall(true);
+  if (k === "repair") updRepair();
   if (k === "restart") DESK.api.restart();
 }
 async function updInstall(show) {
@@ -72,7 +73,32 @@ async function updInstall(show) {
   }
   UPD.busy = false;
 }
+async function updIntegrity() {
+  const r = await api.get("/api/integrity").catch(() => null);
+  if (!r || r.ok) return;
+  const list = [...(r.missing || []), ...(r.changed || [])].slice(0, 6).join(", ");
+  updCard(`<div class="upd-t">${tr("Частина файлів програми пошкоджена або відсутня")}</div><div class="upd-s">${tr("Так буває, коли оновлення встановилося не до кінця або антивірус видалив файл. Через це деякі вікна можуть не відкриватися.")}</div><div class="upd-s muted small" data-notr>${escapeHtml(list)}${r.count > 6 ? ` … (${r.count})` : ""}</div><div class="upd-a"><button class="btn ghost" data-upd="hide">${tr("Пізніше")}</button><button class="btn primary" data-upd="repair">${tr("Відновити файли")}</button></div>`);
+}
+async function updRepair() {
+  if (UPD.busy) return;
+  UPD.busy = true;
+  updCard(`<div class="upd-t">${tr("Відновлюю файли програми")}</div><div class="pbar"><div id="upd-p"></div></div><div class="upd-s muted small" id="upd-s">${tr("Завантажую…")}</div>`);
+  try {
+    const r = await api.post("/api/integrity/repair", {});
+    const res = await careWait(r.job, (p) => {
+      const b = document.getElementById("upd-p"), s = document.getElementById("upd-s");
+      if (b) b.style.width = Math.round(p * 100) + "%";
+      if (s) s.textContent = `${tr(p < 0.5 ? "Завантажую…" : "Встановлюю файли…")} ${Math.round(p * 100)}%`;
+    });
+    UPD.installed = res;
+    updCard(`<div class="upd-t">${tr("Файли програми відновлено")}</div><div class="upd-s">${tr("Зміни запрацюють після перезапуску. Проєкти й налаштування збережено.")}</div><div class="upd-a">${updRestartBtn()}</div>`);
+  } catch (e) {
+    updCard(`<div class="upd-t">${tr("Не вдалося відновити файли")}</div><div class="upd-s warn">${escapeHtml(e.message)}</div><div class="upd-s muted small">${tr("Можна запустити інсталятор InkBeat ще раз: він поверне всі файли, проєкти залишаться.")}</div><div class="upd-a"><button class="btn ghost" data-upd="hide">${tr("Закрити")}</button><button class="btn primary" data-upd="repair">${tr("Спробувати ще")}</button></div>`);
+  }
+  UPD.busy = false;
+}
 async function updAuto() {
+  setTimeout(() => updIntegrity().catch(() => {}), 4000);
   try {
     UPD.info = await api.get("/api/update/info");
     const p = UPD.info.prefs;

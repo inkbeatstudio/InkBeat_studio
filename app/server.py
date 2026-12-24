@@ -3537,6 +3537,18 @@ def update_install():
     return _job_thread(UPD.install)
 
 
+@app.get("/api/integrity")
+def integrity_check():
+    from .engine import integrity
+
+    return jsonify(integrity.check(deep=request.args.get("deep") == "1"))
+
+
+@app.post("/api/integrity/repair")
+def integrity_repair():
+    return _job_thread(lambda prog: UPD.install(prog, repair=True))
+
+
 @app.post("/api/update")
 def update_app():
     src, tmp = _incoming_file("upd")

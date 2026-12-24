@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import numpy as np
 import librosa
-import scipy.ndimage
-import scipy.signal
 
 GM = {"kick": 36, "snare": 38, "clap": 39, "hat": 42, "hat_open": 46, "crash": 49, "ride": 51,
       "tom_low": 45, "tom_mid": 47, "tom_high": 50}
@@ -31,6 +29,9 @@ def _peaks(flux, fps, thr_rel, min_gap_s, floor):
         return np.array([], dtype=int)
     norm = flux / (np.percentile(flux, 99.7) + 1e-9)
     win = max(3, int(0.25 * fps))
+    import scipy.ndimage
+    import scipy.signal
+
     local = scipy.ndimage.uniform_filter1d(norm, win * 2 + 1)
     pk, _ = scipy.signal.find_peaks(norm, height=np.maximum(local + thr_rel, floor),
                                     distance=max(1, int(min_gap_s * fps)))

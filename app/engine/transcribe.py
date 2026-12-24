@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-import scipy.signal
 
 MODEL_PATH = Path(__file__).resolve().parent.parent / "models" / "notes.onnx"
 
@@ -156,6 +155,8 @@ def _output_to_notes(frames, onsets, onset_thresh, frame_thresh, min_note_len, m
         return []
     onsets = _inferred_onsets(onsets, frames)
     peak = np.zeros_like(onsets)
+    import scipy.signal
+
     peaks = scipy.signal.argrelmax(onsets, axis=0)
     peak[peaks] = onsets[peaks]
     t_idx, f_idx = np.where(peak >= onset_thresh)
