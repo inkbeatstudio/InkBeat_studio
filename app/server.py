@@ -2888,7 +2888,10 @@ def project_mix_save(pid):
     mix = request.get_json(force=True, silent=True)
     if not isinstance(mix, dict):
         return jsonify({"error": "Неправильні дані проєкту — зміни не записано."}), 400
-    RC.save_mix(d, mix)
+    try:
+        RC.save_mix(d, mix)
+    except OSError as e:
+        return jsonify({"error": f"Файл проєкту зайнятий або недоступний для запису ({e.__class__.__name__}: {e}). Можливо, його саме перевіряє антивірус або диск переповнений."}), 503
     try:
         X.maybe_auto_snapshot(d)
     except Exception:

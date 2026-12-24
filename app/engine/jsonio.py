@@ -34,6 +34,20 @@ def read_json(path: Path, default=None):
     return default
 
 
+def _replace(tmp: Path, path: Path, data: str) -> None:
+    import time
+
+    for i in range(12):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            time.sleep(0.05 * (i + 1))
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(data)
+        fh.flush()
+
+
 def write_json(path: Path, obj, indent: int | None = 1):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -48,7 +62,7 @@ def write_json(path: Path, obj, indent: int | None = 1):
                     os.fsync(fh.fileno())
                 except OSError:
                     pass
-            os.replace(tmp, path)
+            _replace(tmp, path, data)
         finally:
             if tmp.exists():
                 try:

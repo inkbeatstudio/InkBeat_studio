@@ -121,9 +121,12 @@ def save_mix(pdir: Path, mix: dict) -> None:
         except OSError:
             fresh = False
         if not fresh:
-            cur, bad = _parse(f)
-            if isinstance(cur, dict):
-                write_json(prev, cur, None)
+            try:
+                cur, bad = _parse(f)
+                if isinstance(cur, dict):
+                    write_json(prev, cur, None)
+            except OSError as e:
+                _log(f"Попередню версію проєкту не записано: {e}", "warn", pdir)
     write_json(f, mix, None)
     now = time.time()
     if now - _save_log.get(str(pdir), 0) >= SAVE_LOG_EVERY:

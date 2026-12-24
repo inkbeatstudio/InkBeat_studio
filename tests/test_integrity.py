@@ -38,3 +38,26 @@ def test_same_size_change_needs_deep_check(tmp_path):
 def test_no_manifest_is_fine(tmp_path):
     _tree(tmp_path)
     assert I.check(tmp_path) == {"ok": True, "known": False, "missing": [], "changed": []}
+
+
+def test_write_json_retries_when_file_is_busy(tmp_path, monkeypatch):
+    import os
+    from app.engine import jsonio
+
+    f = tmp_path / "mix.json"
+    real = os.replace
+    calls = {"n": 0}
+
+    def flaky(a, b):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise PermissionError("busy")
+        return real(a, b)
+
+    monkeypatch.setattr(jsonio.os, "replace", flaky)
+    jsonio.write_json(f, {"a": 1})
+    assert f.read_text(encoding="utf-8").strip().startswith("{") and calls["n"] == 3
+    monkeypatch.setattr(jsonio.os, "replace", lambda a, b: (_ for _ in ()).throw(PermissionError("busy")))
+    jsonio.write_json(f, {"a": 2}, None)
+    assert '"a": 2' in f.read_text(encoding="utf-8")
+    assert not list(tmp_path.glob("*.tmp"))
