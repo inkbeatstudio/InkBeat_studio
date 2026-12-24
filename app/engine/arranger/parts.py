@@ -807,14 +807,35 @@ def counter(C: Ctx, s: dict, style: str, lead_notes: list) -> list:
     return out
 
 
-def fx(C: Ctx, s: dict, nxt: dict | None) -> list:
+FX_KIND = {"Удар (імпакт)": "impact", "Вітер": "swell", "Космос": "swell", "Падіння (даунліфтер)": "down"}
+
+
+def fx_kind(inst: dict | None) -> str:
+    return FX_KIND.get(str((inst or {}).get("preset") or ""), "riser")
+
+
+def fx(C: Ctx, s: dict, nxt: dict | None, prev: dict | None = None, kind: str = "riser") -> list:
     out = []
+    start = s["start_bar"] * C.bar
+    end = (s["start_bar"] + s["bars"]) * C.bar
+    lift = s["kind"] in ("chorus", "drop") and (prev is None or prev["kind"] in ("build", "prechorus", "breakdown", "bridge", "intro") or s["energy"] - prev["energy"] >= 0.1)
+    if kind in ("impact", "down"):
+        if lift and prev is not None:
+            low = 40 + (C.tonic - 40) % 12
+            _n(out, start, 2 * C.bar if kind == "impact" else C.bar, low if kind == "impact" else low + 24, 104 if s["energy"] >= 0.7 else 92)
+        return out
     if nxt is None:
         return out
-    end = (s["start_bar"] + s["bars"]) * C.bar
+    if kind == "swell" and s["kind"] in ("verse", "bridge") and nxt["kind"] == "chorus" and s["bars"] >= 4:
+        _n(out, end - 2 * C.bar, 2 * C.bar - 10, 60, 72)
+        return out
     if s["kind"] in ("build", "prechorus", "intro") and nxt["kind"] in ("drop", "chorus", "verse") and s["bars"] >= 2:
-        ln = min(4, s["bars"]) * C.bar if s["kind"] != "intro" else 2 * C.bar
-        _n(out, end - ln, ln - 10, 60, 96)
+        if kind == "swell":
+            ln = min(2, s["bars"]) * C.bar
+            _n(out, end - ln, ln - 10, 60, 78)
+        else:
+            ln = min(4, s["bars"]) * C.bar if s["kind"] != "intro" else 2 * C.bar
+            _n(out, end - ln, ln - 10, 60, 96)
     return out
 
 

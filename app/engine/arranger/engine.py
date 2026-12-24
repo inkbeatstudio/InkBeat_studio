@@ -281,6 +281,8 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
     pick = random.Random(spec["seed"]).randrange(0, 8) if keep_drums else rng.randrange(0, 8)
     secs = spec["sections"]
     lo, hi = LEAD_RANGE.get(prof["lead"], (62, 82))
+    fx_inst = next((t.get("instrument_ref") for t in spec.get("tracks") or [] if t.get("role") == "fx"), None) or spec.get("fx_inst") or _pick_inst(prof, "fx", spec["seed"])
+    fx_kind = PT.fx_kind(fx_inst)
     for i, s in enumerate(secs):
         nxt = secs[i + 1] if i + 1 < len(secs) else None
         here = act[s["id"]]
@@ -315,7 +317,7 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
         if "counter" in here and "counter" in want:
             notes["counter"] += PT.counter(C, s, prof["counter"], lead_here)
         if "fx" in here and "fx" in want:
-            notes["fx"] += PT.fx(C, s, nxt)
+            notes["fx"] += PT.fx(C, s, nxt, secs[i - 1] if i > 0 else None, fx_kind)
     _events(C, prof, secs, notes, want, section_ids)
     out = []
     mod = spec.get("modulation") or {}
@@ -514,6 +516,8 @@ def generate(req: dict) -> dict:
     spec = plan(req)
     prof = PR.get(spec["genre"])
     overrides = req.get("instruments") or {}
+    if overrides.get("fx"):
+        spec["fx_inst"] = overrides["fx"]
     parts = compose(spec)
     tracks = []
     for p in parts:

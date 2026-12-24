@@ -314,6 +314,9 @@ async function docRun(opts = {}) {
       }
       rep.push(it);
     }
+    const con = await docContrast(fix, (f, t) => prog(f, t));
+    if (con) rep.push(con);
+    if (con && con.status === "fixed") mx = await docMix(from, to);
     const dev = arrCurveDev(target, mx.curve), loud = Math.abs(mx.lufs - R.lufs), lim = (S.mix.master.fx || []).some((f) => f.type === "limiter");
     if (dev > 3.5 || loud > 1.5 || !lim || mx.plr < 5) {
       const it = { id: "master", title: tr("Мастеринг не в балансі"), detail: `${tr("Гучність")} ${docFmt(mx.lufs)} LUFS (${tr("ціль")} ${docFmt(R.lufs)}), ${tr("запас динаміки")} ${docFmt(mx.plr)} ${tr("дБ")}, ${tr("відхилення тембру від жанру")} ${docFmt(dev)} ${tr("дБ")}.`, action: tr("Тембр і гучність Master підігнано під жанр; якщо мікс пересжатий, ціль гучності знижено."), unit: tr("дБ відхилення тембру"), before: dev, status: "found" };
@@ -345,6 +348,68 @@ async function docRun(opts = {}) {
   } finally {
     DOC.busy = false;
   }
+}
+
+function docSections() {
+  const meta = S.mix && S.mix.arr && S.mix.arr.meta, bpb = S.B.timing.bpb;
+  const secs = (meta && meta.sections) || [];
+  return secs.map((s) => ({ kind: s.kind, a: s.start_bar * bpb, b: (s.start_bar + s.bars) * bpb }));
+}
+
+function docVal(pts, x) {
+  if (!pts.length) return 0;
+  if (x <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) if (x <= pts[i][0]) { const [a, va] = pts[i - 1], [b, vb] = pts[i]; return b > a ? va + (vb - va) * (x - a) / (b - a) : vb; }
+  return pts[pts.length - 1][1];
+}
+
+function docBoost(m, ranges, db) {
+  m.auto = m.auto || {};
+  let pts = (m.auto.vol || []).map((p) => [p[0], p[1]]);
+  for (const [a, b] of ranges) {
+    const v = (x) => docVal(pts, x);
+    const edge = [[a - 0.01, v(a - 0.01)], [a, v(a) + db], [b - 0.01, v(b - 0.01) + db], [b, v(b)]];
+    const inside = pts.filter((p) => p[0] > a && p[0] < b - 0.01).map((p) => [p[0], p[1] + db]);
+    const outside = pts.filter((p) => p[0] < a - 0.01 - 1e-6 || p[0] > b + 1e-6);
+    pts = outside.concat(edge, inside).sort((x, y) => x[0] - y[0]);
+  }
+  const out = [];
+  for (const p of pts) {
+    const q = [+p[0].toFixed(3), +Math.max(-40, Math.min(6, p[1])).toFixed(2)];
+    if (out.length && Math.abs(out[out.length - 1][0] - q[0]) < 1e-6) out[out.length - 1] = q; else out.push(q);
+  }
+  m.auto.vol = out;
+}
+
+async function docContrast(fix, prog) {
+  const secs = docSections();
+  const verse = secs.find((s) => s.kind === "verse"), chorus = secs.find((s) => s.kind === "chorus" || s.kind === "drop");
+  if (!verse || !chorus) return null;
+  const bpb = S.B.timing.bpb;
+  const win = (s) => { const mid = s.a + Math.max(0, (s.b - s.a) / 2 - 2 * bpb); return [mid, Math.min(s.b, mid + 4 * bpb)]; };
+  const meas = async () => {
+    const [va, vb] = win(verse), [ca, cb] = win(chorus);
+    const v = lufsOf(await renderMixQuick([], va, vb)), c = lufsOf(await renderMixQuick([], ca, cb));
+    return c - v;
+  };
+  if (prog) prog(0.8, "Порівнюю куплет і приспів…");
+  const d0 = await meas();
+  if (!Number.isFinite(d0) || d0 >= 1.2) return null;
+  const it = { id: "contrast", title: tr("Приспів не виділяється"), detail: tr("Приспів звучить майже так само гучно й щільно, як куплет, тож пісня не «відкривається»."), action: tr("Усім партіям у приспівах додано гучності через автоматизацію, тихі куплети не змінено."), unit: tr("дБ різниці приспів − куплет"), before: d0, status: "found", better: "up" };
+  if (!fix) return it;
+  const snap = JSON.stringify(S.mix);
+  const ranges = secs.filter((s) => s.kind === "chorus" || s.kind === "drop").map((s) => [s.a, s.b]);
+  const add = +Math.min(3, 2 - d0).toFixed(1);
+  for (const t of tracksAll()) {
+    const m = mt(t.id);
+    if (!m || m.mute || docRole(t) === "fx") continue;
+    docBoost(m, ranges, add);
+  }
+  _arrCache.clear(); _tracksKey = "";
+  const d1 = await meas();
+  if (Number.isFinite(d1) && d1 > d0 + 0.5) { it.status = "fixed"; it.after = d1; }
+  else { S.mix = JSON.parse(snap); _tracksKey = ""; _arrCache.clear(); it.status = "kept"; it.after = d0; }
+  return it;
 }
 
 function docFmt(x) {
