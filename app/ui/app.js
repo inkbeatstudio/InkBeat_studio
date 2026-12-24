@@ -205,6 +205,9 @@ $$(".mode-card[data-mode]").forEach((c) => c.addEventListener("click", () => set
 $$("#model-seg button").forEach((b) => b.addEventListener("click", () => {
   S.model = b.dataset.model;
   $$("#model-seg button").forEach((x) => x.classList.toggle("active", x === b));
+  if (S.model === "all") api.get("/api/modules/extra").then((st) => {
+    if (st && st.models && st.models.allinst && !st.models.allinst.ready) toast(tr("Для розбору «Усі інструменти» потрібен модуль «Усі інструменти» (1,4 ГБ). Встановіть його в Налаштування → Додаткові модулі; без нього розбір піде в режимі «Максимум»."));
+  }).catch(() => {});
   if (S.model === "studio") api.get("/api/modules/extra").then((st) => {
     if (st && st.models && st.models.vocal && !st.models.vocal.ready) toast(tr("Для якості «Студія» потрібен модуль «Студійний вокал». Встановіть його в Налаштування → Додаткові модулі; без нього розбір піде в режимі «Максимум»."));
   }).catch(() => {});

@@ -16,7 +16,7 @@ from .jsonio import read_json, write_json
 from .transcribe import Note, Transcriber
 
 PAD_SNAP = 0.6
-VERSION = "3.94.0"
+VERSION = "3.95.0"
 ANALYSIS_SR = 22050
 
 GRIDS = {"off": 0, "1/4": 1.0, "1/8": 0.5, "1/16": 0.25, "1/32": 0.125, "1/8T": 1 / 3, "1/16T": 1 / 6}
@@ -205,7 +205,8 @@ def analyze(job: Job) -> str:
         prog = stage("separate")
         sep, msr = separation.separate(mix, SR, job.model, progress=prog, log=job.say)
         name_map = {"vocals": "vocals", "drums": "drums", "bass": "bass", "guitar": "guitar", "piano": "piano",
-                    "other": "other"}
+                    "other": "other", "backing": "backing", "strings": "strings", "brass": "brass", "woodwinds": "woodwinds",
+                    "synth": "synth", "organ": "organ"}
         for k, y in sep.items():
             kind = name_map.get(k, "other")
             stems[k] = y
@@ -238,7 +239,7 @@ def analyze(job: Job) -> str:
 
     peak_all = max(float(np.max(np.abs(y))) for y in stems.values()) + 1e-9
     tracks = []
-    order = ["vocals", "backing", "drums", "percussion", "bass", "guitar", "piano", "synth", "strings", "brass",
+    order = ["vocals", "backing", "drums", "percussion", "bass", "guitar", "piano", "organ", "synth", "strings", "brass",
              "woodwinds", "pad", "other", "fx"]
     for k in sorted(stems, key=lambda k: (order.index(kinds[k]) if kinds[k] in order else 99, k)):
         y = stems[k]

@@ -17,6 +17,12 @@ CATALOG = {
         "url": "https://huggingface.co/KimberleyJSN/melbandroformer/resolve/main/MelBandRoformer.ckpt",
         "file": "ib_vocal_b.ckpt", "size": 0, "approx": 913100000,
     },
+    "allinst": {
+        "title": "Усі інструменти",
+        "about": "Розкладає пісню не лише на вокал, барабани, бас, гітару й клавішні, а й окремо на головний і бек-вокал, струнні, мідні та дерев'яні духові, синтезатор і орган. Режим розбору «Усі інструменти». Великий модуль: на процесорі розбір триває 2–4 рази довше за «Максимум», потрібно від 4 ГБ вільної пам'яті.",
+        "url": f"{GH}/ZFTurbo/Music-Source-Separation-Training/releases/download/v1.0.21/mvsep_mega_model_bs_roformer_53_stems_v1.ckpt",
+        "file": "ib_allinst_a.ckpt", "size": 1368919887, "manual": True,
+    },
     "denoise": {
         "title": "Музичне шумоочищення",
         "about": "Прибирає шипіння, фон і шум із музики та співу, не зачіпаючи тембр. Метод «Точний» в реставрації та шумоприбиранні.",
@@ -640,7 +646,7 @@ def apply(key: str, y, sr: int, progress=None, overlap: float | None = None):
     return out[0]
 
 
-ORDER = ["pitch", "beats", "drums", "lyrics", "lyrics_pro", "piano", "vocal", "denoise", "dereverb", "clap", "accomp", "coauthor", "song", "song_plan", "song_plan_17", "song_plan_4b", "voice"]
+ORDER = ["pitch", "beats", "drums", "lyrics", "lyrics_pro", "piano", "vocal", "allinst", "denoise", "dereverb", "clap", "accomp", "coauthor", "song", "song_plan", "song_plan_17", "song_plan_4b", "voice"]
 
 
 def auto_list() -> list[str]:

@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 
 MODELS = {
+    "all": {"name": "htdemucs_ft+htdemucs_6s+allinst", "label": "All instruments: lead and backing vocals, strings, brass, woodwinds, synth, organ"},
     "studio": {"name": "vocal_a+htdemucs_ft+htdemucs_6s", "label": "6 stems, studio vocals: three models combined"},
     "best": {"name": "htdemucs_ft+htdemucs_6s", "label": "6 stems, maximum quality: two models combined"},
     "6": {"name": "htdemucs_6s", "label": "6 stems: vocals, drums, bass, guitar, keys, other"},
@@ -26,6 +27,7 @@ STEM_INFO = {
     "brass": ("Brass", "mono_inst", 61, "#eab308"),
     "woodwinds": ("Woodwinds", "mono_inst", 73, "#84cc16"),
     "pad": ("Pad", "pad", 89, "#6366f1"),
+    "organ": ("Organ", "keys", 16, "#60a5fa"),
     "fx": ("FX", "skip", 0, "#64748b"),
     "other": ("Other / Melody", "poly", 81, "#06b6d4"),
 }
@@ -43,6 +45,7 @@ KEYWORDS = [
     (r"brass|trumpet|horn|trombone|sax|дух|труб", "brass"),
     (r"wood|flute|clarinet|oboe|флейт", "woodwinds"),
     (r"\bpad\b|atmos|ambient", "pad"),
+    (r"organ|орган", "organ"),
     (r"\bfx\b|sfx|effect|noise|riser|ефект|эффект", "fx"),
     (r"instrument|other|music|інше|другое", "other"),
 ]
@@ -182,7 +185,106 @@ def split_by_masks(target: np.ndarray, guides: dict, n_fft: int = 4096, hop: int
     return out
 
 
+ALL_NAMES = ("accordion acoustic-guitar back-vocal banjo bass bassoon bells bowed_strings brass cello clarinet congas digital-piano dobro double-bass "
+             "drums electric-guitar flute french-horn glockenspiel guitar harmonica harp harpsichord hh keys kick lead-vocal mandolin marimba oboe organ "
+             "percussion piano saxophone sitar snare strings synth tambourine timpani toms triangle trombone trumpet tuba ukulele viola violin vocal wind "
+             "wind-chimes woodwind").split()
+ALL_HEADS = ["lead-vocal", "back-vocal", "strings", "brass", "woodwind", "synth", "organ", "guitar", "keys", "percussion"]
+ALL_SPLIT = {"strings": "strings", "brass": "brass", "woodwind": "woodwinds", "synth": "synth", "organ": "organ"}
+ALL_ABSORB = ("guitar", "keys", "percussion")
+
+
+def split_with_rest(target: np.ndarray, guides: dict, rest: str = "other", n_fft: int = 4096, hop: int = 1024, chunk_s: float = 20.0, sr: int = 44100) -> dict:
+    import librosa
+
+    names = list(guides)
+    n = target.shape[-1]
+    keys = names + [rest]
+    out = {k: np.zeros_like(target, dtype=np.float32) for k in keys}
+    step = int(chunk_s * sr)
+    pad = n_fft * 2
+    ramp = (np.sin(np.linspace(0, np.pi / 2, 2 * pad)) ** 2).astype(np.float32)
+    starts = list(range(0, n, step))
+    if len(starts) > 1 and n - starts[-1] < 4 * pad:
+        starts.pop()
+    for si, a in enumerate(starts):
+        lo, hi = max(0, a - pad), (n if si == len(starts) - 1 else min(n, a + step + pad))
+        for ch in range(target.shape[0]):
+            T = librosa.stft(target[ch, lo:hi], n_fft=n_fft, hop_length=hop)
+            PT = np.abs(T) ** 2
+            P = {k: np.abs(librosa.stft(guides[k][min(ch, guides[k].shape[0] - 1), lo:hi], n_fft=n_fft, hop_length=hop)) ** 2 for k in names}
+            P[rest] = np.maximum(PT - sum(P.values()), 0.0)
+            tot = sum(P.values()) + 1e-10
+            for k in keys:
+                y = librosa.istft(T * (P[k] / tot), hop_length=hop, length=hi - lo).astype(np.float32)
+                fade = np.ones(hi - lo, np.float32)
+                if lo > 0:
+                    fade[:2 * pad] *= ramp
+                if hi < n:
+                    fade[-2 * pad:] *= 1 - ramp
+                out[k][ch, lo:hi] += y * fade
+    return out
+
+
+def _energy_db(y: np.ndarray) -> float:
+    return float(10 * np.log10(np.mean(np.asarray(y, np.float64) ** 2) + 1e-12))
+
+
+def refine_all(res: dict, sr: int, progress=None, log=None) -> dict:
+    from . import bandnet, extra_models
+
+    p = extra_models.path("allinst")
+    if p is None:
+        if log:
+            log("Модуль «Усі інструменти» не встановлено — лишаю основні доріжки.")
+        return res
+    if log:
+        log("Розкладаю мелодійну частину на окремі інструменти (найдовший етап)…")
+    dev = device_name()
+    keep = [ALL_NAMES.index(k) for k in ALL_HEADS]
+    rest = (res["vocals"] + res["other"]).astype(np.float32)
+    net = bandnet.load(p, dev, keep=keep)
+    try:
+        heads = bandnet.run(net, rest, sr, dev, overlap=1.25 if dev == "cpu" else 2, progress=progress)
+    finally:
+        bandnet.release()
+    H = {k: heads[i] for i, k in enumerate(ALL_HEADS)}
+    mix_db = _energy_db(sum(res.values()))
+    out = dict(res)
+    if _energy_db(H["back-vocal"]) > mix_db - 30:
+        v = split_by_masks(res["vocals"], {"vocals": H["lead-vocal"], "backing": H["back-vocal"]}, sr=sr)
+        if _energy_db(v["backing"]) > mix_db - 30:
+            out["vocals"], out["backing"] = v["vocals"], v["backing"]
+    guides = {k: H[k] for k in list(ALL_SPLIT) + list(ALL_ABSORB)}
+    parts = split_with_rest(res["other"], guides, sr=sr)
+    other = parts["other"]
+    for k in ALL_ABSORB:
+        other = other + parts[k]
+    for k, name in ALL_SPLIT.items():
+        if _energy_db(parts[k]) > mix_db - 30:
+            out[name] = parts[k]
+            if log:
+                log(f"Знайдено окрему партію: {STEM_INFO[name][0]}.")
+        else:
+            other = other + parts[k]
+    out["other"] = other
+    return out
+
+
 def separate(audio: np.ndarray, sr: int, model_key: str = "6", progress=None, log=None) -> tuple:
+    if model_key == "all":
+        from . import extra_models
+
+        base = "studio" if extra_models.path("vocal") is not None else "best"
+        if extra_models.path("allinst") is None:
+            if log:
+                log("Модуль «Усі інструменти» не встановлено — розбираю в режимі «Максимум».")
+            return separate(audio, sr, base, progress, log)
+        res, msr = separate(audio, sr, base, (lambda f: progress(0.55 * f)) if progress else None, log)
+        res = refine_all(res, msr, (lambda f: progress(0.55 + 0.44 * f)) if progress else None, log)
+        if progress:
+            progress(1.0)
+        return res, msr
     key = model_key if model_key in MODELS else "6"
     if key == "studio":
         from . import extra_models

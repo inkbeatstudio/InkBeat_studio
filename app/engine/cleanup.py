@@ -118,6 +118,41 @@ def merge_unarticulated(notes: list[Note], onset_times: np.ndarray | None, tol: 
     return out
 
 
+def merge_sustained(notes: list[Note], onset_times: np.ndarray | None, tol: float = 0.04, max_gap: float = 0.35) -> list[Note]:
+    if len(notes) < 2:
+        return notes
+    starts = np.sort(np.array([n.start for n in notes]))
+
+    def together(t: float) -> int:
+        return int(np.searchsorted(starts, t + tol, "right") - np.searchsorted(starts, t - tol, "left"))
+
+    chordal = np.mean([together(n.start) >= 2 for n in notes]) > 0.5
+    ons = np.asarray(onset_times) if onset_times is not None and len(onset_times) else None
+
+    def onset_near(t: float) -> bool:
+        if ons is None:
+            return True
+        j = np.searchsorted(ons, t)
+        return any(0 <= c < len(ons) and abs(ons[c] - t) <= tol for c in (j - 1, j))
+
+    out = []
+    by = {}
+    for n in sorted(notes, key=lambda x: (x.pitch, x.start)):
+        by.setdefault(n.pitch, []).append(n)
+    for ns in by.values():
+        cur = ns[0]
+        for n in ns[1:]:
+            attack = together(n.start) >= 3 if chordal else onset_near(n.start)
+            if n.start - cur.end <= max_gap and not attack:
+                cur.end = max(cur.end, n.end)
+                cur.amp = max(cur.amp, n.amp)
+                continue
+            out.append(cur)
+            cur = n
+        out.append(cur)
+    return sorted(out, key=lambda x: (x.start, x.pitch))
+
+
 def loudness_gate(notes: list[Note], rms: np.ndarray, fps: float, gate_db: float) -> list[Note]:
     if rms is None or len(rms) == 0:
         return notes
@@ -197,4 +232,6 @@ def process_track(notes: list[Note], role: str, mono: bool, min_dur: float, max_
         notes = merge_unarticulated(notes, onset_times)
     else:
         notes = limit_polyphony(notes, max_voices)
+    if role == "pad":
+        notes = merge_sustained(notes, onset_times)
     return notes

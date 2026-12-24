@@ -228,23 +228,47 @@ def infer_spec(sd: dict) -> dict:
 _CACHE: dict = {}
 
 
-def load(path: Path, device: str = "cpu"):
-    key = (str(path), device)
+def release():
+    _CACHE.clear()
+    import gc
+
+    gc.collect()
+
+
+def _subset(sd: dict, keep: list) -> dict:
+    pos = {int(i): j for j, i in enumerate(keep)}
+    out = {}
+    for k, v in sd.items():
+        m = re.match(r"mask_estimators\.(\d+)\.(.*)", k)
+        if m:
+            i = int(m.group(1))
+            if i in pos:
+                out[f"mask_estimators.{pos[i]}.{m.group(2)}"] = v
+        else:
+            out[k] = v
+    return out
+
+
+def load(path: Path, device: str = "cpu", keep: list | None = None):
+    key = (str(path), device, tuple(keep) if keep else None)
     if key in _CACHE:
         return _CACHE[key]
+    _CACHE.clear()
     torch, _, _ = _torch()
     sd = torch.load(str(path), map_location="cpu", weights_only=True)
     if isinstance(sd, dict) and "state_dict" in sd:
         sd = sd["state_dict"]
     sd = {k[6:] if k.startswith("model.") else k: v for k, v in sd.items()}
+    if keep:
+        sd = _subset(sd, keep)
     spec = infer_spec(sd)
     net = _build_classes()(spec)
     res = net.load_state_dict(sd, strict=False)
     missing = [k for k in res.missing_keys if "rotary_embed" not in k]
     if missing or res.unexpected_keys:
         raise ValueError("Файл моделі не підходить: " + ", ".join((missing + res.unexpected_keys)[:4]))
+    del sd
     net.eval().to(device)
-    _CACHE.clear()
     _CACHE[key] = net
     return net
 
