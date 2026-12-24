@@ -864,7 +864,10 @@ function mxMeters() {
     const [k, id] = cv.dataset.meter.split(":");
     const st = !A ? null : k === "trk" ? A.strips[id] : k === "bus" ? A.buses && A.buses[id] : A.master;
     let pk = 0;
-    if (st && st.meterL && S.playing) {
+    const NL = typeof NATP !== "undefined" && NATP.on && NATP.levels;
+    if (NL && S.playing) {
+      pk = k === "trk" ? +(NL.tracks || {})[id] || 0 : k === "bus" ? 0 : +NL.master || 0;
+    } else if (st && st.meterL && S.playing) {
       st.meterL.getFloatTimeDomainData(buf);
       for (let i = 0; i < buf.length; i++) pk = Math.max(pk, Math.abs(buf[i]));
     }

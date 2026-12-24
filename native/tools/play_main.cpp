@@ -215,7 +215,15 @@ public:
         std::lock_guard<std::recursive_mutex> lk(state_);
         if (!playing_) return;
         const bool done = ended_.load();
-        emit({{"ev", done ? "ended" : "pos"}, {"beat", beat()}, {"frame", played_.load()}, {"underruns", underruns_.load()}, {"buffer_ms", ring_ ? 1000.0 * static_cast<double>(ring_->avail()) / rate_ : 0}});
+        json ev = {{"ev", done ? "ended" : "pos"}, {"beat", beat()}, {"frame", played_.load()}, {"underruns", underruns_.load()}, {"buffer_ms", ring_ ? 1000.0 * static_cast<double>(ring_->avail()) / rate_ : 0}};
+        std::vector<std::pair<std::string, float>> lv;
+        float mp = 0;
+        if (engine_ && engine_->levelsAt(played_.load(), lv, mp)) {
+            json t = json::object();
+            for (const auto& [id, v] : lv) t[id] = std::round(v * 1000.0f) / 1000.0f;
+            ev["levels"] = {{"tracks", t}, {"master", std::round(mp * 1000.0f) / 1000.0f}};
+        }
+        emit(ev);
         if (done) playing_ = false;
     }
 

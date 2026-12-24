@@ -1413,6 +1413,7 @@ struct StreamEngine::Impl {
         bool sc = false;
         const std::vector<uint8_t>* stereo = nullptr;
         bool mute = false, solo = false;
+        float gain = 1.0f;
     };
     struct BusRT {
         std::string id;
@@ -1450,6 +1451,13 @@ struct StreamEngine::Impl {
     std::mutex mm;
     std::map<std::string, MixChange> pending;
     double pendingMaster = std::numeric_limits<double>::quiet_NaN();
+    struct LevelBlock {
+        size_t pos = 0, n = 0;
+        std::vector<float> tracks;
+        float master = 0;
+    };
+    std::mutex lm;
+    std::deque<LevelBlock> levels;
 
     Impl(const Project& p, const RenderOptions& o, RenderReport& rep, const std::map<std::string, std::vector<uint8_t>>* stereoOverride)
         : pr(p), opt(o), report(rep), samples(p.dir, o.libraryDir, p.bufferRate) {
@@ -1511,6 +1519,7 @@ struct StreamEngine::Impl {
             tr->ap = automation(t.autoPan, 0, from, P, [](double v) { return v; });
             tr->ac = automation(t.autoCut, 20000, from, P, [this](double v) { return std::min(v, sr / 2 - 200); });
             tr->strip = std::make_unique<StripProc>(sr, t.pan, dbToGain(t.vol), &tr->av, &tr->ap, &tr->ac);
+            tr->gain = static_cast<float>(dbToGain(t.vol));
             if (!t.out.empty())
                 if (auto it = busIdx.find(t.out); it != busIdx.end()) tr->dest = it->second;
             for (const auto& [bid, lvl] : t.sends)
@@ -1623,6 +1632,7 @@ struct StreamEngine::Impl {
             if (it == trackIdx.end()) continue;
             TrackRT& tr = *tracks[it->second];
             tr.strip->setFader(dbToGain(ch.vol));
+            tr.gain = static_cast<float>(dbToGain(ch.vol));
             tr.strip->setPan(ch.pan);
             tr.mute = ch.mute;
             tr.solo = ch.solo;
@@ -1648,10 +1658,17 @@ struct StreamEngine::Impl {
         for (auto& b : buses) b->seg.clear();
         bool anySolo = false;
         for (auto& tr : tracks) anySolo = anySolo || tr->solo;
+        LevelBlock lb;
+        lb.pos = pos;
+        lb.n = n;
+        lb.tracks.assign(tracks.size(), 0.0f);
         for (size_t k = 0; k < tracks.size(); ++k) {
             TrackRT& tr = *tracks[k];
             if (tr.mute || (anySolo && !tr.solo)) continue;
             TrackSeg& s = it->segs[k];
+            float pk = 0;
+            for (size_t i = 0; i < n && i < s.l.size(); ++i) pk = std::max(pk, std::max(std::fabs(s.l[i]), std::fabs(s.r[i])));
+            lb.tracks[k] = pk * tr.gain;
             SegBuf& dest = tr.dest >= 0 ? buses[static_cast<size_t>(tr.dest)]->seg : master;
             std::vector<std::pair<SegOut, float>> ss;
             for (auto& [bi, lvl] : tr.sends) ss.push_back({buses[static_cast<size_t>(bi)]->seg.out(), lvl});
@@ -1671,7 +1688,13 @@ struct StreamEngine::Impl {
                 const float y = sanitize(x);
                 (ch ? outR : outL)[i] = y;
                 report.peak = std::max(report.peak, static_cast<double>(std::fabs(y)));
+                lb.master = std::max(lb.master, std::fabs(y));
             }
+        }
+        {
+            std::lock_guard<std::mutex> lk(lm);
+            levels.push_back(std::move(lb));
+            while (levels.size() > 64) levels.pop_front();
         }
         posB = pos + n;
         std::lock_guard<std::mutex> lk(qm);
@@ -1693,6 +1716,19 @@ size_t StreamEngine::consume(float* l, float* r) { return impl_->consumeB(l, r);
 void StreamEngine::setTrackMix(const std::string& id, double volDb, double pan, bool mute, bool solo) {
     std::lock_guard<std::mutex> lk(impl_->mm);
     impl_->pending[id] = Impl::MixChange{volDb, pan, mute, solo};
+}
+bool StreamEngine::levelsAt(size_t frame, std::vector<std::pair<std::string, float>>& out, float& master) const {
+    out.clear();
+    master = 0;
+    std::lock_guard<std::mutex> lk(impl_->lm);
+    for (auto it = impl_->levels.rbegin(); it != impl_->levels.rend(); ++it) {
+        if (it->pos <= frame) {
+            for (size_t k = 0; k < impl_->tracks.size() && k < it->tracks.size(); ++k) out.push_back({impl_->tracks[k]->t->id, it->tracks[k]});
+            master = it->master;
+            return true;
+        }
+    }
+    return false;
 }
 void StreamEngine::setMasterVol(double db) {
     std::lock_guard<std::mutex> lk(impl_->mm);

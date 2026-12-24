@@ -445,3 +445,34 @@ def test_native_quick_ui_falls_back():
     js = (ROOT / "app" / "ui" / "native.js").read_text(encoding="utf-8")
     for k in ("const _natMixQuickWeb = renderMixQuick", "const _natTrackQuickWeb = renderTrackQuick", "return _natMixQuickWeb(", "return _natTrackQuickWeb(", "/native/quick"):
         assert k in js
+
+
+def test_native_player_reports_levels(monkeypatch):
+    p = _play_binary()
+    if not p:
+        pytest.skip("native player unavailable")
+    monkeypatch.setenv("INKBEAT_NATIVE_PLAY_BIN", str(p))
+    monkeypatch.setenv("INKBEAT_NATIVE_PLAY_BACKEND", "null")
+    import time
+
+    from app.engine import extras as X, native_play as NP
+    from app.server import app
+
+    pid = X.create_empty("Рівні", 120, 4, 0, "major", 4)
+    c = app.test_client()
+    c.get("/", headers=HOST)
+    plan = _plan()
+    plan["end"] = 64
+    plan["tracks"][0]["notes"] = [[i * 0.5, 0.5, 60 + i % 12, 110] for i in range(128)]
+    try:
+        r = c.post(f"/api/project/{pid}/native/play", json={"plan": plan, "from": 0, "sr": 48000}, headers=OWN).get_json()
+        assert r["ok"], r
+        time.sleep(0.8)
+        lv = c.get("/api/native/play/status", headers=OWN).get_json().get("levels")
+        assert lv and lv["tracks"]["lead"] > 0.01 and lv["master"] > 0.01
+        c.post("/api/native/play/mix", json={"tracks": [{"id": "lead", "vol": 0, "pan": 0, "mute": True, "solo": False}]}, headers=OWN)
+        time.sleep(1.2)
+        lv = c.get("/api/native/play/status", headers=OWN).get_json().get("levels")
+        assert lv["tracks"]["lead"] == 0 and lv["master"] < 0.01
+    finally:
+        NP.PLAYER.close()

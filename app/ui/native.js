@@ -571,6 +571,7 @@ async function natPoll() {
       toast(tr("Нативний програвач зупинився. Вимкніть «Відтворювати новим ядром» у налаштуваннях аудіо, якщо це повторюється."), true);
       return;
     }
+    NATP.levels = st.levels || null;
     if (typeof st.beat === "number") {
       const now = performance.now(), est = NATP.beat0 + (now - NATP.t0) / 1000 / period();
       NATP.beat0 = Math.abs(st.beat - est) > 0.5 ? st.beat : est + (st.beat - est) * 0.3;

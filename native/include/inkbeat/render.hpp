@@ -53,6 +53,7 @@ public:
     size_t consume(float* l, float* r);
     void setTrackMix(const std::string& id, double volDb, double pan, bool mute, bool solo);
     void setMasterVol(double db);
+    bool levelsAt(size_t frame, std::vector<std::pair<std::string, float>>& out, float& master) const;
 
 private:
     struct Impl;

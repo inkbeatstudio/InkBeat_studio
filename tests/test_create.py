@@ -1006,13 +1006,13 @@ def test_planner_stops_after_thinking_for_style_only():
     assert "body.enrich = true" in js and "sgg-enr" in js and 'data-task="repaint"' not in js
 
 
-def test_loaders_are_circular_and_continuous():
+def test_loaders_are_linear_with_one_percentage():
     ui = ROOT / "app" / "ui"
     js = (ui / "ring.js").read_text(encoding="utf-8")
-    assert "RING.last" in js and "performance.now() % RING.spin" in js and "MutationObserver" in js
+    assert "pb-line" in js and "pb-pct" in js and "ringHasOwnPct" in js and "MutationObserver" in js and "pb-ring" not in js
     assert '<script src="/ui/ring.js"></script>' in (ui / "index.html").read_text(encoding="utf-8")
     css = (ui / "style.css").read_text(encoding="utf-8")
-    assert ".pbar.pb-ring" in css and "@keyframes pbspin" in css and ".mw-bar{display:none!important}" in css
+    assert ".pb-line" in css and ".pb-pct:empty" in css and "@keyframes pbindet" in css and ".mw-bar{display:none!important}" in css
     from app.engine import device as DV
 
     info = {"ram_total": 8, "tiers": {"eco": {"status": "slow", "need_ram": 5}, "best": {"status": "slow", "need_ram": 22}}}
