@@ -58,18 +58,21 @@ function recState(failing, msg) {
   RCV.failing = failing;
   let el = document.getElementById("save-state");
   if (!failing) {
+    RCV.shut = false;
     if (el) el.remove();
     return;
   }
+  if (RCV.shut) return;
   if (!el) {
     el = document.createElement("div");
     el.id = "save-state";
     el.className = "save-state";
-    el.innerHTML = `<span class="ss-dot"></span><span class="ss-text"></span><button class="btn ghost sm">Повторити зараз</button>`;
-    el.querySelector("button").onclick = () => mixSync(S.pid).catch(() => {});
+    el.innerHTML = `<span class="ss-dot"></span><span class="ss-text"></span><button class="btn ghost sm" data-ss="retry">${tr("Повторити зараз")}</button><button class="btn ghost sm ss-x" data-ss="close" aria-label="${tr("Закрити")}" data-hint="${tr("Сховати повідомлення. Програма й далі пробуватиме зберегти зміни у фоні, а в резервній копії вони вже є")}">✕</button>`;
+    el.querySelector("[data-ss='retry']").onclick = () => mixSync(S.pid).catch(() => {});
+    el.querySelector("[data-ss='close']").onclick = () => { RCV.shut = true; el.remove(); };
     document.body.appendChild(el);
   }
-  el.querySelector(".ss-text").textContent = msg || "Зміни не збережено — повторюю. Вони вже записані в резервну копію й не загубляться.";
+  el.querySelector(".ss-text").textContent = msg || tr("Зміни не збережено — повторюю. Вони вже записані в резервну копію й не загубляться.");
 }
 async function mixSync(pid, strict) {
   if (!pid || pid !== S.pid || !S.mix) return;
@@ -90,7 +93,7 @@ async function mixSync(pid, strict) {
     await recDelIfOlder(pid, t);
   } catch (e) {
     recDraftNow();
-    recState(true);
+    recState(true, e && e.message ? `${tr("Зміни не збережено")} (${e.message}) — ${tr("повторюю. Вони вже записані в резервну копію й не загубляться.")}` : null);
     RCV.retryT = setTimeout(() => mixSync(pid).catch(() => {}), RCV.wait);
     RCV.wait = Math.min(30000, RCV.wait * 2);
     if (strict) throw new Error("Не вдалося зберегти зміни проєкту. Спробуйте ще раз за мить.");

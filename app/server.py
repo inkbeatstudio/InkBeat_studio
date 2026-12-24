@@ -2059,16 +2059,24 @@ def arrange_sound_needs():
     preset = str(data.get("preset") or "")[:120]
     names = {(p["id"], i["id"]): i["name"] for p in CT.manifest()["packs"] for i in p["instruments"]}
     sizes = {(p["id"], i["id"]): i.get("size", 0) for p in CT.manifest()["packs"] for i in p["instruments"]}
-    if preset:
-        prof = APR.get(APR.match(None, preset))
+    def genre_items(prof):
         plan = AD.sound_plan(prof, [r for r in prof["inst"] if r != "fx"], alts=True)
-        items = {(it["pack"], it["inst"]) for x in plan for it in x["items"]}
+        return {(it["pack"], it["inst"]) for x in plan for it in x["items"]}
+
+    every = set(AD.CORE_SOUNDS)
+    for pr in APR.PROFILES.values():
+        every |= genre_items(pr)
+    if data.get("all"):
+        items = every
+    elif preset:
+        items = genre_items(APR.get(APR.match(None, preset)))
     else:
         items = set(AD.CORE_SOUNDS)
+    rest = [x for x in every if not AD._installed(*x)]
     old = {x for x in items if AD._installed(*x) and CT.outdated(x[0])}
     need = sorted(x for x in items if not AD._installed(*x) or x in old)
     return jsonify({"genre": preset, "total": len(items), "need": [{"pack": p, "inst": i, "name": names.get((p, i), i), "size": sizes.get((p, i), 0), "update": (p, i) in old} for p, i in need],
-                    "size": sum(sizes.get(x, 0) for x in need)})
+                    "size": sum(sizes.get(x, 0) for x in need), "all_size": sum(sizes.get(x, 0) for x in rest), "all_count": len(rest)})
 
 
 def _arr_req(data: dict) -> dict:
@@ -2155,7 +2163,11 @@ def arrange_generate():
                 progress(base + 0.15 / n, pre + "Партії готові, перевіряю ноти…")
                 if data.get("auto_balance") is False:
                     spec["auto_balance"] = False
-                res = AD.commit(spec, lambda f, m=None: progress(base + (0.15 + 0.85 * f) / n, pre + (m or "")))
+                if data.get("fetch_sounds", True) is not False:
+                    got = AD.ensure_sounds(spec, lambda f, m=None, b=base, p=pre: progress(b + (0.15 + 0.1 * f) / n, p + (m or "")))
+                    if got:
+                        spec["provenance"]["fallbacks"] = list(spec["provenance"].get("fallbacks") or []) + got
+                res = AD.commit(spec, lambda f, m=None: progress(base + (0.25 + 0.75 * f) / n, pre + (m or "")))
                 sel = spec.get("selection") or {}
                 res.update(title=spec["title"], seed=spec["seed"], genre=spec["genre_name"], bpm=spec["bpm"], key=spec["key"]["name"], seconds=spec["actual_seconds"],
                            candidates=len(sel.get("candidates") or []), hook=sel.get("hook"), novelty=sel.get("novelty"), heard=len(sel.get("audio") or []))
@@ -2216,7 +2228,11 @@ def arrange_reference():
             progress(0.05, "Пишу нові партії за планом зразка…")
             spec = AR.generate_best(req, pool, None, progress=lambda f, m: progress(0.05 + 0.1 * f, m))
             progress(0.15, "Партії готові, перевіряю ноти…")
-            res = AD.commit(spec, lambda f, m=None: progress(0.15 + 0.85 * f, m or ""))
+            if data.get("fetch_sounds", True) is not False:
+                got = AD.ensure_sounds(spec, lambda f, m=None: progress(0.15 + 0.1 * f, m or ""))
+                if got:
+                    spec["provenance"]["fallbacks"] = list(spec["provenance"].get("fallbacks") or []) + got
+            res = AD.commit(spec, lambda f, m=None: progress(0.25 + 0.75 * f, m or ""))
             NV.remember([spec["signature"]])
             res.update(title=spec["title"], seed=spec["seed"], genre=spec["genre_name"], bpm=spec["bpm"], key=spec["key"]["name"], seconds=spec["actual_seconds"])
             progress(1.0, "Готово")
@@ -2283,7 +2299,11 @@ def songbuilder_generate():
             progress(0.4, "Мелодія для голосу готова, створюю проєкт…")
             if data.get("auto_balance") is False:
                 spec["auto_balance"] = False
-            res = AD.commit(spec, lambda f, m=None: progress(0.4 + 0.6 * f, m or ""))
+            if data.get("fetch_sounds", True) is not False:
+                got = AD.ensure_sounds(spec, lambda f, m=None: progress(0.4 + 0.1 * f, m or ""))
+                if got:
+                    spec["provenance"]["fallbacks"] = list(spec["provenance"].get("fallbacks") or []) + got
+            res = AD.commit(spec, lambda f, m=None: progress(0.5 + 0.5 * f, m or ""))
             res.update(title=spec["title"], seed=spec["seed"], genre=spec["genre_name"], bpm=spec["bpm"], key=spec["key"]["name"], seconds=spec["actual_seconds"],
                        syllables=len(next(iter(spec["syl"].values()))))
             progress(1.0, "Готово")

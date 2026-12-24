@@ -453,11 +453,10 @@ function openDoctor() {
   $("#doc-go", m).onclick = () => run(true);
 }
 
-async function docAfterCreate() {
+async function docAfterCreate(progress) {
   if (UIP.docAuto === false || !S.mix || !S.mix.arr) return;
-  const t = toast(tr("Перевіряю звучання нового проєкту…"));
   try {
-    const r = await docRun({ fix: true });
+    const r = await docRun({ fix: true, progress: progress || (() => {}) });
     if (!r) return;
     r.pid = S.pid;
     const n = r.items.filter((x) => x.status === "fixed").length;

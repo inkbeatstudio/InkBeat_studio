@@ -66,7 +66,7 @@ def plan_from_spec(spec: dict, work_dir: Path, sr: int = SR) -> tuple[dict, list
     reasons: list = []
     tracks = []
     for t in spec["tracks"]:
-        inst, _ = AD.resolve_instrument(work_dir, t["instrument_ref"], t["role"], reasons, spec.get("sound") or "best")
+        inst, _ = AD.resolve_instrument(work_dir, t["instrument_ref"], t["role"], reasons, spec.get("sound") or "best", recorded_kit=False)
         notes = [[n["start_tick"] / ppq, n["duration_tick"] / ppq, n["pitch"], n["velocity"]] for n in t["notes"]]
         extra = {}
         if inst.get("type") == "synth":

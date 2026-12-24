@@ -1122,6 +1122,11 @@ function scheduleClips(ctx, t, buf, dest, P0, when0, sources, clips) {
 }
 function play() {
   if (!S.B) return;
+  if (typeof ARP !== "undefined" && ARP.busy) {
+    ARP.play = true;
+    toast(tr("Ще доводжу звучання. Пісня заграє з початку, щойно все буде готово."));
+    return;
+  }
   const A = ensureCtx();
   A.ctx.resume();
   if (!A.master) rebuildStrips();

@@ -737,9 +737,9 @@ document.addEventListener("keydown", (e) => {
   }
 });
 S.frozen = S.frozen || {};
-async function freezeTrack(t) {
+async function freezeTrack(t, quiet) {
   const A = ensureCtx(), SR = A.ctx.sampleRate, P = period(), len = Math.ceil((arrEnd() * P + 2) * SR);
-  toast(`Заморожую «${t.name}»…`);
+  if (!quiet) toast(`Заморожую «${t.name}»…`);
   const ctx = new OfflineAudioContext(2, len, SR);
   await DSP.ensureWorklets(ctx);
   await loadInstrumentBuffers();
@@ -762,7 +762,7 @@ async function freezeTrack(t) {
   rebuildStrips();
   renderHeads();
   renderDock();
-  toast(`«${t.name}» заморожено: ефекти й інструмент більше не навантажують процесор. Щоб змінити — «Розморозити».`);
+  if (!quiet) toast(`«${t.name}» заморожено: ефекти й інструмент більше не навантажують процесор. Щоб змінити — «Розморозити».`);
 }
 function unfreezeTrack(t) {
   delete S.frozen[t.id];

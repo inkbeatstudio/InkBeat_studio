@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -181,7 +182,7 @@ def sound_plan(prof: dict, roles: list[str], alts: bool = False) -> list[dict]:
     return out
 
 
-def resolve_instrument(pdir: Path, ref: dict, role: str, reasons: list, quality: str = "best") -> tuple[dict, int]:
+def resolve_instrument(pdir: Path, ref: dict, role: str, reasons: list, quality: str = "best", recorded_kit: bool = True) -> tuple[dict, int]:
     eng = ref.get("engine")
     if quality != "light" and eng in ("gm", "gmkit", "kit"):
         try:
@@ -216,7 +217,9 @@ def resolve_instrument(pdir: Path, ref: dict, role: str, reasons: list, quality:
         pk = ref.get("pk")
         if pk and _pk_ready(pk):
             return {"type": "drums", "kit": "pk:" + pk, "pads": {}}, 0
-        if ref.get("gm_kit") is not None and ref.get("kit") in ("acoustic", "rock"):
+        if ref.get("gm_kit") is not None and (ref.get("kit") in ("acoustic", "rock") or (quality != "light" and recorded_kit)):
+            if pk and ref.get("kit") not in ("acoustic", "rock"):
+                reasons.append(f"{K.ROLE_NAMES.get(role, role)}: жанровий набір «{pk}» ще не готовий, звучить записаний набір драм-машини")
             return resolve_instrument(pdir, {"engine": "gmkit", "program": ref["gm_kit"], "name": "GM"}, role, reasons, quality)
         kit = ref.get("kit") if ref.get("kit") in KIT_SYN else "808"
         if pk:
@@ -224,6 +227,65 @@ def resolve_instrument(pdir: Path, ref: dict, role: str, reasons: list, quality:
         return {"type": "drums", "kit": kit, "pads": {}}, 0
     reasons.append(f"{role}: невідомий тип інструмента, використано синтезатор")
     return {"type": "synth", "preset": FALLBACK_SYNTH.get(role, "Плак"), "params": None}, ROLE_PROGRAM.get(role, 0)
+
+
+def sound_needs(spec: dict) -> dict:
+    kits, packs = [], {}
+    if spec.get("sound") == "light":
+        return {"kits": kits, "packs": packs}
+    for t in spec.get("tracks") or []:
+        ref = t.get("instrument_ref") or {}
+        if ref.get("engine") == "kit" and ref.get("pk") and ref["pk"] not in kits and not _pk_ready(ref["pk"]):
+            kits.append(ref["pk"])
+        ch = pack_choices(ref, t.get("role") or "")
+        if not ch or any(all(_installed(p, i) for p, i in g) for g in ch):
+            continue
+        for p, i in ch[0]:
+            if not _installed(p, i):
+                packs.setdefault(p, [])
+                if i not in packs[p]:
+                    packs[p].append(i)
+    return {"kits": kits, "packs": packs}
+
+
+def _cancelled(e: BaseException) -> bool:
+    return type(e).__name__ == "JobCancelled" or str(e) == "Скасовано."
+
+
+def ensure_sounds(spec: dict, progress=None, cancel=None) -> list:
+    from .. import content as CT, genrebank as GB
+
+    say = progress or (lambda f, m=None: None)
+    if os.environ.get("INKBEAT_NO_FETCH"):
+        return []
+    need = sound_needs(spec)
+    notes = []
+    steps = len(need["kits"]) + len(need["packs"])
+    if not steps:
+        return notes
+    names = {p["id"]: p["name"] for p in CT.manifest()["packs"]}
+    k = 0
+    for gid in need["kits"]:
+        say(k / steps, "Готую набір ударних для жанру…")
+        try:
+            GB.build(gid, progress=lambda f, a=k: say((a + f) / steps, "Готую набір ударних для жанру…"))
+        except Exception as e:
+            if _cancelled(e):
+                raise
+            notes.append(f"Набір ударних «{gid}» не вдалося підготувати: {e}")
+        k += 1
+    for p, insts in need["packs"].items():
+        label = f"Завантажую записані інструменти: {names.get(p, p)} ({k + 1}/{steps})…"
+        say(k / steps, label)
+        try:
+            CT.install(p, progress=lambda f, a=k, m=label: say((a + f) / steps, m), cancel=cancel, only=insts)
+        except Exception as e:
+            if _cancelled(e) or (cancel and cancel()):
+                raise
+            notes.append(f"«{names.get(p, p)}» не завантажено ({e}). Звучить вбудований інструмент; спробуйте ще раз, коли буде інтернет.")
+        k += 1
+    say(1.0, "Звуки готові")
+    return notes
 
 
 def _fx(lst: list, ids: dict | None = None) -> list:

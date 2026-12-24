@@ -151,19 +151,29 @@ async function homeSoundsRefresh() {
     return;
   }
   if (seq !== HMS.seq || HMS.busy) return;
+  const allBtn = r.all_count ? `<button class="btn sm ghost" data-k="snd-all" data-hint="${escapeHtml(tr("Завантажити записані інструменти й ударні для всіх жанрів одразу. Далі будь-який жанр створюється без очікування і без інтернету"))}">${escapeHtml(tr("Усі жанри"))} (${Math.max(1, Math.round(r.all_size / 1048576))} ${escapeHtml(tr("МБ"))})</button>` : "";
+  const bindAll = () => {
+    const b = box.querySelector("[data-k='snd-all']");
+    if (b) b.onclick = async () => {
+      const a = await api.post("/api/arrange/sound_needs", { all: true }).catch(() => null);
+      if (a && a.need && a.need.length) homeInstallSounds(a.need);
+    };
+  };
   if (!r.need || !r.need.length) {
-    box.hidden = true;
-    box.innerHTML = "";
+    box.hidden = !allBtn;
+    box.innerHTML = allBtn ? `<span>${escapeHtml(tr("Для цього жанру все вже встановлено. Можна одразу завантажити звуки й для решти жанрів"))}</span>${allBtn}<span class="muted" id="hm-snd-st"></span>` : "";
+    bindAll();
     return;
   }
   const mb = Math.max(1, Math.round(r.size / 1048576));
   const names = r.need.slice(0, 4).map((x) => escapeHtml(tr(x.name))).join(", ") + (r.need.length > 4 ? "…" : "");
   box.hidden = false;
   const upd = r.need.every((x) => x.update);
-  const head = upd ? "Для встановлених ударних є оновлення: кожен удар звучить трохи інакше, як у живого барабанщика" : genre ? "Для цього жанру є записані живі інструменти, кращі за вбудовані" : "Записані живі інструменти звучать краще за вбудовані";
+  const head = upd ? "Для встановлених ударних є оновлення: кожен удар звучить трохи інакше, як у живого барабанщика" : genre ? "Для цього жанру є записані живі інструменти. Вони завантажаться самі, коли натиснете «Створити», або встановіть їх зараз" : "Записані живі інструменти звучать краще за вбудовані й завантажуються самі під час створення";
   box.innerHTML = `<span>${escapeHtml(tr(head))}: ${names}</span>
-    <button class="btn sm" data-k="snd-go" data-hint="${escapeHtml(tr("Звуки завантажуються один раз із відкритих бібліотек (вільні ліцензії) і далі працюють без інтернету в усіх проєктах. Їх можна видалити в «Браузері звуків» → «Мої пакети»"))}">${escapeHtml(tr(upd ? "Оновити" : "Встановити"))} (${mb} ${escapeHtml(tr("МБ"))})</button><span class="muted" id="hm-snd-st"></span>`;
+    <button class="btn sm" data-k="snd-go" data-hint="${escapeHtml(tr("Звуки завантажуються один раз із відкритих бібліотек (вільні ліцензії) і далі працюють без інтернету в усіх проєктах. Їх можна видалити в «Браузері звуків» → «Мої пакети»"))}">${escapeHtml(tr(upd ? "Оновити" : "Встановити"))} (${mb} ${escapeHtml(tr("МБ"))})</button>${allBtn}<span class="muted" id="hm-snd-st"></span>`;
   box.querySelector("[data-k='snd-go']").onclick = () => homeInstallSounds(r.need);
+  bindAll();
 }
 async function homeInstallSounds(need) {
   if (HMS.busy) return;
@@ -222,6 +232,8 @@ async function homeRunArrange(req, url = "/api/arrange/generate") {
     const prev = HMJ.last;
     HMJ.last = { req, pid: p.pid, title: p.title, info: p, prev: prev && prev.req === req ? prev.pid : null };
     await arrOpen(p.pid, null, null);
+    const miss = (p.fallbacks || []).filter((x) => /не завантажено|не вдалося підготувати/.test(x));
+    if (miss.length) toast(miss.map(tr).join(" "), true);
     if (typeof postCreateBar === "function") postCreateBar();
   } catch (e) {
     toast(e.message, true);

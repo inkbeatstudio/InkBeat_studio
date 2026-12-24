@@ -5,6 +5,7 @@ import tempfile
 from pathlib import Path
 
 os.environ.setdefault("INKBEAT_NO_APP_HOME", "1")
+os.environ.setdefault("INKBEAT_NO_FETCH", "1")
 
 PREFIXES = ("inkbeat_core_", "inkbeat_hear_", "inkbeat_models_", "inkbeat_create_", "inkbeat_extra_", "inkbeat_fx_")
 

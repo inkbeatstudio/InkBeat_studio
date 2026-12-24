@@ -201,15 +201,44 @@ async function arrGo(st, m, surprise = false) {
   }
 }
 
+const ARP = { busy: false, play: false, heavy: false };
+function arrPrepBar(f, text) {
+  let el = $("#arp-bar");
+  if (f === null) { if (el) el.remove(); return; }
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "arp-bar";
+    el.className = "pc-bar arp-bar";
+    el.innerHTML = `<b></b><div class="hm-bar"><i></i></div><span class="small muted"></span>`;
+    document.body.appendChild(el);
+  }
+  el.querySelector("b").textContent = tr("Доводжу звучання");
+  el.querySelector("i").style.width = Math.round(Math.max(0.03, Math.min(1, f)) * 100) + "%";
+  el.querySelector("span").textContent = tr(text || "") + " " + Math.round(f * 100) + "%";
+}
 async function arrOpen(pid, m, st) {
   if (m) m.hidden = true;
   await openProject(pid);
   const voc = st && st.arr && st.arr.vocal;
-  setTimeout(async () => {
+  ARP.busy = true;
+  ARP.play = false;
+  try {
+    arrPrepBar(0.02, "Завантажую звуки інструментів…");
+    await loadInstrumentBuffers().catch((e) => console.warn(e));
+    arrPrepBar(0.2, "Вирівнюю гучність партій…");
     await arrAutoGain().catch((e) => console.warn(e));
-    if (typeof docAfterCreate === "function") await docAfterCreate();
-    if (voc) openArrVocal({ prompt: st.prompt, lang: st.lang });
-  }, 300);
+    if (typeof docAfterCreate === "function") await docAfterCreate((f, t) => arrPrepBar(0.4 + 0.5 * f, t));
+    if (ARP.heavy) {
+      arrPrepBar(0.92, "Заморожую синтезатори в готовий звук, щоб відтворення не переривалося…");
+      await arrLighten((f) => arrPrepBar(0.92 + 0.07 * f, "Заморожую синтезатори в готовий звук, щоб відтворення не переривалося…")).catch((e) => console.warn(e));
+    }
+  } finally {
+    ARP.heavy = false;
+    ARP.busy = false;
+    arrPrepBar(null);
+  }
+  if (ARP.play) { ARP.play = false; seek(0); play(); }
+  if (voc) openArrVocal({ prompt: st.prompt, lang: st.lang });
 }
 
 const ARG_REF = {
@@ -494,11 +523,11 @@ function openArrMixRef() {
   };
 }
 
-async function arrLighten() {
+async function arrLighten(prog) {
   if (!S.mix || typeof freezeTrack !== "function") return;
   const list = tracksAll().filter((t) => { const m = mt(t.id); return m && !m.mute && m.inst && m.inst.type === "synth" && !(S.frozen && S.frozen[t.id]); });
   if (!list.length) return toast(tr("Синтезаторних партій, які варто заморозити, немає."));
-  for (const t of list) await freezeTrack(t);
+  for (let i = 0; i < list.length; i++) { if (prog) prog(i / list.length, list[i].name); await freezeTrack(list[i], !!prog); }
   toast(`${tr("Заморожено партій")}: ${list.length}. ${tr("Щоб змінити звук партії — меню ⋯ доріжки → «Розморозити».")}`);
 }
 
@@ -626,7 +655,8 @@ async function arrAutoGain(force) {
   try { mref = await arrMixRef(); } catch (e) { console.warn(e); }
   toast(tr("Гучність партій вирівняно: кожну партію виміряно окремо й зведено за жанровим балансом.") + (mref ? ` ${tr("Тембр і гучність підігнано під жанр")}: ${mref.lufs.toFixed(1)} LUFS.` : ""));
   const synths = tracksAll().filter((t) => mt(t.id) && mt(t.id).inst && mt(t.id).inst.type === "synth").length;
-  if (synths && (load > 0.45 || (navigator.hardwareConcurrency || 8) <= 4)) {
+  if (synths && (load > 0.35 || (navigator.hardwareConcurrency || 8) <= 4) && ARP.busy) ARP.heavy = true;
+  else if (synths && (load > 0.45 || (navigator.hardwareConcurrency || 8) <= 4)) {
     toast(tr("Процесор може не встигати відтворювати всі синтезатори одночасно. Заморозити їх у готовий звук? Ноти залишаться, розморозити можна будь-коли."), false, [tr("Заморозити"), () => arrLighten()]);
   }
 }
