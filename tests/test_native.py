@@ -513,8 +513,9 @@ def test_player_starts_after_many_restarts_and_stops_on_failure(tmp_path, monkey
 def test_player_exits_when_the_app_is_gone(tmp_path):
     import time
 
-    p = _binary().parent / ("inkbeat-play.exe" if os.name == "nt" else "inkbeat-play")
-    if not p.exists():
+    b = _binary()
+    p = b.parent / ("inkbeat-play.exe" if os.name == "nt" else "inkbeat-play") if b else None
+    if p is None or not p.exists():
         pytest.skip("програвач не зібрано")
     proc = subprocess.Popen([str(p), "--backend", "null", "--sr", "44100"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     time.sleep(0.3)
