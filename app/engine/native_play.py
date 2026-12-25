@@ -14,6 +14,7 @@ from . import native_render as NR
 
 
 START_TIMEOUT = 30.0
+STAGES = {"plan": "reading the plan", "samples": "loading samples", "render": "first blocks", "buffer": "filling the buffer", "device": "starting the audio device"}
 
 
 def binary() -> Path | None:
@@ -42,6 +43,7 @@ class Player:
         self.device: dict = {}
         self.plan_dir = Path(tempfile.mkdtemp(prefix="inkbeat_play_"))
         self.seq = 0
+        self.stage = ""
 
     def _push(self, ev: dict) -> None:
         self.events.append(ev)
@@ -72,7 +74,9 @@ class Player:
                     self.state = dict(ev, playing=True, ended=False, beat=ev.get("from", 0), underruns=0)
                 elif kind == "device":
                     self.device = ev
-                if kind not in ("pos",):
+                elif kind == "stage":
+                    self.stage = str(ev.get("stage") or "")
+                if kind not in ("pos", "stage"):
                     self._push(ev)
                 self.cv.notify_all()
         with self.cv:
@@ -133,12 +137,13 @@ class Player:
             pf = self.plan_dir / f"plan{self.seq % 2}.json"
             pf.write_text(json.dumps(NR.prepare(dict(plan, full_audio=True), project_dir)), encoding="utf-8")
             mark = self._mark()
+            self.stage = ""
             self._send({"cmd": "load", "plan": str(pf), "library": str(library)})
             self._send({"cmd": "play", "from": float(from_beat)})
             ev = self._wait({"playing", "error", "exit"}, START_TIMEOUT, mark)
             if not ev:
                 self.close()
-                raise RuntimeError("native player did not start")
+                raise RuntimeError(f"native player did not start: {STAGES.get(self.stage, self.stage or '—')}, {START_TIMEOUT:.0f} s")
             if ev.get("ev") != "playing":
                 self.close()
                 raise RuntimeError(ev.get("error") or "native player stopped")

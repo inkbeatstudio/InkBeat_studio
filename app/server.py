@@ -3640,6 +3640,31 @@ def update_install():
     return _job_thread(UPD.install)
 
 
+UI_STATE = Path.home() / ".inkbeat" / "ui.json"
+
+
+@app.get("/api/ui_state")
+def ui_state_get():
+    from .engine.jsonio import read_json
+
+    d = read_json(UI_STATE, None)
+    return jsonify(d if isinstance(d, dict) and isinstance(d.get("keys"), dict) else {"stamp": 0, "keys": {}})
+
+
+@app.post("/api/ui_state")
+def ui_state_set():
+    from .engine.jsonio import write_json
+
+    data = request.get_json(force=True, silent=True) or {}
+    keys = data.get("keys")
+    if not isinstance(keys, dict):
+        return jsonify({"error": "Неправильні налаштування."}), 400
+    clean = {str(k): v for k, v in keys.items() if str(k).startswith("inkbeat.") and isinstance(v, str) and len(v) < 400000}
+    UI_STATE.parent.mkdir(parents=True, exist_ok=True)
+    write_json(UI_STATE, {"stamp": float(data.get("stamp") or 0), "keys": clean})
+    return jsonify({"ok": True})
+
+
 @app.get("/api/integrity")
 def integrity_check():
     from .engine import integrity

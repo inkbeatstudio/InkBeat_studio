@@ -11,6 +11,8 @@
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <cstdlib>
+#include <deque>
 #include <filesystem>
 #include <iostream>
 #include <map>
@@ -83,6 +85,7 @@ public:
     bool load(const fs::path& plan, const fs::path& library) {
         std::lock_guard<std::recursive_mutex> lk(state_);
         stop();
+        stage("plan");
         project_ = std::make_unique<inkbeat::Project>(inkbeat::loadPlan(plan));
         library_ = library;
         mix_.clear();
@@ -145,6 +148,7 @@ public:
         opt.sampleRate = rate_;
         opt.fromBeat = fromBeat > 0 ? fromBeat : 0;
         opt.libraryDir = library_;
+        stage("samples");
         report_ = std::make_unique<inkbeat::RenderReport>();
         engine_ = std::make_unique<inkbeat::StreamEngine>(*project_, opt, *report_);
         for (const auto& [id, m] : mix_) engine_->setTrackMix(id, m.vol, m.pan, m.mute, m.solo);
@@ -156,15 +160,18 @@ public:
         ended_ = false;
         underruns_ = 0;
         played_ = 0;
+        stage("render");
         while (engine_->queued() < 4 && engine_->produce()) {
         }
         std::vector<std::string> warnings = project_->warnings;
         warnings.insert(warnings.end(), report_->warnings.begin(), report_->warnings.end());
         threadA_ = std::thread([this] { loopA(); });
         threadB_ = std::thread([this] { loopB(); });
+        stage("buffer");
         const size_t target = targetFrames();
         while (ring_->avail() < target && !finishedB_) std::this_thread::sleep_for(std::chrono::milliseconds(1));
         playing_ = true;
+        stage("device");
         const double startup = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
         if (capture_) {
             threadC_ = std::thread([this] { loopCapture(); });
@@ -237,6 +244,8 @@ public:
     }
 
 private:
+    static void stage(const char* name) { emit({{"ev", "stage"}, {"stage", name}}); }
+
     size_t targetFrames() const { return static_cast<size_t>(rate_ * 0.3); }
 
     void loopA() {
@@ -363,8 +372,34 @@ int main(int argc, char** argv) {
             std::this_thread::sleep_for(std::chrono::milliseconds(40));
         }
     });
-    std::string line;
-    while (!quit && std::getline(std::cin, line)) {
+    std::mutex qm;
+    std::condition_variable qv;
+    std::deque<std::string> lines;
+    bool eof = false;
+    std::thread([&] {
+        std::string s;
+        while (std::getline(std::cin, s)) {
+            std::lock_guard<std::mutex> lk(qm);
+            lines.push_back(s);
+            qv.notify_one();
+        }
+        {
+            std::lock_guard<std::mutex> lk(qm);
+            eof = true;
+            qv.notify_one();
+        }
+        std::this_thread::sleep_for(std::chrono::seconds(3));
+        std::_Exit(0);
+    }).detach();
+    while (!quit) {
+        std::string line;
+        {
+            std::unique_lock<std::mutex> lk(qm);
+            qv.wait(lk, [&] { return eof || !lines.empty(); });
+            if (lines.empty()) break;
+            line = std::move(lines.front());
+            lines.pop_front();
+        }
         if (line.empty()) continue;
         json j;
         try {
@@ -391,5 +426,5 @@ int main(int argc, char** argv) {
     player.stop();
     player.closeDevice();
     emit({{"ev", "bye"}});
-    return 0;
+    std::_Exit(0);
 }

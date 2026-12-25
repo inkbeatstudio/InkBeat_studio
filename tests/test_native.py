@@ -508,3 +508,16 @@ def test_player_starts_after_many_restarts_and_stops_on_failure(tmp_path, monkey
     with pytest.raises(RuntimeError):
         p.play({}, tmp_path, 0, 44100, tmp_path)
     assert closed == [1]
+
+
+def test_player_exits_when_the_app_is_gone(tmp_path):
+    import time
+
+    p = _binary().parent / ("inkbeat-play.exe" if os.name == "nt" else "inkbeat-play")
+    if not p.exists():
+        pytest.skip("програвач не зібрано")
+    proc = subprocess.Popen([str(p), "--backend", "null", "--sr", "44100"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    time.sleep(0.3)
+    assert proc.poll() is None
+    proc.stdin.close()
+    assert proc.wait(timeout=6) == 0

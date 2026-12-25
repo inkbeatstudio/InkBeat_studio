@@ -206,6 +206,71 @@ def _extract(z: zipfile.ZipFile, dest: Path) -> list[str]:
     return names
 
 
+OLD = ".old-"
+LAST = ("app/engine/project.py", "app/manifest.json")
+
+
+def _same(a: Path, b: Path) -> bool:
+    try:
+        return a.stat().st_size == b.stat().st_size and a.read_bytes() == b.read_bytes()
+    except OSError:
+        return False
+
+
+def _put(src: Path, dst: Path, tries: int = 8) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    new = dst.with_name(dst.name + ".new-" + uuid.uuid4().hex[:6])
+    try:
+        shutil.copy2(src, new)
+        for k in range(tries):
+            try:
+                os.replace(new, dst)
+                return
+            except PermissionError:
+                aside = dst.with_name(dst.name + OLD + uuid.uuid4().hex[:6])
+                try:
+                    os.rename(dst, aside)
+                except OSError:
+                    if k == tries - 1:
+                        raise
+                    time.sleep(0.25 * (k + 1))
+        os.replace(new, dst)
+    finally:
+        new.unlink(missing_ok=True)
+
+
+def sweep(root: Path = ROOT) -> int:
+    n = 0
+    for f in (root / "app").rglob("*" + OLD + "*"):
+        try:
+            f.unlink()
+            n += 1
+        except OSError:
+            pass
+    return n
+
+
+def _release_files() -> None:
+    m = sys.modules.get("app.engine.native_play")
+    if m is not None:
+        try:
+            m.PLAYER.close()
+        except Exception:
+            pass
+
+
+def _undo(done: list, backup: Path) -> None:
+    for rel, had in reversed(done):
+        try:
+            if had:
+                if not _same(backup / rel, ROOT / rel):
+                    _put(backup / rel, ROOT / rel, 3)
+            else:
+                (ROOT / rel).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def apply_zip(zpath: Path, progress=None) -> dict:
     tmp = TMP / ("upd-" + uuid.uuid4().hex[:8])
     tmp.mkdir(parents=True, exist_ok=True)
@@ -227,17 +292,27 @@ def apply_zip(zpath: Path, progress=None) -> dict:
         backup = ROOT / ".backup"
         if backup.exists():
             shutil.rmtree(backup, ignore_errors=True)
-        backup.mkdir()
-        for i, f in enumerate(files):
-            rel = f.relative_to(src)
-            dst = ROOT / rel
-            if dst.exists():
-                (backup / rel).parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(dst, backup / rel)
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(f, dst)
-            if progress and i % 20 == 0:
-                progress(0.1 + 0.6 * i / max(1, len(files)))
+        backup.mkdir(exist_ok=True)
+        order = {p: i + 1 for i, p in enumerate(LAST)}
+        files.sort(key=lambda f: order.get(f.relative_to(src).as_posix(), 0))
+        _release_files()
+        done = []
+        try:
+            for i, f in enumerate(files):
+                rel = f.relative_to(src)
+                dst = ROOT / rel
+                if not _same(f, dst):
+                    had = dst.exists()
+                    if had:
+                        (backup / rel).parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(dst, backup / rel)
+                    done.append((rel, had))
+                    _put(f, dst)
+                if progress and i % 20 == 0:
+                    progress(0.1 + 0.6 * i / max(1, len(files)))
+        except OSError as e:
+            _undo(done, backup)
+            raise RuntimeError(f"Не вдалося замінити файл {getattr(e, 'filename', None) or ''}: його тримає інша програма або антивірус. Попередню версію збережено. Перезавантажте комп'ютер і запустіть InkBeat ще раз.") from e
         pip_log = ""
         if new_req.strip() != old_req.strip():
             if progress:
@@ -334,6 +409,10 @@ def startup(stage=None) -> dict | None:
                 stage(text)
 
     TIMEOUT["v"] = 8.0
+    try:
+        sweep()
+    except OSError:
+        pass
     try:
         info = check(force=True)
         if not info.get("available"):
