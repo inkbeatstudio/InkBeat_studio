@@ -476,3 +476,35 @@ def test_native_player_reports_levels(monkeypatch):
         assert lv["tracks"]["lead"] == 0 and lv["master"] < 0.01
     finally:
         NP.PLAYER.close()
+
+
+def test_player_starts_after_many_restarts_and_stops_on_failure(tmp_path, monkeypatch):
+    from app.engine import native_play as NP
+
+    p = NP.Player()
+
+    class Proc:
+        def poll(self):
+            return None
+
+    p.proc = Proc()
+    monkeypatch.setattr(p, "_ensure", lambda sr, capture=None: None)
+    monkeypatch.setattr(NP.NR, "prepare", lambda plan, d: plan)
+    monkeypatch.setattr(NP, "START_TIMEOUT", 0.2)
+
+    def send(cmd):
+        if cmd["cmd"] == "play":
+            with p.cv:
+                for ev in ("stopped", "loaded", "playing"):
+                    p._push({"ev": ev, "n": cmd["from"]})
+                p.cv.notify_all()
+
+    monkeypatch.setattr(p, "_send", send)
+    for i in range(60):
+        assert p.play({}, tmp_path, i, 44100, tmp_path)["n"] == i
+    closed = []
+    monkeypatch.setattr(p, "_send", lambda cmd: None)
+    monkeypatch.setattr(p, "close", lambda: closed.append(1))
+    with pytest.raises(RuntimeError):
+        p.play({}, tmp_path, 0, 44100, tmp_path)
+    assert closed == [1]

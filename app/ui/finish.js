@@ -30,7 +30,7 @@ function thirdOctave(buf, maxSec = 60) {
       s += acc[k];
       n++;
     }
-    return 10 * Math.log10((n ? s / n : 0) + 1e-20);
+    return 10 * Math.log10((n ? s / n * (b - a) : 0) + 1e-20);
   });
   const mean = out.slice(6, 26).reduce((a, b) => a + b, 0) / 20;
   return out.map((v) => v - mean);

@@ -310,12 +310,23 @@ def uninstall(pid: str, iid: str | None = None) -> dict:
     return {"ok": True}
 
 
+def heal_envelopes(zones: list) -> int:
+    n = 0
+    for z in zones:
+        if float(1 if z.get("s") is None else z["s"]) <= 0.02 and float(z.get("d") or 0) + float(z.get("h") or 0) < 0.05:
+            z.update({"d": 0.0, "h": 0.0, "s": 1.0, "r": max(0.12, float(z.get("r") or 0))})
+            n += 1
+    return n
+
+
 def pack_zones(pid: str, iid: str) -> dict:
     outdated(pid)
     f = pack_dir(pid) / iid / "zones.json"
     if not f.exists():
         raise ValueError("Пакет ще не встановлено.")
-    return json.loads(f.read_text(encoding="utf-8"))
+    d = json.loads(f.read_text(encoding="utf-8"))
+    heal_envelopes(d.get("zones") or [])
+    return d
 
 
 def refresh_mix(mix: dict) -> int:
@@ -326,6 +337,7 @@ def refresh_mix(mix: dict) -> int:
         src = inst.get("src") if isinstance(inst, dict) else None
         if not isinstance(src, dict) or src.get("kind") != "pack" or not inst.get("zones"):
             continue
+        n += heal_envelopes(inst["zones"])
         key = (src.get("pack"), src.get("inst"))
         if key not in cache:
             try:

@@ -323,7 +323,7 @@ def plan_balance(spec: dict, loud: dict, crest: float | None = None) -> dict:
     new, pred = {}, {}
     for t in tracks:
         lv = loud[str(t["id"])]
-        want = BAL_REF + TARGET_DB.get(t["role"], -8.0)
+        want = BAL_REF + (spec.get("role_targets") or {}).get(t["role"], TARGET_DB.get(t["role"], -8.0))
         d = max(-BAL_MAX, min(BAL_MAX, want - lv))
         new[t["id"]] = t["mix"]["vol"] + d
         pred[t["id"]] = lv + d

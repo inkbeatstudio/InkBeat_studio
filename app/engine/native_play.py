@@ -13,6 +13,9 @@ from pathlib import Path
 from . import native_render as NR
 
 
+START_TIMEOUT = 30.0
+
+
 def binary() -> Path | None:
     env = os.environ.get("INKBEAT_NATIVE_PLAY_BIN")
     names = ["inkbeat-play.exe", "inkbeat-play"] if sys.platform == "win32" else ["inkbeat-play"]
@@ -34,13 +37,27 @@ class Player:
         self.lock = threading.Lock()
         self.cv = threading.Condition()
         self.events: list[dict] = []
+        self.dropped = 0
         self.state: dict = {"playing": False}
         self.device: dict = {}
         self.plan_dir = Path(tempfile.mkdtemp(prefix="inkbeat_play_"))
         self.seq = 0
 
+    def _push(self, ev: dict) -> None:
+        self.events.append(ev)
+        extra = len(self.events) - 50
+        if extra > 0:
+            del self.events[:extra]
+            self.dropped += extra
+
+    def _mark(self) -> int:
+        with self.cv:
+            return self.dropped + len(self.events)
+
     def _reader(self, proc: subprocess.Popen):
         for line in proc.stdout:
+            if proc is not self.proc:
+                continue
             try:
                 ev = json.loads(line)
             except ValueError:
@@ -56,12 +73,13 @@ class Player:
                 elif kind == "device":
                     self.device = ev
                 if kind not in ("pos",):
-                    self.events.append(ev)
-                    del self.events[:-50]
+                    self._push(ev)
                 self.cv.notify_all()
         with self.cv:
+            if proc is not self.proc:
+                return
             self.state = dict(self.state, playing=False)
-            self.events.append({"ev": "exit"})
+            self._push({"ev": "exit"})
             self.cv.notify_all()
 
     def _ensure(self, sr: int, capture: Path | None = None) -> None:
@@ -78,6 +96,7 @@ class Player:
         self.close()
         flags = 0x08000000 if sys.platform == "win32" else 0
         self.events = []
+        self.dropped = 0
         self.device = {}
         self.proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8", bufsize=1, creationflags=flags)
         self.args = args
@@ -99,7 +118,7 @@ class Player:
         end = time.monotonic() + timeout
         with self.cv:
             while True:
-                for ev in self.events[after:]:
+                for ev in self.events[max(0, after - self.dropped):]:
                     if ev.get("ev") in kinds:
                         return ev
                 left = end - time.monotonic()
@@ -113,22 +132,22 @@ class Player:
             self.seq += 1
             pf = self.plan_dir / f"plan{self.seq % 2}.json"
             pf.write_text(json.dumps(NR.prepare(dict(plan, full_audio=True), project_dir)), encoding="utf-8")
-            with self.cv:
-                mark = len(self.events)
+            mark = self._mark()
             self._send({"cmd": "load", "plan": str(pf), "library": str(library)})
             self._send({"cmd": "play", "from": float(from_beat)})
-            ev = self._wait({"playing", "error", "exit"}, 30.0, mark)
+            ev = self._wait({"playing", "error", "exit"}, START_TIMEOUT, mark)
             if not ev:
+                self.close()
                 raise RuntimeError("native player did not start")
             if ev.get("ev") != "playing":
+                self.close()
                 raise RuntimeError(ev.get("error") or "native player stopped")
             return ev
 
     def stop(self) -> dict:
         with self.lock:
             if self.proc and self.proc.poll() is None:
-                with self.cv:
-                    mark = len(self.events)
+                mark = self._mark()
                 self._send({"cmd": "stop"})
                 self._wait({"stopped", "exit"}, 3.0, mark)
             return self.status()

@@ -8,7 +8,7 @@ import numpy as np
 from . import project as P
 
 SR = 32000
-VERSION = 1
+VERSION = 2
 BANDS = [25.0 * 2 ** (k / 3) for k in range(28)]
 
 
@@ -52,7 +52,7 @@ def curve(y: np.ndarray, sr: int) -> list[float]:
     for f in BANDS:
         lo, hi = f / 2 ** (1 / 6), f * 2 ** (1 / 6)
         sel = (fr >= lo) & (fr < hi)
-        out.append(float(10 * np.log10(acc[sel].mean() + 1e-20)) if sel.any() else -120.0)
+        out.append(float(10 * np.log10(acc[sel].mean() * (hi - lo) + 1e-20)) if sel.any() else -120.0)
     ref = np.mean(out[6:26])
     return [round(v - ref, 2) for v in out]
 

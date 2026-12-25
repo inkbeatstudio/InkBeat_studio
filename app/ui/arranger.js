@@ -243,22 +243,24 @@ async function arrOpen(pid, m, st) {
 }
 
 const ARG_REF = {
-  pop: { lufs: -10.5, style: "neutral", c: [[25, -7], [40, 0], [60, 2.5], [100, 2.5], [200, 1], [400, 0], [1000, -1.5], [2500, -3.5], [5000, -5.5], [10000, -8], [16000, -12]] },
-  rnb: { lufs: -11, style: "warm", c: [[25, -5], [40, 1.5], [60, 3.5], [100, 3], [200, 1], [400, -0.5], [1000, -2], [2500, -4], [5000, -6], [10000, -8.5], [16000, -12.5]] },
-  rock: { lufs: -10.5, style: "neutral", c: [[25, -9], [40, -2], [60, 1.5], [100, 2], [200, 1.5], [400, 0.5], [1000, -1], [2500, -2.5], [5000, -4.5], [10000, -8], [16000, -13]] },
-  folk: { lufs: -13, style: "warm", c: [[25, -11], [40, -4], [60, -0.5], [100, 1], [200, 1.5], [400, 0.5], [1000, -1.5], [2500, -3.5], [5000, -5.5], [10000, -8.5], [16000, -13]] },
-  ballad: { lufs: -13.5, style: "warm", c: [[25, -10], [40, -3], [60, 0], [100, 1], [200, 1], [400, 0], [1000, -1.5], [2500, -3.5], [5000, -5.5], [10000, -8.5], [16000, -13]] },
-  cine: { lufs: -14, style: "wide", c: [[25, -6], [40, 0], [60, 1.5], [100, 1.5], [200, 1], [400, 0], [1000, -1.5], [2500, -3.5], [5000, -5.5], [10000, -8.5], [16000, -12.5]] },
-  lofi: { lufs: -12.5, style: "warm", c: [[25, -7], [40, 0], [60, 2.5], [100, 2.5], [200, 1.5], [400, 0.5], [1000, -1.5], [2500, -4.5], [5000, -7.5], [10000, -12], [16000, -18]] },
+  pop: { lufs: -10.5, style: "neutral", c: [[25, -5], [40, 2], [60, 4.5], [100, 4.5], [200, 2.5], [400, 1], [1000, -1.5], [2500, -4.5], [5000, -7], [10000, -10], [16000, -14.5]] },
+  rnb: { lufs: -11, style: "warm", c: [[25, -3], [40, 4], [60, 6], [100, 5], [200, 2.5], [400, 0.5], [1000, -2], [2500, -5], [5000, -7.5], [10000, -11], [16000, -15]] },
+  rock: { lufs: -10.5, style: "neutral", c: [[25, -7], [40, 0], [60, 4], [100, 4], [200, 3], [400, 1.5], [1000, -1], [2500, -3.5], [5000, -6], [10000, -10], [16000, -15.5]] },
+  folk: { lufs: -13, style: "warm", c: [[25, -7], [40, 0], [60, 3], [100, 5], [200, 4], [400, 2], [1000, -1.5], [2500, -5], [5000, -8], [10000, -12], [16000, -17.5]] },
+  ballad: { lufs: -13.5, style: "warm", c: [[25, -6], [40, 1], [60, 4], [100, 5], [200, 3.5], [400, 1.5], [1000, -1.5], [2500, -5], [5000, -8], [10000, -12], [16000, -17.5]] },
+  cine: { lufs: -14, style: "wide", c: [[25, -2.5], [40, 3.5], [60, 5], [100, 5], [200, 3.5], [400, 1.5], [1000, -1.5], [2500, -5], [5000, -8], [10000, -12], [16000, -16.5]] },
+  lofi: { lufs: -12.5, style: "warm", c: [[25, -6], [40, 1], [60, 4], [100, 4], [200, 2.5], [400, 1], [1000, -1.5], [2500, -5], [5000, -8.5], [10000, -13], [16000, -19.5]] },
   house: { lufs: -9, style: "dense", c: [[25, -4], [40, 2], [60, 4], [100, 3], [200, 0.5], [400, -0.5], [1000, -2], [2500, -4], [5000, -5.5], [10000, -7.5], [16000, -11]] },
   techno: { lufs: -9, style: "dense", c: [[25, -3], [40, 2.5], [60, 4], [100, 3], [200, 0.5], [400, -0.5], [1000, -2], [2500, -4], [5000, -5.5], [10000, -7.5], [16000, -11]] },
   trance: { lufs: -9, style: "wide", c: [[25, -4], [40, 2], [60, 3.5], [100, 2.5], [200, 0.5], [400, -0.5], [1000, -1.5], [2500, -3.5], [5000, -5], [10000, -7], [16000, -10.5]] },
-  trap: { lufs: -9.5, style: "dense", c: [[25, -1], [40, 4], [60, 5], [100, 3], [200, 0], [400, -1], [1000, -2.5], [2500, -4], [5000, -5.5], [10000, -7.5], [16000, -11]] },
+  trap: { lufs: -9.5, style: "dense", c: [[25, 0], [40, 5], [60, 6], [100, 4], [200, 0.5], [400, -0.5], [1000, -2.5], [2500, -4.5], [5000, -6], [10000, -8.5], [16000, -12]] },
   dnb: { lufs: -9, style: "dense", c: [[25, -3], [40, 3], [60, 4], [100, 2.5], [200, 0], [400, -1], [1000, -2], [2500, -3.5], [5000, -5], [10000, -7], [16000, -10.5]] },
   dubstep: { lufs: -8.5, style: "dense", c: [[25, -2], [40, 3.5], [60, 4.5], [100, 3], [200, 0.5], [400, -0.5], [1000, -1.5], [2500, -3], [5000, -4.5], [10000, -7], [16000, -10.5]] },
-  latin: { lufs: -10, style: "neutral", c: [[25, -4], [40, 2], [60, 4], [100, 3], [200, 0.5], [400, -0.5], [1000, -2], [2500, -3.5], [5000, -5.5], [10000, -8], [16000, -11.5]] },
-  afro: { lufs: -10.5, style: "warm", c: [[25, -5], [40, 1], [60, 3], [100, 3], [200, 1], [400, 0], [1000, -1.5], [2500, -3.5], [5000, -5.5], [10000, -8], [16000, -12]] },
+  latin: { lufs: -10, style: "neutral", c: [[25, -3], [40, 3], [60, 5], [100, 4], [200, 1], [400, 0], [1000, -2], [2500, -4], [5000, -6], [10000, -9], [16000, -12.5]] },
+  afro: { lufs: -10.5, style: "warm", c: [[25, -4], [40, 2], [60, 4], [100, 4], [200, 1.5], [400, 0.5], [1000, -1.5], [2500, -4], [5000, -6], [10000, -9], [16000, -13]] },
 };
+
+const ARG_PEAK_GAP = { perc: 8, fx: 6, counter: 5, pad: 5, arp: 5, chords: 3, lead: 2 };
 
 function arrRefCurve(arch) {
   const R = ARG_REF[arch] || ARG_REF.pop, c = R.c;
@@ -407,7 +409,7 @@ function arrBandPow(buf) {
     const a = fc / Math.pow(2, 1 / 6), b = fc * Math.pow(2, 1 / 6);
     let s = 0, n = 0;
     for (let k = Math.max(1, Math.floor(a * N / sr)); k <= Math.min(N / 2 - 1, Math.ceil(b * N / sr)); k++) { s += acc[k]; n++; }
-    return (n ? s / n : 0) / Math.max(1, fr) + 1e-20;
+    return (n ? s / n * (b - a) : 0) / Math.max(1, fr) + 1e-20;
   });
 }
 
@@ -416,7 +418,7 @@ function arrTonalFit(vols, vol0, spec, target, gens) {
   if (ids.length < 2) return {};
   const lo = 2, hi = THIRD.length - 1;
   const role = Object.fromEntries(gens.map((g) => [g.id, g.arr.role]));
-  const vr = (id) => role[id] === "drums" ? [-5, 3] : role[id] === "bass" ? [-10, 3] : role[id] === "fx" ? [-2, 2] : [-6, 6];
+  const vr = (id) => ({ drums: [-0.5, 2], bass: [-3, 1], fx: [-2, 1], perc: [-3, 0], counter: [-3, 0], pad: [-3, 2], lead: [-1, 3] })[role[id]] || [-3, 3];
   const SL = THIRD.map((f) => 1 / (1 + Math.pow(f / 120, 2))), SH = THIRD.map((f) => 1 / (1 + Math.pow(5500 / f, 2)));
   const SM = THIRD.map((f) => Math.exp(-0.5 * Math.pow(Math.log2(f / 280) / 0.7, 2)));
   const P = Object.fromEntries(ids.map((id) => [id, spec[id].map((p) => p * Math.pow(10, (vols[id] - vol0[id]) / 10))]));
@@ -435,7 +437,7 @@ function arrTonalFit(vols, vol0, spec, target, gens) {
     for (const id of ids) { const x = st[id]; reg += 0.06 * x.v * x.v + 0.03 * x.l * x.l + 0.03 * x.m * x.m + 0.03 * x.h * x.h; }
     return e / dev.length + reg;
   };
-  const span = { v: vr, l: (id) => role[id] === "bass" || role[id] === "drums" ? [-6, 3] : [-9, 2], m: () => [-6, 2], h: (id) => role[id] === "bass" ? [-3, 2] : role[id] === "drums" ? [-3, 9] : [-3, 8] };
+  const span = { v: vr, l: (id) => role[id] === "bass" || role[id] === "drums" ? [-6, 3] : [-9, 2], m: () => [-6, 2], h: (id) => role[id] === "bass" ? [-3, 2] : [-4, 4] };
   for (let it = 0; it < 8; it++) {
     let moved = false;
     for (const id of ids) for (const k of ["v", "l", "m", "h"]) {
@@ -645,24 +647,33 @@ async function arrAutoGain(force) {
   const hot = secs.slice().sort((a, b) => (b.energy || 0) - (a.energy || 0))[0];
   const from = hot ? hot.start : 0, to = Math.min(hot ? hot.end : 16, from + 8 * S.B.timing.bpb);
   const t0 = toast(tr("Вирівнюю гучність партій за вимірюванням…"));
-  const meas = {}, spec = {}, vol0 = {};
+  const meas = {}, spec = {}, vol0 = {}, peak = {};
   for (const g of gens) {
     const buf = await renderMixQuick([], from, to, (t) => t.id === g.id);
     const l = lufsOf(buf);
-    if (l > -69) { meas[g.id] = l; spec[g.id] = arrBandPow(buf); vol0[g.id] = mt(g.id).vol; }
+    if (l > -69) { meas[g.id] = l; peak[g.id] = lufsOf.lastPeak; spec[g.id] = arrBandPow(buf); vol0[g.id] = mt(g.id).vol; }
   }
   const ref = gens.find((g) => g.arr.role === "drums" && meas[g.id] != null) || gens.find((g) => meas[g.id] != null);
   if (!ref) return;
-  const base = meas[ref.id] - (ARG.target[ref.arr.role] || 0);
+  const aim = Object.assign({}, ARG.target, (S.mix.arr.meta && S.mix.arr.meta.role_targets) || {});
+  const base = meas[ref.id] - (aim[ref.arr.role] || 0);
   const vols = {};
   for (const g of gens) {
     if (meas[g.id] == null) continue;
-    vols[g.id] = mt(g.id).vol + (base + (ARG.target[g.arr.role] ?? -8) - meas[g.id]);
+    vols[g.id] = mt(g.id).vol + (base + (aim[g.arr.role] ?? -8) - meas[g.id]);
   }
   const arch = (S.mix.arr.meta && S.mix.arr.meta.arch) || "pop";
   const dv = arrTonalFit(vols, vol0, spec, arrRefCurve(arch), gens);
   for (const id in dv) { vols[id] += dv[id].v; arrApplyTone(id, dv[id]); }
   S.mix.arr.tonal = dv;
+  if (ref.arr.role === "drums") {
+    const at = (g) => peak[g.id] + vols[g.id] - vol0[g.id], top0 = at(ref);
+    for (const g of gens) {
+      if (meas[g.id] == null || g === ref || g.arr.role === "bass") continue;
+      const over = at(g) - (top0 - (ARG_PEAK_GAP[g.arr.role] ?? 3));
+      if (over > 0) vols[g.id] -= over;
+    }
+  }
   const top = Math.max(...Object.values(vols));
   const shift = top > 6 ? top - 6 : 0;
   for (const id in vols) mt(id).vol = Math.max(-30, Math.min(6, +(vols[id] - shift).toFixed(1)));

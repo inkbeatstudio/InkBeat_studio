@@ -47,6 +47,7 @@ def _worker():
         if job.cancel:
             job.status = "cancelled"
             _sync_analysis(job)
+            _learn_done(job)
             continue
         _sync_analysis(job, "running")
         tmp = None
@@ -70,6 +71,23 @@ def _worker():
             if tmp:
                 shutil.rmtree(tmp, ignore_errors=True)
             _sync_analysis(job)
+            _learn_done(job)
+
+
+def _learn_done(job):
+    genre = getattr(job, "learn", None)
+    if not genre:
+        return
+    from .engine.arranger import learn as LN
+
+    try:
+        if job.status == "done" and job.project_id:
+            LN.add(genre, job.project_id)
+    except Exception as e:
+        job.say(f"Не вдалося додати пісню до вивчених: {_friendly(e)}")
+    finally:
+        for f in job.inputs:
+            LN.unpend(str(f))
 
 
 def _sync_analysis(job, status=None):
@@ -471,9 +489,10 @@ def system():
     return jsonify(info)
 
 
-def _start(inputs, form, batch=None):
+def _start(inputs, form, batch=None, learn=None):
     job = P.Job(id=uuid.uuid4().hex[:10], inputs=[str(i) for i in inputs], mode=form.get("mode", "auto"),
                 model=form.get("model", "best"), title=(form.get("title") or "").strip() or None, batch=batch)
+    job.learn = learn
     JOBS[job.id] = job
     ANALYSIS_TASKS[job.id] = TM.new(job.id, kind="analysis", title=job.title or None, status="queued", cancellable=True)
     job.say("У черзі…")
@@ -2128,7 +2147,7 @@ def arrange_plan():
 @app.post("/api/arrange/generate")
 def arrange_generate():
     from .engine import arranger as AR
-    from .engine.arranger import adapter as AD
+    from .engine.arranger import adapter as AD, learn as LN
 
     data = request.get_json(force=True) or {}
     req = _arr_req(data)
@@ -2151,6 +2170,8 @@ def arrange_generate():
             pool = NV.load() if use_hist else []
             for i in range(n):
                 r = dict(req, seed=(req["seed"] + i * 7919) & 0x7FFFFFFF)
+                if data.get("learned", True) is not False and not exact:
+                    r = LN.enrich(r, first["genre"], r["seed"])
                 if n > 1:
                     r["title"] = f"{req.get('title') or first['title']} · варіант {i + 1}"
                 base = i / n
@@ -2220,7 +2241,7 @@ def arrange_reference():
     data = request.get_json(force=True) or {}
     pid = str(data.get("pid") or "")
     _pdir(pid)
-    flags = {k: data.get(k, True) is not False for k in ("keep_chords", "keep_drums", "keep_tempo", "keep_key", "melody")}
+    flags = {k: data.get(k, True) is not False for k in ("keep_chords", "keep_drums", "keep_tempo", "keep_key", "melody", "keep_bass", "keep_feel")}
 
     def run(progress):
         from .engine.arranger import novelty as NV
@@ -2321,6 +2342,85 @@ def songbuilder_generate():
             ARR_LOCK.release()
 
     return _bg(run)
+
+
+def _learn_jobs() -> list:
+    return [j for j in JOBS.values() if getattr(j, "learn", None)]
+
+
+def _learn_stopped() -> list[dict]:
+    from .engine.arranger import learn as LN
+
+    live = {str(f) for j in _learn_jobs() if j.status in ("queued", "running") for f in j.inputs}
+    return [x for x in LN.pending() if x["file"] not in live]
+
+
+@app.get("/api/arrange/learn")
+def learn_get():
+    from .engine.arranger import learn as LN, profiles as APR
+
+    jobs = [{"title": j.title, "genre": j.learn, "status": j.status, "progress": float(j.progress or 0), "stage": j.stage, "error": j.error} for j in _learn_jobs()]
+    return jsonify(dict(LN.status(), jobs=jobs, stopped=len(_learn_stopped()),
+                        all=sorted(({"id": k, "name": v["name"]} for k, v in APR.PROFILES.items()), key=lambda x: x["name"])))
+
+
+@app.post("/api/arrange/learn")
+def learn_post():
+    from .engine.arranger import learn as LN, profiles as APR
+
+    data = request.get_json(silent=True) or {}
+    if "on" in data:
+        return jsonify(LN.set_on(bool(data["on"])))
+    if data.get("resume"):
+        todo = _learn_stopped()
+        for x in todo:
+            _start([Path(x["file"])], {"mode": "mix", "model": str(data.get("model") or "best"), "title": Path(x["file"]).stem}, learn=x["genre"])
+        return jsonify({"ok": True, "started": len(todo)})
+    genre = str(data.get("genre") or "")
+    if genre not in APR.PROFILES:
+        return jsonify({"error": "Виберіть жанр."}), 400
+    if data.get("remove"):
+        return jsonify(LN.remove(genre, None if data["remove"] is True else str(data["remove"])))
+    pids = [Path(str(x)).name for x in data.get("pids") or []][:LN.MAX_SONGS]
+    if not pids:
+        return jsonify({"error": "Виберіть хоча б одну пісню."}), 400
+    for pid in pids:
+        _pdir(pid)
+
+    def run(progress):
+        bad = []
+        for i, pid in enumerate(pids):
+            progress(i / len(pids), f"Вивчаю пісню {i + 1} з {len(pids)}…")
+            try:
+                LN.add(genre, pid)
+            except Exception as e:
+                bad.append({"pid": pid, "error": _friendly(e)})
+        if len(bad) == len(pids):
+            raise ValueError(bad[0]["error"])
+        return dict(LN.status(), failed=bad)
+
+    return _bg(run)
+
+
+@app.post("/api/arrange/learn/files")
+def learn_files():
+    from .engine.arranger import learn as LN, profiles as APR
+
+    genre = str(request.form.get("genre") or "")
+    files = [f for f in request.files.getlist("files") if f.filename]
+    if genre not in APR.PROFILES:
+        return jsonify({"error": "Виберіть жанр."}), 400
+    if not files:
+        return jsonify({"error": "Виберіть хоча б одну пісню."}), 400
+    ids = []
+    for f in files[:LN.MAX_SONGS]:
+        up = P.workspace() / "_uploads" / uuid.uuid4().hex[:10]
+        up.mkdir(parents=True, exist_ok=True)
+        dest = up / Path(f.filename).name
+        f.save(dest)
+        LN.pend(genre, str(dest))
+        ids.append(_start([dest], {"mode": "mix", "model": request.form.get("model") or "best", "title": dest.stem}, learn=genre).get_json()["job_id"])
+    return jsonify({"jobs": ids})
 
 
 @app.get("/api/taste")

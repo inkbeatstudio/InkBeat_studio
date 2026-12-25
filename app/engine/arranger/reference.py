@@ -35,8 +35,87 @@ def _cls(pitch: int) -> int | None:
     return None
 
 
+def _medoid(units: list) -> int:
+    keys = [set(u) for u in units]
+    sim = lambda a, b: len(a & b) / len(a | b) if a | b else 1.0
+    return max(range(len(keys)), key=lambda i: (sum(sim(keys[i], k) for k in keys), -i))
+
+
+def _bass(notes: list, sections: list, chords: list, bpb: int, unit: int = 1) -> list:
+    steps = 4 * bpb * unit
+    out = []
+    root_at = lambda b: next((int(c["root"]) % 12 for c in chords if c.get("root") is not None and c["label"] != "N" and c["start"] - 0.05 <= b < c["end"] - 0.05), None)
+    for s in sections:
+        bars = {}
+        for a, d, p, v in ((n[0], n[1], n[2], n[3]) for n in notes if s["start"] - 0.06 <= n[0] < s["end"] - 0.06):
+            q = int(round((a - s["start"]) * 4))
+            root = root_at(a)
+            if root is None or q < 0:
+                continue
+            bars.setdefault(q // steps, {})[q % steps] = (max(1, min(steps, int(round(d * 4)))), (int(p) - root) % 12, int(v))
+        full = [x for k, x in bars.items() if (k + 1) * unit <= max(1, s["bars"] - 1) and x]
+        if len(full) < 2:
+            out.append(None)
+            continue
+        rhythm = tuple(sorted(full[_medoid(full)]))
+        same = [x for x in full if tuple(sorted(x)) == rhythm]
+        out.append([[st, int(np.median([x[st][0] for x in same])), Counter(x[st][1] for x in same).most_common(1)[0][0],
+                     int(np.median([x[st][2] for x in same]))] for st in rhythm])
+    return out
+
+
+def _beat(notes: list, sections: list, bpb: int, unit: int = 2) -> list:
+    steps = 4 * bpb * unit
+    out = []
+    for s in sections:
+        units = {}
+        for n in notes:
+            c = _cls(int(n[2]))
+            q = int(round((n[0] - s["start"]) * 4))
+            if c is None or q < 0 or n[0] >= s["end"] - 0.06:
+                continue
+            u = units.setdefault(q // steps, {})
+            u[(q % steps, c)] = max(u.get((q % steps, c), 0), int(n[3]))
+        full = [x for k, x in units.items() if (k + 1) * unit <= s["bars"] and x]
+        solid = [x for x in full if (0, 36) in x]
+        if len(solid) < 2 or len(solid) < 0.4 * len(full):
+            out.append(None)
+            continue
+        out.append([[st, c, v] for (st, c), v in sorted(solid[_medoid(solid)].items())])
+    return out
+
+
+def _edges(sections: list) -> None:
+    if len(sections) < 3:
+        return
+    beat = lambda s: bool({"drums", "bass"} & set(s["roles"]))
+    if not any(beat(s) for s in sections[1:-1]):
+        return
+    if not beat(sections[0]) and sections[0]["bars"] <= 16:
+        sections[0]["kind"] = "intro"
+    if not beat(sections[-1]) and sections[-1]["bars"] <= 16:
+        sections[-1]["kind"] = "outro"
+
+
+def _groove(notes: list, start: float, strength: float, bpb: int) -> dict:
+    if strength > 0.9:
+        return {}
+    by = {}
+    for n in notes:
+        x = (n[0] - start) * 4
+        q = round(x)
+        off = (x - q) / 4 / (1.0 - strength)
+        if abs(off) <= 0.11:
+            by.setdefault(int(q) % (4 * bpb), []).append(off)
+    if 0 not in by or sum(len(v) for v in by.values()) < 64:
+        return {}
+    base = float(np.median(by[0]))
+    return {str(k): round(float(np.clip(np.median(v) - base, -0.06, 0.09)), 4) for k, v in sorted(by.items()) if len(v) >= 6}
+
+
 def analyse(pid: str) -> dict:
     from .. import project as P
+    from .audio_score import loudness
 
     pdir = P.workspace() / pid
     p = P.load_project(pid)
@@ -74,6 +153,7 @@ def analyse(pid: str) -> dict:
             s["kind"] = "verse"
         s["energy"] = round(max(0.2, min(1.0, e)), 3)
     kinds = Counter()
+    power = {}
     for t in p["tracks"]:
         if t.get("drum_part") or t.get("role") == "skip" and t.get("kind") != "vocals":
             continue
@@ -86,12 +166,19 @@ def analyse(pid: str) -> dict:
         if top < mix_top - 30:
             continue
         kinds[t["kind"]] += 1
+        first = (KIND_ROLES.get(t["kind"]) or (None,))[0]
+        if first:
+            on = np.concatenate([y[max(0, int(to_t(s["start"]) * sr)):max(0, int(to_t(s["end"]) * sr))] for s, v in zip(sections, lv) if v > top - 12])
+            loud = loudness(np.vstack([on, on]).astype(np.float32), sr)
+            if loud is not None:
+                power[first] = power.get(first, 0.0) + 10 ** (loud / 10)
         for s, v in zip(sections, lv):
             if v > top - 16 and v > mix_top - 36:
                 s["roles"] += list(KIND_ROLES.get(t["kind"], ()))
     known = sorted({r for k in kinds for r in KIND_ROLES.get(k, ())})
     for s in sections:
         s["roles"] = sorted(set(s["roles"]))
+    _edges(sections)
     steps = 4 * bpb
     pats = []
     drums = [n for t in b["tracks"] if t["is_drums"] and t.get("enabled", True) for n in t["notes"]]
@@ -124,10 +211,17 @@ def analyse(pid: str) -> dict:
         a, e = max(0.0, c["start"] - s0), c["end"] - s0
         chords.append([round(a, 3), round(e, 3), int(c["root"]) % 12, str(c.get("kind") or "")])
     key = b["key"]
+    bass_notes = sorted(n for t in b["tracks"] if t["kind"] == "bass" and t.get("enabled", True) for n in t["notes"])
+    bass = _bass(bass_notes, sections, b["chords"], bpb, 2)
+    beat = _beat(drums, sections, bpb, 2)
+    st = p.get("settings") or {}
+    exact = str(st.get("grid", "1/16")) == "1/16"
+    groove = _groove(drums, s0, float(st.get("quantize", 0.6)), bpb) if exact else {}
+    levels = {r: round(float(np.clip(10 * np.log10(v / power["drums"]), -24, 9)), 1) for r, v in power.items() if r != "drums"} if power.get("drums") else {}
     return {"pid": pid, "title": p.get("title") or pid, "bpm": round(float(tm["bpm"]), 2), "bpb": bpb,
             "key": {"tonic": int(key["tonic"]) % 12, "mode": key["mode"] if key["mode"] in ("major", "minor") else "minor"},
             "sections": [{k: s[k] for k in ("kind", "bars", "energy", "roles")} for s in sections], "roles": known,
-            "kinds": dict(kinds), "drums": pats, "chords": chords, "seconds": round(sum(s["bars"] for s in sections) * bpb * per, 1)}
+            "kinds": dict(kinds), "drums": pats, "beat": beat, "bass": bass, "groove": groove, "levels": levels, "chords": chords, "seconds": round(sum(s["bars"] for s in sections) * bpb * per, 1)}
 
 
 def _feel(ref: dict) -> dict:
@@ -177,7 +271,7 @@ def guess_genres(ref: dict, top: int = 5) -> list[str]:
 
 
 def request(ref: dict, genre: str | None = None, seed: int | None = None, keep_chords: bool = True, keep_drums: bool = True,
-            keep_tempo: bool = True, keep_key: bool = True, melody: bool = True, quality: str = "studio") -> dict:
+            keep_tempo: bool = True, keep_key: bool = True, melody: bool = True, quality: str = "studio", keep_bass: bool = True, keep_feel: bool = True) -> dict:
     prof_id = genre if genre in PR.PROFILES else guess_genres(ref, 1)[0]
     bpb = int(ref["bpb"]) if int(ref["bpb"]) in K.METERS else 4
     bpm = float(ref["bpm"])
@@ -211,7 +305,9 @@ def request(ref: dict, genre: str | None = None, seed: int | None = None, keep_c
         drums = [[[st * 2, c, v] for st, c, v in p] if p else None for p in drums] if drums else drums
         chords = [[a * 2, e * 2, r, k] for a, e, r, k in chords] if chords else chords
     req["reference"] = {"sections": [s["roles"] for s in ref["sections"]], "roles": sorted(roles), "drums": drums, "pat_bars": f,
-                        "chords": chords, "melody": bool(melody)}
+                        "chords": chords, "melody": bool(melody),
+                        "bass": (ref.get("bass") if f == 1 else None) if keep_bass else None, "groove": (ref.get("groove") if f == 1 else None) if keep_feel else None,
+                        "levels": ref.get("levels") if keep_feel else None}
     return req
 
 
@@ -255,7 +351,107 @@ def fit_chords(spec: dict, chords: list) -> list:
     return chords
 
 
+def _expand(spec: dict, rf: dict) -> dict:
+    bk = rf.get("by_kind")
+    if not isinstance(bk, dict):
+        return rf
+    near = {"drop": "chorus", "chorus": "drop", "postchorus": "chorus", "prechorus": "build", "build": "prechorus", "breakdown": "bridge", "bridge": "breakdown"}
+    pick = lambda m, k: (m or {}).get(k) or (m or {}).get(near.get(k, ""))
+    kinds = [s["kind"] for s in spec["sections"]]
+    every = list(rf.get("roles") or [])
+    return dict(rf, sections=[pick(bk.get("roles"), k) or every for k in kinds], drums=[pick(bk.get("drums"), k) for k in kinds], bass=[pick(bk.get("bass"), k) for k in kinds])
+
+
+def _apply_bass(spec: dict, pats: list, bar: int, s16: int) -> None:
+    from .engine import shifted_chords
+
+    unit = 2 * bar
+    tr = next((t for t in spec["tracks"] if t["role"] == "bass"), None)
+    if not tr or not tr["notes"]:
+        return
+    chords = shifted_chords(spec)
+    pitches = sorted(n["pitch"] for n in tr["notes"])
+    mid = pitches[len(pitches) // 2]
+    lo, hi = pitches[0], max(pitches[-1], pitches[0] + 11)
+    scale = {(spec["key"]["tonic"] + x) % 12 for x in ((0, 2, 3, 5, 7, 8, 10, 11) if spec["key"]["mode"] == "minor" else (0, 2, 4, 5, 7, 9, 11))}
+    loud = sorted(n["velocity"] for n in tr["notes"])[len(tr["notes"]) // 2]
+    notes = list(tr["notes"])
+    for i, s in enumerate(spec["sections"]):
+        pat = pats[i] if i < len(pats) else None
+        end = s["end_tick"] - bar
+        if not pat or end <= s["start_tick"] or not any(s["start_tick"] <= n["start_tick"] < s["end_tick"] for n in notes):
+            continue
+        notes = [n for n in notes if not s["start_tick"] <= n["start_tick"] < end]
+        mean = sum(x[3] for x in pat) / len(pat)
+        for b0 in range(s["start_tick"], end, unit):
+            for j, (st, ln, iv, v) in enumerate(pat):
+                t0 = b0 + int(st) * s16
+                if t0 >= min(end, b0 + unit):
+                    continue
+                ch = next((c for c in chords if c["start_tick"] <= t0 < c["end_tick"]), None)
+                if ch is None:
+                    continue
+                iv = int(iv) if int(iv) in (0, 7, 10, 3, 4, 5) else 0
+                pc = (ch["root"] + iv) % 12
+                if iv and pc not in scale:
+                    pc = ch["root"] % 12
+                cand = [p for p in range(lo, hi + 1) if p % 12 == pc] or [mid + ((pc - mid + 6) % 12) - 6]
+                p = min(cand, key=lambda x: (abs(x - mid), x))
+                stop = b0 + int(pat[j + 1][0]) * s16 if j + 1 < len(pat) else b0 + unit + int(pat[0][0]) * s16
+                dur = max(s16 // 2, min(int(ln) * s16, stop - t0, end - t0))
+                notes.append({"start_tick": t0, "duration_tick": dur, "pitch": p, "velocity": max(40, min(124, int(round(loud + 0.6 * (v - mean)))))})
+    notes.sort(key=lambda n: (n["start_tick"], n["pitch"]))
+    for a, b in zip(notes, notes[1:]):
+        if a["start_tick"] + a["duration_tick"] > b["start_tick"] > a["start_tick"]:
+            a["duration_tick"] = max(1, b["start_tick"] - a["start_tick"])
+    for i, n in enumerate(notes):
+        n["id"] = f"{tr['id']}_{i}"
+    tr["notes"] = notes
+
+
+def _apply_groove(spec: dict, groove: dict, bar: int, s16: int) -> None:
+    shift = {int(k): float(v) * 4 * s16 for k, v in groove.items()}
+    for t in spec["tracks"]:
+        if t["role"] in ("fx", "pad"):
+            continue
+        for n in t["notes"]:
+            q = int(round(n["start_tick"] / s16))
+            if abs(n["start_tick"] - q * s16) > s16 * 0.2:
+                continue
+            d = int(round(shift.get(q % (bar // s16), 0.0)))
+            a = max(0, n["start_tick"] + d)
+            n["duration_tick"] = max(1, min(n["duration_tick"], spec["total_ticks"] - a))
+            n["start_tick"] = a
+        t["notes"].sort(key=lambda n: (n["start_tick"], n["pitch"]))
+
+
+def role_targets(levels: dict | None) -> dict:
+    from .mixplan import TARGET_DB
+
+    out = {}
+    for r, v in (levels or {}).items():
+        if r in TARGET_DB and r != "drums":
+            base = TARGET_DB[r]
+            out[r] = round(base + max(-3.0, min(1.0 if r == "bass" else 3.0, 0.5 * (float(v) - base))), 1)
+    return out
+
+
 def apply(spec: dict, rf: dict) -> None:
+    rf = _expand(spec, rf)
+    ppq = spec["ppq"]
+    bar = spec["meter"]["numerator"] * ppq
+    tg = role_targets(rf.get("levels"))
+    if tg:
+        spec["role_targets"] = tg
+    _apply_parts(spec, rf)
+    if spec["meter"].get("denominator") == 4 and not spec.get("virtual_meter"):
+        if rf.get("bass"):
+            _apply_bass(spec, rf["bass"], bar, ppq // 4)
+        if rf.get("groove"):
+            _apply_groove(spec, rf["groove"], bar, ppq // 4)
+
+
+def _apply_parts(spec: dict, rf: dict) -> None:
     ppq = spec["ppq"]
     bpb = spec["meter"]["numerator"]
     bar = bpb * ppq
@@ -266,7 +462,7 @@ def apply(spec: dict, rf: dict) -> None:
         r = t["role"]
         if r in ("drums", "fx") or r not in known:
             continue
-        if r == "lead" and not rf.get("melody", True):
+        if r == "lead" and (rf.get("keep_lead") or not rf.get("melody", True)):
             continue
         keep = []
         for n in t["notes"]:
@@ -278,7 +474,7 @@ def apply(spec: dict, rf: dict) -> None:
     dr = next((t for t in spec["tracks"] if t["role"] == "drums"), None)
     if not pats or dr is None or spec.get("virtual_meter"):
         return
-    core = set(KICK) | set(SNARE) | set(HAT)
+    core = set(KICK) | set(SNARE) | (set() if rf.get("core") == "beat" else set(HAT))
     notes = list(dr["notes"])
     out = []
     span = max(1, int(rf.get("pat_bars") or 1))
@@ -292,7 +488,7 @@ def apply(spec: dict, rf: dict) -> None:
         for b0 in range(s["start_tick"], body_end, period):
             for st, c, v in pat:
                 t0 = b0 + st * s16
-                if st >= 4 * bpb * span or t0 >= body_end:
+                if st >= 4 * bpb * span or t0 >= body_end or c not in core:
                     continue
                 out.append({"start_tick": t0, "duration_tick": s16, "pitch": int(c), "velocity": max(30, min(127, int(v)))})
     allnotes = sorted(notes + out, key=lambda n: (n["start_tick"], n["pitch"]))

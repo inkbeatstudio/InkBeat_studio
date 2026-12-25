@@ -140,7 +140,7 @@ async function docPhone(fix, from, to, tr0) {
   const b = tr0.filter((x) => x.role === "bass").sort((p, q) => q.lufs - p.lufs)[0];
   if (!b) return null;
   const r0 = docPhoneRatio(b);
-  if (r0 > -24 || (b.m.fx || []).some((f) => f.type === "drive" && f.on !== false)) return null;
+  if (r0 > -15 || (b.m.fx || []).some((f) => f.type === "drive" && f.on !== false)) return null;
   const it = { id: "phone", title: tr("Бас зникне на телефоні"), detail: tr("Бас майже весь нижче 200 Гц. Маленькі динаміки телефона й ноутбука такого низу не відтворюють, тож бас там не буде чути."), action: tr("Басу додано теплу сатурацію: з'явилися обертони, які чути на будь-якому динаміку, а сам низ не змінився."), unit: tr("дБ обертонів відносно низу"), before: r0, status: "found", better: "up" };
   if (!fix) return it;
   const snap = JSON.stringify(S.mix);
@@ -309,27 +309,42 @@ function docMidi(fix) {
     if (sd !== null && sd < 3) {
       if (fix) docVelShape(t);
       const sd2 = fix ? docNotesFlat(t) : sd;
-      rep.push({ id: "vel", title: `«${name}»: ${tr("усі ноти однакової сили")}`, detail: tr("Однакова сила удару звучить механічно."), action: tr("Додано наголоси на сильних долях і легкі відмінності сили."), before: sd, after: sd2, unit: tr("розкид сили"), status: fix ? "fixed" : "found", better: "up" });
+      rep.push({ tid: t.id, id: "vel", title: `«${name}»: ${tr("усі ноти однакової сили")}`, detail: tr("Однакова сила удару звучить механічно."), action: tr("Додано наголоси на сильних долях і легкі відмінності сили."), before: sd, after: sd2, unit: tr("розкид сили"), status: fix ? "fixed" : "found", better: "up" });
     }
     const sil = docSilent(t);
     if (sil.length) {
       const n = fix ? docFixSilent(t) : 0;
-      rep.push({ id: "silent", title: `«${name}»: ${sil.length} ${tr("нот не звучать")}`, detail: tr("Ноти лежать поза діапазоном записаних семплів інструмента."), action: tr("Ноти перенесено на октаву, де інструмент звучить."), before: sil.length, after: fix ? docSilent(t).length : sil.length, unit: tr("німих нот"), status: fix && n ? "fixed" : fix ? "kept" : "found" });
+      rep.push({ tid: t.id, id: "silent", title: `«${name}»: ${sil.length} ${tr("нот не звучать")}`, detail: tr("Ноти лежать поза діапазоном записаних семплів інструмента."), action: tr("Ноти перенесено на октаву, де інструмент звучить."), before: sil.length, after: fix ? docSilent(t).length : sil.length, unit: tr("німих нот"), status: fix && n ? "fixed" : fix ? "kept" : "found" });
     }
     const ov = docOverlaps(t, false);
     if (ov) {
       if (fix) docOverlaps(t, true);
-      rep.push({ id: "overlap", title: `«${name}»: ${ov} ${tr("подвоєних або накладених нот")}`, detail: tr("Та сама нота звучить двічі одночасно: це дає фазування, клацання й зайву гучність."), action: tr("Подвоєні ноти прибрано (лишається гучніша), накладені вкорочено до початку наступної."), before: ov, after: fix ? docOverlaps(t, false) : ov, unit: tr("накладень"), status: fix ? "fixed" : "found" });
+      rep.push({ tid: t.id, id: "overlap", title: `«${name}»: ${ov} ${tr("подвоєних або накладених нот")}`, detail: tr("Та сама нота звучить двічі одночасно: це дає фазування, клацання й зайву гучність."), action: tr("Подвоєні ноти прибрано (лишається гучніша), накладені вкорочено до початку наступної."), before: ov, after: fix ? docOverlaps(t, false) : ov, unit: tr("накладень"), status: fix ? "fixed" : "found" });
     }
     if (!t.is_drums && role !== "bass") {
       const cl = docClusters(t, false);
       if (cl) {
         if (fix) docClusters(t, true);
-        rep.push({ id: "cluster", title: `«${name}»: ${tr("щільні акорди внизу")}`, detail: tr("Близькі ноти нижче мі малої октави зливаються в гул."), action: tr("Верхні ноти таких акордів піднято на октаву."), before: cl, after: fix ? docClusters(t, false) : cl, unit: tr("щільних нот"), status: fix ? "fixed" : "found" });
+        rep.push({ tid: t.id, id: "cluster", title: `«${name}»: ${tr("щільні акорди внизу")}`, detail: tr("Близькі ноти нижче мі малої октави зливаються в гул."), action: tr("Верхні ноти таких акордів піднято на октаву."), before: cl, after: fix ? docClusters(t, false) : cl, unit: tr("щільних нот"), status: fix ? "fixed" : "found" });
       }
     }
   }
   if (fix) { _arrCache.clear(); _tracksKey = ""; }
+  return rep;
+}
+
+async function docMidiLevel(from, to) {
+  const ids = [...new Set(docMidi(false).map((x) => x.tid))], was = new Map();
+  const loud = async (id) => lufsOf(await renderMixQuick([], from, to, (t) => t.id === id));
+  for (const id of ids) was.set(id, await loud(id));
+  const rep = docMidi(true);
+  for (const id of ids) {
+    const a = was.get(id), b = await loud(id);
+    if (!(a > -69) || !(b > -69) || Math.abs(a - b) < 0.5) continue;
+    const m = mt(id);
+    m.vol = +Math.max(-40, Math.min(10, (m.vol || 0) + Math.max(-15, Math.min(15, a - b)))).toFixed(1);
+  }
+  _arrCache.clear(); _tracksKey = "";
   return rep;
 }
 
@@ -344,7 +359,7 @@ async function docRun(opts = {}) {
     const refT = await docRefs(arch);
     const target = refT ? base.map((v, i) => 0.5 * v + 0.5 * refT.curve[i]) : base;
     if (fix) pushUndo("перевірка й покращення звучання");
-    const rep = docMidi(fix);
+    const rep = fix ? await docMidiLevel(from, to) : docMidi(false);
     prog(0.05, "Слухаю кожну партію окремо…");
     let tr0 = await docTracks(from, to, (f) => prog(0.05 + 0.3 * f, "Слухаю кожну партію окремо…"));
     prog(0.36, "Слухаю мікс…");
