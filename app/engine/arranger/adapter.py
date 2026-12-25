@@ -102,6 +102,8 @@ def _installed(pack: str, inst: str) -> bool:
 
 def pack_choices(ref: dict, role: str) -> list[list]:
     eng = ref.get("engine")
+    if ref.get("pack"):
+        return [[tuple(ref["pack"])]]
     if eng == "gm":
         prog = int(ref.get("program", 0))
         if (prog, role) in ROLE_PACKS:
@@ -188,7 +190,7 @@ def sound_plan(prof: dict, roles: list[str], alts: bool = False) -> list[dict]:
 
 def resolve_instrument(pdir: Path, ref: dict, role: str, reasons: list, quality: str = "best", recorded_kit: bool = True) -> tuple[dict, int]:
     eng = ref.get("engine")
-    if quality != "light" and eng in ("gm", "gmkit", "kit"):
+    if quality != "light" and (eng in ("gm", "gmkit", "kit") or ref.get("pack")):
         try:
             hit = _pack_inst(ref, role)
         except Exception:

@@ -111,6 +111,9 @@ def manifest() -> dict:
     return _STATE["man"]
 
 
+BUNDLED = Path(__file__).resolve().parent.parent / "content"
+
+
 def _pack(pid: str) -> dict:
     p = next((x for x in manifest()["packs"] if x["id"] == pid), None)
     if p is None:
@@ -262,7 +265,10 @@ def _install(pid: str, progress=None, cancel=None, only: list | None = None) -> 
             raise RuntimeError("Скасовано.")
         dest = tmp / (hashlib.md5(path.encode("utf-8")).hexdigest() + Path(path).suffix.lower())
         if not dest.exists() or dest.stat().st_size == 0:
-            _fetch(base + urllib.request.quote(path), dest)
+            if src.get("local"):
+                shutil.copyfile(BUNDLED / src["local"] / Path(path).name, dest)
+            else:
+                _fetch(base + urllib.request.quote(path), dest)
         local[path] = dest
         done[0] += 1
         if progress:

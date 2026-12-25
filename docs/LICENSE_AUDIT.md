@@ -44,3 +44,6 @@ CC0 (Karoryfer, VSCO 2 CE, Versilian), CC BY 3.0 (Salamander), CC BY 4.0 (jRhode
 |---|---|---|
 | Groove MIDI Dataset | CC BY 4.0 | двотактові ритми ударних (`gmd_grooves.json`) |
 | POP909 | MIT | ймовірності ритму й кроків мелодії, частоти гармоній, двотактові малюнки акомпанементу в ступенях акордів (`pop_model.json`); мелодій немає. Права на самі пісні належать їхнім авторам, тому мелодії свідомо не беруться |
+| WaivOps HH-TRP, EDM-HSE, EDM-TECH, RTRO-DRM | CC BY 4.0 | двотактові ритми, розпізнані зі звуку петель (`loop_grooves.json`); самого звуку немає |
+| WaivOps NRG-CP | CC BY 4.0 | двотактові ритми акордів і басу (`edm_model.json`) |
+| WaivOps SYN-SE1 | CC BY 4.0 | п'ять басів аналогового синтезатора (`app/content/analog`) |

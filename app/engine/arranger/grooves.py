@@ -51,6 +51,8 @@ STYLE_GB = {"pop": "pop", "house": "house", "techno": "techno", "trap": "trap", 
 HUMAN = {"rock": ("rock",), "hardrock": ("rock", "halftime"), "indierock": ("indie", "rock"), "punk": ("punk",), "ballad": ("pop", "soul"),
          "folk": ("country", "pop"), "boombap": ("hiphop",), "lofi": ("hiphop",), "rnb": ("soul", "hiphop"), "breaks": ("funk",), "chill": ("pop", "soul")}
 HUMAN_HALF = {"pop": ("pop", "funk")}
+LOOPS = {"trap": "trap", "trap_slow": "trap_slow", "house": "house", "techhouse": "house", "techno": "techno", "synthwave": "synthwave"}
+LOOP_SHARE = 0.75
 HUMAN_SOFT = {"h": [], "y": [], "r": []}
 
 
@@ -69,16 +71,9 @@ def _gmd() -> dict:
 _CACHE: dict = {}
 
 
-def human_pats(style: str, bpm: float, num: int = 4, seed: int | None = None) -> list:
-    fams = HUMAN.get(style) or (HUMAN_HALF.get(style) if seed is not None and (int(seed) * 2654435761 >> 7) & 1 else None)
-    if not fams or num != 4 or not bpm:
-        return []
+def _as_pats(cand: list, bpm: float) -> list:
     import math
 
-    lib = _gmd()
-    cand = [w for f in fams for w in lib.get(f, [])]
-    if not cand:
-        return []
     near = [w for w in cand if 0.72 <= bpm / w["bpm"] <= 1.4]
     if len(near) < 8:
         near = sorted(cand, key=lambda w: abs(math.log(bpm / w["bpm"])))[:12]
@@ -103,6 +98,43 @@ def human_pats(style: str, bpm: float, num: int = 4, seed: int | None = None) ->
     return [q for _, q in out]
 
 
+def _loops() -> dict:
+    import json
+    from pathlib import Path
+
+    if "loops" not in _CACHE:
+        try:
+            _CACHE["loops"] = json.loads((Path(__file__).resolve().parent.parent / "data" / "loop_grooves.json").read_text(encoding="utf-8"))["families"]
+        except Exception:
+            _CACHE["loops"] = {}
+    return _CACHE["loops"]
+
+
+def loop_pats(style: str, bpm: float, num: int, seed: int | None) -> list:
+    import random
+
+    cand = _loops().get(LOOPS.get(style, ""), [])
+    if len(cand) < 12 or num != 4 or not bpm or seed is None or random.Random(f"{seed}:loops").random() > LOOP_SHARE:
+        return []
+    pats = _as_pats(cand, bpm)
+    extra = (OWN.get(style) or {}).get("extra") or {}
+    for p in pats:
+        for lane, v in extra.items():
+            p[lane] = v.split("|")
+    return pats
+
+
+def human_pats(style: str, bpm: float, num: int = 4, seed: int | None = None) -> list:
+    fams = HUMAN.get(style) or (HUMAN_HALF.get(style) if seed is not None and (int(seed) * 2654435761 >> 7) & 1 else None)
+    if not fams or num != 4 or not bpm:
+        return []
+    lib = _gmd()
+    cand = [w for f in fams for w in lib.get(f, [])]
+    if not cand:
+        return []
+    return _as_pats(cand, bpm)
+
+
 def lanes(style: str, bpm: float | None = None, num: int = 4, seed: int | None = None) -> dict:
     from .. import genrebank
 
@@ -111,6 +143,7 @@ def lanes(style: str, bpm: float | None = None, num: int = 4, seed: int | None =
         own = OWN.get(style) or {}
         return {"pats": hp, "perc": own.get("perc", "tamb"), "perc_note": PERC.get(own.get("perc", "tamb"), 54), "soft": HUMAN_SOFT, "human": True}
 
+    lp = loop_pats(style, bpm or 0, num, seed)
     own = OWN.get(style)
     gid = STYLE_GB.get(style) or (own or {}).get("gb")
     pats, perc = [], (own or {}).get("perc", "shaker")
@@ -135,6 +168,8 @@ def lanes(style: str, bpm: float | None = None, num: int = 4, seed: int | None =
                 bars = bars * 2
             q[lane] = [b.ljust(16, ".")[:16] for b in bars[:2]]
         clean.append(q)
+    if lp:
+        return {"pats": lp, "perc": perc, "perc_note": PERC.get(perc, 70), "soft": None, "human": True, "loops": True}
     soft = (own or {}).get("soft")
     return {"pats": clean, "perc": perc, "perc_note": PERC.get(perc, 70), "soft": soft}
 
@@ -176,6 +211,8 @@ def _mutate_human(p: dict, rng, style: str | None) -> dict:
 
 
 def mutate(groove: dict, rng, style: str | None) -> dict:
+    if groove.get("human") and style in STRAIGHT:
+        return groove
     if groove.get("human"):
         return {**groove, "pats": [_mutate_human(p, rng, style) for p in groove["pats"]]}
     pats = []

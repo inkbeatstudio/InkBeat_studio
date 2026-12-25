@@ -11,6 +11,10 @@ def syn(preset):
     return {"engine": "synth", "preset": preset}
 
 
+def se1(inst, preset="Аналоговий бас"):
+    return {"engine": "synth", "preset": preset, "pack": ["se1", inst]}
+
+
 def kit(kit_id, pk=None, gm_kit=None):
     return {"engine": "kit", "kit": kit_id, "pk": pk, "gm_kit": gm_kit}
 
@@ -125,14 +129,15 @@ ARCH = {
     "house": dict(bpm=(122, 126), modes=("minor",), keys=["A minor", "F minor", "G minor"], swing=0.0, form="club", hr=2,
                   prog={"minor": "house_minor", "major": "house_major"}, drums="house", bass="offbeat", chords="stab_offbeat", pad="hold", arp="pluck16", lead="hook", counter="none",
                   inst={"drums": kit("909", "house", 25), "perc": kit("perc", None, 25), "bass": syn("Хаус-бас (орган)"), "chords": syn("Хаус-орган"), "pad": syn("Теплий пад"),
-                        "arp": syn("Плак"), "lead": syn("Акорд-стаб"), "counter": syn("Скляний пад"), "fx": syn("Райзер (шум)")}),
+                        "arp": syn("Плак"), "lead": syn("Акорд-стаб"), "counter": syn("Скляний пад"), "fx": syn("Райзер (шум)")},
+                  alts={"lead": [syn("Акорд-стаб"), syn("Синк-лід"), gm(11, 0, "Vibraphone")]}),
     "techno": dict(bpm=(128, 134), modes=("minor",), keys=["F minor", "A minor", "E minor"], swing=0.0, form="club", hr=4,
                    prog={"minor": "techno_minor", "major": "techno_minor"}, drums="techno", bass="rolling", chords="stab_sparse", pad="hold", arp="hypno", lead="hypno", counter="none",
                    inst={"drums": kit("909", "techno", 25), "perc": kit("electro", None, 25), "bass": syn("Ейсід (303)"), "chords": syn("Акорд-стаб"), "pad": syn("Темний пад"),
                          "arp": syn("Синк-лід"), "lead": syn("Транс-лід"), "counter": syn("Космос"), "fx": syn("Райзер (шум)")}),
     "trance": dict(bpm=(136, 140), modes=("minor",), keys=["A minor", "F# minor", "D minor"], swing=0.0, form="club", hr=2,
                    prog={"minor": "trance_minor", "major": "trance_minor"}, drums="house", bass="trance", chords="supersaw", pad="hold", arp="trance", lead="anthem", counter="none",
-                   inst={"drums": kit("909", "house", 25), "perc": kit("perc", None, 25), "bass": syn("Аналоговий бас"), "chords": syn("Суперсо-пад"), "pad": syn("Свіп-пад"),
+                   inst={"drums": kit("909", "house", 25), "perc": kit("perc", None, 25), "bass": se1("round"), "chords": syn("Суперсо-пад"), "pad": syn("Свіп-пад"),
                          "arp": syn("Плак"), "lead": syn("Суперсо-лід"), "counter": syn("Скляний пад"), "fx": syn("Райзер (шум)")}),
     "trap": dict(bpm=(138, 146), modes=("minor",), keys=["C minor", "F minor", "G# minor", "A minor"], swing=0.0, form="beat", hr=2,
                  prog={"minor": "trap_minor", "major": "trap_minor"}, drums="trap", bass="808", chords="bells_sparse", pad="hold", arp="none", lead="trap", counter="pad_top",
@@ -219,17 +224,17 @@ PROFILES = {
                      "arp": gm(30, 0, "Distortion Guitar")}),
     "rnb": P("rnb", "Ліричний R&B"),
     "indie_folk": P("folk", "Інді-фолк"),
-    "dance_pop": P("pop", "Світовий поп-хіт", bass="disco", inst={"chords": syn("Акорд-стаб"), "bass": syn("Аналоговий бас"), "counter": gm(48, 0, "Fast Strings")}, chords="stab_disco"),
+    "dance_pop": P("pop", "Світовий поп-хіт", bass="disco", inst={"chords": syn("Акорд-стаб"), "bass": se1("fat"), "counter": gm(48, 0, "Fast Strings")}, chords="stab_disco"),
     "synthwave": P("pop", "Синтвейв 80-х", bpm=(96, 110), keys=["A minor", "E minor", "D minor"], modes=("minor",), form="club", drums="synthwave", bass="eighths_drive",
-                   chords="pad_stabs", arp="up16", lead="anthem", inst={"bass": syn("Аналоговий бас"), "chords": syn("Суперсо-пад"), "arp": syn("Плак"), "lead": syn("Гувер"),
+                   chords="pad_stabs", arp="up16", lead="anthem", inst={"bass": se1("mid"), "chords": syn("Суперсо-пад"), "arp": syn("Плак"), "lead": syn("Гувер"),
                                                                      "drums": kit("909", "synthwave", 25), "pad": syn("Свіп-пад")}),
     "reggaeton": P("latin", "Реггетон"),
     "afrobeats": P("afro", "Афробіти"),
     "kpop": P("pop", "K-pop", bpm=(120, 130), keys=["C# minor", "F minor", "A minor"], modes=("minor",), bass="808_pop", inst={"bass": syn("Дисторшн 808"), "lead": syn("Синк-лід")}),
     "house": P("house", "Клубний хаус", chords="piano_house", inst={"chords": gm(0, 0, "Grand Piano")}),
-    "techhouse": P("house", "Тек-хаус", bpm=(125, 128), bass="techhouse", chords="stab_sparse", inst={"bass": syn("Аналоговий бас"), "chords": syn("Акорд-стаб")}, drums="techhouse"),
-    "melodic_techno": P("techno", "Мелодик техно", bpm=(120, 124), arp="melodic_seq", inst={"arp": syn("Плак"), "lead": syn("Суперсо-лід"), "bass": syn("Аналоговий бас")}, bass="rolling_soft"),
-    "techno": P("techno", "Техно"),
+    "techhouse": P("house", "Тек-хаус", bpm=(125, 128), bass="techhouse", chords="stab_sparse", inst={"bass": se1("punch"), "chords": syn("Акорд-стаб")}, drums="techhouse"),
+    "melodic_techno": P("techno", "Мелодик техно", bpm=(120, 124), arp="melodic_seq", inst={"arp": syn("Плак"), "lead": syn("Суперсо-лід"), "bass": se1("round")}, bass="rolling_soft"),
+    "techno": P("techno", "Техно", alts={"bass": [syn("Ейсід (303)"), se1("drive"), se1("punch")]}),
     "afrohouse": P("house", "Афро-хаус", bpm=(120, 123), drums="afrohouse", inst={"lead": gm(108, 0, "Kalimba"), "chords": gm(12, 0, "Marimba"), "perc": kit("perc", None, 25)}, lead="folk"),
     "trance": P("trance", "Транс"),
     "edm": P("trance", "Фестивальний EDM", bpm=(126, 128), keys=["F minor", "G minor"], prog={"minor": "edm_minor", "major": "edm_minor"}, lead="hook",

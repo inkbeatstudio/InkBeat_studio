@@ -507,7 +507,7 @@ def generate_best(req: dict, pool: list | None = None, candidates: int | None = 
 
 
 def _voice_id(ref: dict) -> tuple:
-    return ref.get("engine"), ref.get("program"), ref.get("preset"), ref.get("kit")
+    return ref.get("engine"), ref.get("program"), ref.get("preset"), ref.get("kit"), tuple(ref.get("pack") or ())
 
 
 def _pick_inst(prof: dict, role: str, seed: int) -> dict:
@@ -543,6 +543,8 @@ def generate(req: dict) -> dict:
                        "fx": MP.chain(r, prof["arch"], inst), "mix": {"vol": mix["vol"], "pan": mix["pan"]},
                        "sends": {"bus_rev": mix["rev"], "bus_room": MP.room_send(r, prof["arch"]), "bus_dly": mix["dly"]}, "automation": MP.automation(spec, r, prof["arch"], prof.get(r) if r in ("bass", "chords", "lead") else None), "glide": r == "bass" and str(prof["bass"]).startswith("808")})
     spec["tracks"] = tracks
+    if prof["arch"] in ("house", "techno"):
+        spec["role_targets"] = {"lead": -7.0}
     if isinstance(req.get("reference"), dict):
         from . import reference as REF
 

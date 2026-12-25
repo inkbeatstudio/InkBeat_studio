@@ -4,6 +4,7 @@ import bisect
 import math
 import random
 
+from . import edmmodel as EM
 from . import popmodel as PM
 from . import theory as T
 from .grooves import NOTE, lanes
@@ -236,6 +237,10 @@ BASS_PATS = {
 
 
 def bass(C: Ctx, s: dict, style: str) -> list:
+    if style in EM.BASS:
+        got = bass_edm(C, s, style)
+        if got:
+            return got
     out = []
     e = s["energy"]
     st16 = C.s16
@@ -339,7 +344,50 @@ def comp_learned(C: Ctx, s: dict, style: str) -> list:
     return out
 
 
+def chords_edm(C: Ctx, s: dict, style: str, lo: int, hi: int) -> list | None:
+    if C.steps() != 16 or s["energy"] < 0.5:
+        return None
+    main = EM.pattern("c", style, s["kind"], s["energy"], C.spec["seed"], False)
+    if not main:
+        return None
+    turn = EM.pattern("c", style, s["kind"], s["energy"], C.spec["seed"], True)
+    out, prev = [], None
+    for b, t0 in C.sec_bars(s):
+        for k, (st, ln) in enumerate(EM.bar_of(turn if (b // 2) % 4 == 3 else main, b % 2)):
+            at = t0 + st * C.s16
+            c = C.chord(at)
+            vo = T.voice(c["root"], c["quality"], prev, lo, hi, 4)
+            prev = vo
+            if style in ("supersaw", "futurebass"):
+                vo = vo + [vo[0] + 12]
+            v = 92 if st == 0 else 86 if st % 4 == 0 else 78 if st % 2 == 0 else 72
+            for j, p in enumerate(sorted(vo)):
+                _n(out, at, ln * C.s16 - 14, p, int((v - (3 if 0 < j < len(vo) - 1 else 0)) * (0.84 + 0.16 * s["energy"])))
+    return out
+
+
+def bass_edm(C: Ctx, s: dict, style: str) -> list | None:
+    if C.steps() != 16 or s["energy"] < 0.5:
+        return None
+    main = EM.pattern("b", style, s["kind"], s["energy"], C.spec["seed"], False)
+    if not main:
+        return None
+    turn = EM.pattern("b", style, s["kind"], s["energy"], C.spec["seed"], True)
+    out, low = [], 33
+    for b, t0 in C.sec_bars(s):
+        for st, ln, iv, up in EM.bar_of(turn if (b // 2) % 4 == 3 else main, b % 2):
+            at = t0 + st * C.s16
+            r = low + (C.chord(at)["root"] - low) % 12
+            v = 108 if st == 0 else 98 if st % 4 == 0 else 92 if st % 2 == 0 else 84
+            _n(out, at, ln * C.s16 - 10, r + (iv if r + iv <= 48 else 0) + (12 if up else 0), int(v * (0.85 + 0.15 * s["energy"])))
+    return out
+
+
 def chords(C: Ctx, s: dict, style: str, voicing_lo: int = 53, voicing_hi: int = 77) -> list:
+    if style in EM.CHORDS:
+        got = chords_edm(C, s, style, voicing_lo, voicing_hi)
+        if got:
+            return got
     if style in PM.COMP and C.steps() == 16 and PM.model():
         return comp_learned(C, s, style)
     out = []

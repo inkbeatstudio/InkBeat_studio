@@ -442,7 +442,7 @@ def apply(spec: dict, rf: dict) -> None:
     bar = spec["meter"]["numerator"] * ppq
     tg = role_targets(rf.get("levels"))
     if tg:
-        spec["role_targets"] = tg
+        spec["role_targets"] = {**(spec.get("role_targets") or {}), **tg}
     _apply_parts(spec, rf)
     if spec["meter"].get("denominator") == 4 and not spec.get("virtual_meter"):
         if rf.get("bass"):

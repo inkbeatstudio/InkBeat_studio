@@ -519,3 +519,19 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+--------------------------------------------------------------------------------
+WaivOps datasets by Patchbanks
+License: Creative Commons Attribution 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
+
+HH-TRP, https://zenodo.org/records/15734094
+EDM-HSE, https://zenodo.org/records/13769544
+EDM-TECH, https://zenodo.org/records/17584890
+RTRO-DRM, https://zenodo.org/records/8327650
+Used in app/engine/data/loop_grooves.json: hit positions and velocities detected in part of the drum loops, cut into two-bar windows and filtered. No audio is included.
+
+NRG-CP, https://zenodo.org/records/15304989
+Used in app/engine/data/edm_model.json: two-bar rhythms of chords and bass, grouped and filtered.
+
+SYN-SE1, https://zenodo.org/records/13993751
+Used in app/content/analog: recordings of five presets of a Studio Electronics SE-1 synthesizer. Changes: every second note kept, converted to mono, trimmed, levelled and saved as FLAC.

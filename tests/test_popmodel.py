@@ -84,7 +84,7 @@ def test_melody_and_chords_use_different_instruments():
     from app.engine.arranger import engine as E
     from app.engine.arranger import profiles as PR
 
-    for g in ("ua_pop", "trap", "rnb", "lofi"):
+    for g in ("ua_pop", "trap", "rnb", "lofi", "techhouse", "house"):
         p = PR.get(g)
         for seed in range(40):
             assert E._voice_id(E._pick_inst(p, "lead", seed)) != E._voice_id(E._pick_inst(p, "chords", seed)), (g, seed)
