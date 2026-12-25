@@ -4,6 +4,7 @@ import bisect
 import math
 import random
 
+from . import popmodel as PM
 from . import theory as T
 from .grooves import NOTE, lanes
 from .harmony import chord_at
@@ -309,7 +310,38 @@ def bass(C: Ctx, s: dict, style: str) -> list:
     return out
 
 
+BELLS_FULL = [(0, 3, 6, 8, 11, 14), (0, 4, 6, 10, 12, 14), (0, 3, 6, 10, 13), (0, 2, 6, 8, 12, 15)]
+BELLS_SOFT = [(0, 6, 8, 14), (0, 6, 12), (0, 4, 10), (0, 8, 11)]
+WALKS = [(0, 1, 2, 3, 2, 1), (0, 2, 1, 2, 3, 2), (3, 2, 1, 0, 1, 2), (0, 2, 3, 1, 2, 0)]
+STRUMS = [[(0, "D"), (2, "D"), (3, "U"), (5, "U"), (6, "D"), (7, "U")], [(0, "D"), (2, "D"), (3, "U"), (4, "D"), (5, "U"), (7, "U")],
+          [(0, "D"), (1, "U"), (2, "D"), (3, "U"), (5, "U"), (6, "D"), (7, "U")], [(0, "D"), (3, "U"), (4, "D"), (6, "D"), (7, "U")]]
+STRUM_SOFT = [(0, "D"), (4, "D"), (7, "U")]
+PICKS = [(0, 2, 3, 4, 3, 2, 3, 4), (0, 1, 2, 3, 4, 3, 2, 3), (0, 3, 2, 4, 1, 3, 2, 4), (0, 2, 4, 3, 5, 3, 4, 2)]
+
+
+def comp_learned(C: Ctx, s: dict, style: str) -> list:
+    out = []
+    e = s["energy"]
+    bpm = float(C.spec.get("bpm") or 100)
+    bass = "bass" not in C.spec.get("exclude", ()) and s["kind"] not in ("intro", "outro", "breakdown")
+    rng = random.Random(f"{C.spec['seed']}:comp:{s['id']}")
+    for b, t0 in C.sec_bars(s):
+        turn = 1 if (b // 2) % 4 == 3 else 0
+        pat = PM.comp_pick(style, bpm, s["kind"], e, C.spec["seed"], turn)
+        c = C.chord(t0)
+        low = max(36, min(52, pat["lo"]))
+        last = b == s["bars"] - 1 and s["kind"] == "outro"
+        for q, d, p, dv, off in PM.comp_notes(pat, b % 2, c["root"], c["quality"], low, rng, bass):
+            if last and q > 0:
+                continue
+            at = max(0, t0 + int(round((q + off * (0.4 + 0.6 * C.human)) * C.s16)))
+            _n(out, at, (C.bar if last else d * C.s16) - 12, p, max(36, min(116, int(round((74 + dv) * (0.82 + 0.24 * e))))))
+    return out
+
+
 def chords(C: Ctx, s: dict, style: str, voicing_lo: int = 53, voicing_hi: int = 77) -> list:
+    if style in PM.COMP and C.steps() == 16 and PM.model():
+        return comp_learned(C, s, style)
     out = []
     e = s["energy"]
     st16 = C.s16
@@ -357,6 +389,8 @@ def chords(C: Ctx, s: dict, style: str, voicing_lo: int = 53, voicing_hi: int = 
             continue
         if style in ("stab_offbeat", "stab_disco"):
             offs = [2, 6, 10, 14] if style == "stab_offbeat" else [0, 3, 6, 10, 12]
+            if b % 4 == 3 and not sub:
+                offs = offs[:-1] + ([13, 15] if style == "stab_offbeat" else [11, 14])
             for st in offs:
                 for p in vo:
                     _n(out, t0 + st * st16, st16 + st16 // 2, p, 92 if st in (2, 10) else 84)
@@ -379,8 +413,11 @@ def chords(C: Ctx, s: dict, style: str, voicing_lo: int = 53, voicing_hi: int = 
             continue
         if style == "bells_sparse":
             arp = sorted(vo)
-            for i, st in enumerate((0, 3, 6, 8, 11, 14) if e > 0.6 else (0, 6, 8, 14)):
-                _n(out, t0 + st * st16, st16 * 3, arp[i % len(arp)] + 12, 74)
+            sets = BELLS_FULL if e > 0.6 else BELLS_SOFT
+            cell = sets[(C.spec["seed"] + (1 if b % 4 == 3 else 0)) % len(sets)]
+            walk = WALKS[(C.spec["seed"] // 7 + (b // 2) % 2) % len(WALKS)]
+            for i, st in enumerate(cell):
+                _n(out, t0 + st * st16, st16 * 3, arp[walk[i % len(walk)] % len(arp)] + 12, 80 if st == 0 else 72 if st % 4 == 0 else 64)
             continue
         if style in ("rhodes", "rhodes_house", "piano_house"):
             hits = [(0, 7), (7, 3), (10, 6)] if style == "rhodes" else [(0, 2), (3, 2), (6, 2), (10, 2), (12, 3)] if style == "piano_house" else [(0, 3), (6, 2), (10, 4)]
@@ -404,6 +441,8 @@ def chords(C: Ctx, s: dict, style: str, voicing_lo: int = 53, voicing_hi: int = 
             strings = sorted({r, r + 7, r + 12, r + 12 + iv[1], r + 19, r + 24})
             pat = {"strum": [(0, "D"), (2, "D"), (3, "U"), (5, "U"), (6, "D"), (7, "U")], "guitar_latin": [(0, "D"), (1.5, "U"), (2, "D"), (3, "U"), (3.5, "D")],
                    "guitar_highlife": [(0.5, "C"), (1, "C"), (1.75, "C"), (2.5, "C"), (3, "C"), (3.5, "C")]}[style]
+            if style == "strum":
+                pat = STRUMS[(C.spec["seed"] + (1 if b % 4 == 3 else 0)) % len(STRUMS)] if not sub else STRUM_SOFT
             for pos, kd in pat:
                 at = t0 + int(pos * (C.ppq if style != "strum" else C.ppq // 2))
                 order = strings if kd == "D" else list(reversed(strings))[:4] if kd == "U" else strings[2:]
@@ -413,9 +452,10 @@ def chords(C: Ctx, s: dict, style: str, voicing_lo: int = 53, voicing_hi: int = 
         if style == "gtr_arp":
             r = 40 + (c["root"] - 40) % 12
             iv = T.QUALITY.get(c["quality"], T.QUALITY[""])
-            notes = [r, r + 7, r + 12, r + 12 + iv[1], r + 19, r + 12 + iv[1]]
+            notes = [r, r + 7, r + 12, r + 12 + iv[1], r + 19, r + 24]
+            pick = PICKS[(C.spec["seed"] + (1 if b % 4 == 3 else 0)) % len(PICKS)]
             for i in range(steps // 2):
-                _n(out, t0 + i * 2 * st16, st16 * 5, notes[i % len(notes)], 80 if i == 0 else 66)
+                _n(out, t0 + i * 2 * st16, st16 * 5, notes[pick[i % len(pick)]], 80 if i == 0 else 72 if i % 4 == 0 else 62 + (i * 5) % 7)
             continue
         if style == "strings_ost":
             for p in vo:
@@ -581,6 +621,15 @@ def _gen_rhythm(C: Ctx, steps: int, density: str) -> list:
 
 def _shape(C: Ctx, n: int, contour: int) -> list:
     out, cum = [0], 0
+    if PM.model():
+        prev = "s"
+        for _ in range(1, n):
+            d = PM.next_step(C.rng, prev, cum, contour)
+            if not -4 <= cum + d <= 5:
+                d = -d if -4 <= cum - d <= 5 else 0
+            cum, prev = cum + d, d
+            out.append(cum)
+        return out
     for _ in range(1, n):
         w = list(SHAPE_W)
         if contour > 0:
@@ -607,7 +656,7 @@ def _scale_line(C: Ctx, lo: int, hi: int) -> list:
     return [n for n in range(max(0, lo - 12), min(127, hi + 12) + 1) if n % 12 in C.scale]
 
 
-def _realize(C: Ctx, t0: int, rhythm, shape, anchor: int, lo: int, hi: int, energy: float, cadence: str | None) -> list:
+def _realize(C: Ctx, t0: int, rhythm, shape, anchor: int, lo: int, hi: int, energy: float, cadence: str | None, pull: float = 1.0) -> list:
     line = _scale_line(C, lo, hi)
     i0 = min(range(len(line)), key=lambda i: abs(line[i] - anchor))
     if shape:
@@ -628,7 +677,7 @@ def _realize(C: Ctx, t0: int, rhythm, shape, anchor: int, lo: int, hi: int, ener
             p = T.nearest(p, [C.tonic, (C.tonic + (3 if C.mode == "minor" else 4)) % 12], lo, hi)
         elif last and cadence == "half":
             p = T.nearest(p, [(C.tonic + 7) % 12, (C.tonic + 2) % 12], lo, hi)
-        elif st % 8 == 0 and p % 12 not in tones:
+        elif st % 8 == 0 and p % 12 not in tones and (pull >= 1.0 or ln >= 4 or C.rng.random() < pull):
             prev = notes[-1][2] if notes else None
             dirn = 0 if prev is None or k == 0 else (1 if d > shape[k - 1] else -1 if d < shape[k - 1] else 0)
             cands = [q for q in range(p - 2, p + 3) if q % 12 in tones and lo <= q <= hi]
@@ -650,9 +699,36 @@ def _realize(C: Ctx, t0: int, rhythm, shape, anchor: int, lo: int, hi: int, ener
     return notes
 
 
+def melody_learned(C: Ctx, s: dict, style: str, lo: int, hi: int, memory: dict, register: int = 0) -> list:
+    key, e = s["kind"], s["energy"]
+    center = (lo + hi) // 2 + register + (-3 if key in ("verse", "intro", "breakdown", "bridge") and e < 0.7 else 1 if key in ("chorus", "postchorus", "drop") else 0)
+    plan = memory.get(("learned", key))
+    if plan is None:
+        dens = "sparse" if key in ("intro", "breakdown", "outro") or e < 0.45 else "busy" if key in ("chorus", "drop", "postchorus") and e > 0.8 and C.complexity > 0.5 and style != "ballad" else "mid"
+        plan = PM.phrase_plan(random.Random(C.rng.getrandbits(31) ^ sum(ord(ch) * (i + 1) for i, ch in enumerate(key)) * 7919), dens)
+        memory[("learned", key)] = plan
+    anchor = T.nearest(center, [C.tonic, (C.tonic + 7) % 12, (C.tonic + (3 if C.mode == "minor" else 4)) % 12], lo, hi)
+    pull = PM.chord_tone_pull()
+    out, bars = [], s["bars"]
+    for b, t0 in C.sec_bars(s):
+        i, pos = (b // 4) % 2, b % 4
+        rh = fit_rhythm(plan["bars"][i][pos], C.steps())
+        shape = plan["shape"][i][pos]
+        end = b == bars - 1
+        cad = "full" if end else "half" if pos == 3 and i == 0 else None
+        if end:
+            rh = [x for x in rh if x[0] < C.steps() * 3 // 4] or rh[:1]
+        out.extend(_realize(C, t0, rh, (shape + [shape[-1]] * len(rh))[: len(rh)], anchor, lo, hi, e, cad, pull))
+    return out
+
+
 def melody(C: Ctx, s: dict, style: str, lo: int, hi: int, memory: dict, register: int = 0) -> list:
     if style == "oriental":
         return melody_classic(C, s, style, lo, hi, memory, register)
+    if "way" not in memory:
+        memory["way"] = bool(PM.model()) and random.Random(C.spec["seed"] ^ 0x4C6F).random() < PM.MELODY.get(style, 0.0)
+    if memory["way"]:
+        return melody_learned(C, s, style, lo, hi, memory, register)
     key = s["kind"]
     e = s["energy"]
     steps = C.steps()

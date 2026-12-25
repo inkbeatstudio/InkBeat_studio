@@ -490,3 +490,32 @@ Composer's Assistant v2.1.0 (optional module "Співавтор: дописат
 Copyright (c) 2023, 2024 Martin E. Malandro. MIT License.
 Source: https://github.com/m-malandro/composers-assistant-REAPER
 Not bundled with InkBeat Studio. When the user installs the optional module, the official release archive is downloaded from GitHub; its tokenisation code, model weights (converted to float16 NumPy arrays, otherwise unchanged), license.txt, disclaimer.txt and acknowledgments.html are kept in the module folder. According to its authors, the models were trained only on public domain and permissively licensed MIDI files. The neural network is run by InkBeat's own NumPy implementation of the T5 architecture.
+
+--------------------------------------------------------------------------------
+POP909 Dataset
+Source: https://github.com/music-x-lab/POP909-Dataset
+Copyright (c) 2020 Music X Lab
+License: MIT
+InkBeat Studio uses statistics derived from this dataset (file app/engine/data/pop_model.json): probabilities of rhythms and melodic steps, frequencies of chord progressions, and two-bar piano accompaniment patterns stored as chord degrees with timing and velocity. No melodies are included.
+
+MIT License
+
+Copyright (c) 2020 Music X Lab
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

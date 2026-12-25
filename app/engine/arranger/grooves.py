@@ -49,7 +49,8 @@ STYLE_GB = {"pop": "pop", "house": "house", "techno": "techno", "trap": "trap", 
 
 
 HUMAN = {"rock": ("rock",), "hardrock": ("rock", "halftime"), "indierock": ("indie", "rock"), "punk": ("punk",), "ballad": ("pop", "soul"),
-         "folk": ("country", "pop"), "boombap": ("hiphop",), "lofi": ("hiphop",)}
+         "folk": ("country", "pop"), "boombap": ("hiphop",), "lofi": ("hiphop",), "rnb": ("soul", "hiphop"), "breaks": ("funk",), "chill": ("pop", "soul")}
+HUMAN_HALF = {"pop": ("pop", "funk")}
 HUMAN_SOFT = {"h": [], "y": [], "r": []}
 
 
@@ -68,8 +69,8 @@ def _gmd() -> dict:
 _CACHE: dict = {}
 
 
-def human_pats(style: str, bpm: float, num: int = 4) -> list:
-    fams = HUMAN.get(style)
+def human_pats(style: str, bpm: float, num: int = 4, seed: int | None = None) -> list:
+    fams = HUMAN.get(style) or (HUMAN_HALF.get(style) if seed is not None and (int(seed) * 2654435761 >> 7) & 1 else None)
     if not fams or num != 4 or not bpm:
         return []
     import math
@@ -102,10 +103,10 @@ def human_pats(style: str, bpm: float, num: int = 4) -> list:
     return [q for _, q in out]
 
 
-def lanes(style: str, bpm: float | None = None, num: int = 4) -> dict:
+def lanes(style: str, bpm: float | None = None, num: int = 4, seed: int | None = None) -> dict:
     from .. import genrebank
 
-    hp = human_pats(style, bpm or 0, num)
+    hp = human_pats(style, bpm or 0, num, seed)
     if hp:
         own = OWN.get(style) or {}
         return {"pats": hp, "perc": own.get("perc", "tamb"), "perc_note": PERC.get(own.get("perc", "tamb"), 54), "soft": HUMAN_SOFT, "human": True}

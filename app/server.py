@@ -2348,6 +2348,24 @@ def _learn_jobs() -> list:
     return [j for j in JOBS.values() if getattr(j, "learn", None)]
 
 
+def _learn_auto(progress):
+    from .engine.arranger import learn as LN, reference as REF
+
+    have = {s["pid"] for g in LN.status()["genres"] for s in g["songs"]}
+    todo = [p for p in P.list_projects() if p.get("kind") == "audio" and p.get("mode") in ("mix", "stems") and p["id"] not in have]
+    bad, added = [], {}
+    for i, p in enumerate(todo):
+        progress(i / len(todo), f"Вивчаю пісню {i + 1} з {len(todo)}…")
+        try:
+            ref = REF.analyse(p["id"])
+            g = REF.guess_genres(ref, 1)[0]
+            LN.add(g, p["id"], ref)
+            added[g] = added.get(g, 0) + 1
+        except Exception as e:
+            bad.append({"pid": p["id"], "error": _friendly(e)})
+    return dict(LN.status(), failed=bad, added=added)
+
+
 def _learn_stopped() -> list[dict]:
     from .engine.arranger import learn as LN
 
@@ -2377,6 +2395,8 @@ def learn_post():
             _start([Path(x["file"])], {"mode": "mix", "model": str(data.get("model") or "best"), "title": Path(x["file"]).stem}, learn=x["genre"])
         return jsonify({"ok": True, "started": len(todo)})
     genre = str(data.get("genre") or "")
+    if data.get("auto"):
+        return _bg(_learn_auto)
     if genre not in APR.PROFILES:
         return jsonify({"error": "Виберіть жанр."}), 400
     if data.get("remove"):

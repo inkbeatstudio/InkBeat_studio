@@ -271,7 +271,7 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
                 C.kicks.setdefault(t // C.bar, []).append(t)
     keep_drums = roles is not None and "drums" not in roles
     drng = random.Random(spec["seed"] ^ 0x5bd1e995) if keep_drums else rng
-    groove = mutate(lanes(prof["drums"], spec["bpm"], spec["meter"]["numerator"] if spec["meter"]["denominator"] == 4 and not spec.get("virtual_meter") else 0), random.Random(spec["seed"] ^ 0x67726F6F), prof.get("drums"))
+    groove = mutate(lanes(prof["drums"], spec["bpm"], spec["meter"]["numerator"] if spec["meter"]["denominator"] == 4 and not spec.get("virtual_meter") else 0, spec["seed"]), random.Random(spec["seed"] ^ 0x67726F6F), prof.get("drums"))
     C.human_drums = bool(groove.get("human"))
     act = active_roles(spec, prof)
     want = [r for r in K.ROLES if (roles is None or r in roles) and r not in spec["exclude"]]
@@ -506,13 +506,21 @@ def generate_best(req: dict, pool: list | None = None, candidates: int | None = 
     return spec
 
 
+def _voice_id(ref: dict) -> tuple:
+    return ref.get("engine"), ref.get("program"), ref.get("preset"), ref.get("kit")
+
+
 def _pick_inst(prof: dict, role: str, seed: int) -> dict:
     import zlib
 
     alts = (prof.get("alts") or {}).get(role)
     if not alts:
         return prof["inst"][role]
-    return alts[zlib.crc32(f"{seed}:{role}".encode()) % len(alts)]
+    k = zlib.crc32(f"{seed}:{role}".encode())
+    if role == "lead" and "chords" in prof.get("inst", {}):
+        busy = _voice_id(_pick_inst(prof, "chords", seed))
+        alts = [a for a in alts if _voice_id(a) != busy] or alts
+    return alts[k % len(alts)]
 
 
 def generate(req: dict) -> dict:

@@ -318,7 +318,7 @@ async function homeLearnOpen(genre) {
     <input type="file" id="ln-files" accept=".mp3,.wav,.flac,.ogg,.m4a" multiple hidden>
     <div id="ln-jobs" class="small"></div>
     <label class="chk" data-hint="${escapeHtml(tr("Без галочки «Створити» працює за вбудованими правилами жанру"))}"><input type="checkbox" id="ln-on" ${st.on ? "checked" : ""}> ${escapeHtml(tr("Використовувати вивчене під час створення"))}</label>
-    <div class="row-end"><button class="btn ghost" id="ln-file" data-hint="${escapeHtml(tr("Кожну пісню буде розібрано на доріжки. На звичайному ноутбуці це кілька хвилин або довше на пісню; вікно можна закрити"))}">${escapeHtml(tr("Додати файли…"))}</button><button class="btn primary" id="ln-go">${escapeHtml(tr("Вивчити вибрані"))}</button></div>`);
+    <div class="row-end"><button class="btn ghost" id="ln-file" data-hint="${escapeHtml(tr("Кожну пісню буде розібрано на доріжки. На звичайному ноутбуці це кілька хвилин або довше на пісню; вікно можна закрити"))}">${escapeHtml(tr("Додати файли…"))}</button><button class="btn ghost" id="ln-auto" ${list.length ? "" : "disabled"} data-hint="${escapeHtml(tr("Програма сама визначить жанр кожної розібраної пісні й додасть її куди треба. Помилилася — приберіть пісню з жанру хрестиком"))}">${escapeHtml(tr("Усі пісні за жанрами"))}</button><button class="btn primary" id="ln-go">${escapeHtml(tr("Вивчити вибрані"))}</button></div>`);
   const gsel = $("#ln-genre", m), have = $("#ln-have", m), jobs = $("#ln-jobs", m), go = $("#ln-go", m);
   const show = () => {
     const g = st.genres.find((x) => x.id === gsel.value), n = g ? g.count : 0;
@@ -352,6 +352,20 @@ async function homeLearnOpen(genre) {
       if (r.error) throw new Error(r.error);
       toast(`${tr("Додано в чергу пісень")}: ${r.jobs.length}`);
     } catch (e) { toast(e.message, true); }
+    refresh();
+  };
+  $("#ln-auto", m).onclick = async () => {
+    if (HLN.busy) return;
+    HLN.busy = true;
+    go.disabled = true;
+    try {
+      const r = await sgJob("/api/arrange/learn", { auto: true }, (f, j) => { jobs.textContent = `${tr(j.stage || "Вивчаю пісні…")} ${Math.round(f * 100)}%`; });
+      const n = Object.values(r.added || {}).reduce((a, b) => a + b, 0), top = Object.keys(r.added || {})[0];
+      if (top) gsel.value = top;
+      toast(n ? `${tr("Розподілено пісень")}: ${n}. ${tr("Жанрів")}: ${Object.keys(r.added).length}.` : tr("Нових розібраних пісень немає."));
+    } catch (e) { toast(e.message, true); }
+    HLN.busy = false;
+    go.disabled = false;
     refresh();
   };
   go.onclick = async () => {

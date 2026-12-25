@@ -3,9 +3,9 @@
 Оновлено 25.12.2026. Цей файл описує поточний стан, а не історію: історія змін — `CHANGELOG.md`, повна директива власника — `docs/PRODUCT_VISION.md`.
 
 ## Поточна версія
-- Гілка `main`, застосунок 3.99.1 (`app/engine/project.py`, `VERSION`), рушій аранжувань 1.9.0 (`app/engine/arranger/contracts.py`, `ENGINE_VERSION`).
+- Гілка `main`, застосунок 4.0.0 (`app/engine/project.py`, `VERSION`), рушій аранжувань 2.0.0 (`app/engine/arranger/contracts.py`, `ENGINE_VERSION`).
 - Зміна `VERSION` у `main` запускає збірку випуску (Release). Інші перевірки CI: tests (windows-latest, ubuntu-latest), native-win, Native core, windows-full.
-- Еталон заміру рушія: `docs/benchmark/arranger_1.9.0.json`; еталон розбору пісень: `docs/benchmark/analysis_stems_3.96.0.json`.
+- Еталон заміру рушія: `docs/benchmark/arranger_2.0.0.json`; еталон розбору пісень: `docs/benchmark/analysis_stems_3.96.0.json`.
 
 ## Середовище розробки
 - Робота ведеться прямо в клоні `/home/claude/inkbeat_studio` (`inkbeatstudio/InkBeat_studio`). Окремого робочого дерева й скрипта синхронізації більше немає.
@@ -37,6 +37,7 @@
 - Після відкриття проєкту `arrOpen` під смужкою «Доводжу звучання» по черзі завантажує звуки, вирівнює гучність, запускає «Прослухати й покращити» (`doctor.js`) і за потреби заморожує синтезатори. «Слухати» в цей час ставиться в чергу.
 - «Прослухати й покращити» перевіряє ноти, рівні, баланс частот, контраст приспіву, ширину стерео, простір, бас на телефоні й Master. Еталоном є жанрова крива разом із розібраними піснями користувача (`app/engine/mixrefs.py`, `/api/doctor/refs`).
 - Спектр усюди вимірюється як енергія третьоктавної смуги (`thirdOctave`, `arrBandPow`, `mixrefs.curve`): рожевий шум має давати рівну лінію (`tests/test_spectrum.py`). Цільові криві — `ARG_REF` в `arranger.js`.
+- Навчена модель: `app/engine/data/pop_model.json` (POP909, MIT), збирає `tools/build_pop_model.py <тека POP909>`, застосовує `app/engine/arranger/popmodel.py`. Кожна 9-та пісня відкладена для `tools/melody_realism.py`; результат — `docs/benchmark/melody_realism_2.0.0.json`. Після зміни мелодій міряти знову. Набір — поп: для трапу, хаусу, техно, днб і дабстепу відкритих даних із дозволеною ліцензією в середовищі розробки немає, їхні біти й баси лишаються правилами.
 - «Навчити жанр»: `app/engine/arranger/learn.py`, дані в `~/.inkbeat/learned.json`, від 3 пісень на жанр; `reference.py` застосовує ритм, грув і баланс. Перевірено на трьох власних рендерах, розібраних зі стемів; на справжніх піснях не перевірено.
 - Нативне ядро (`native/`) робить експорт, заморожування й доводку (`/native/quick`). Відтворення поки йде через браузерний рушій.
 - Модулі (розділення, транскрипція, голос) встановлюються в `<папка програми>/data` на Windows (`app/engine/storage.py`).

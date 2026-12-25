@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import random
 
+from . import popmodel as PM
 from . import theory as T
 from .profiles import PROG
 
@@ -40,6 +41,10 @@ def vary(prog: list, mode: str, rng: random.Random) -> list:
 
 def choose_progressions(profile: dict, mode: str, rng: random.Random) -> dict:
     bank = [vary(p, mode, rng) for p in PROG[profile["prog"]["minor" if mode == "minor" else "major"]]]
+    if profile["prog"]["minor" if mode == "minor" else "major"] in PM.LEARNED_PROGS and PM.model():
+        for i in range(len(bank)):
+            if rng.random() < 0.5:
+                bank[i] = PM.pick_progression(mode, rng, bank) or bank[i]
     order = list(range(len(bank)))
     rng.shuffle(order)
     picks = {}
