@@ -522,3 +522,44 @@ def test_player_exits_when_the_app_is_gone(tmp_path):
     assert proc.poll() is None
     proc.stdin.close()
     assert proc.wait(timeout=6) == 0
+
+
+def test_player_reports_reserve_and_keeps_samples_between_plays(tmp_path):
+    import soundfile as sf
+
+    b = _binary()
+    p = b.parent / ("inkbeat-play.exe" if os.name == "nt" else "inkbeat-play") if b else None
+    if p is None or not p.exists():
+        pytest.skip("програвач не зібрано")
+    (tmp_path / "samples").mkdir()
+    t = np.arange(22050) / 44100
+    for k in range(6):
+        sf.write(tmp_path / "samples" / f"s{k}.wav", (0.4 * np.sin(2 * np.pi * (220 + 40 * k) * t) * np.exp(-5 * t)).astype(np.float32), 44100)
+    zones = [{"file": f"s{k}.wav", "path": str(tmp_path / "samples" / f"s{k}.wav"), "lo": 60 + k, "hi": 60 + k, "root": 60 + k, "vlo": 0, "vhi": 127} for k in range(6)]
+    plan = {"format": "inkbeat-render-plan", "version": 1, "period": 0.5, "bpm": 120, "bpb": 4, "buffer_rate": 48000, "tonic": 0, "mode": "major", "from": 0, "end": 64,
+            "master": {"vol": 0, "fx": []}, "buses": [], "tracks": [{"id": "a", "name": "a", "inst": {"type": "multi", "zones": zones, "params": {}}, "vol": 0, "pan": 0, "mute": False, "solo": False, "out": "",
+            "sends": {}, "auto": {}, "mode": "midi", "fx": [], "has_mods": False, "notes": [[i * 8, 1, 60 + i, 100] for i in range(6)], "audio": None}]}
+    f = tmp_path / "plan.json"
+    f.write_text(json.dumps(plan), encoding="utf-8")
+    proc = subprocess.Popen([str(p), "--backend", "null", "--sr", "48000"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+    try:
+        got = []
+        for _ in range(2):
+            proc.stdin.write(json.dumps({"cmd": "load", "plan": str(f), "library": str(tmp_path)}) + "\n" + json.dumps({"cmd": "play", "from": 0}) + "\n")
+            proc.stdin.flush()
+            for line in proc.stdout:
+                ev = json.loads(line)
+                assert ev["ev"] != "error", ev
+                if ev["ev"] == "pos" and ev["samples"] == 6 and ev["ahead_ms"] > 5000:
+                    got.append(ev)
+                    break
+        assert len(got) == 2 and all(e["underruns"] == 0 for e in got)
+    finally:
+        proc.kill()
+
+
+def test_playback_and_export_use_full_quality():
+    ui = ROOT / "app" / "ui"
+    nat = (ui / "native.js").read_text(encoding="utf-8")
+    assert nat.count("plan.buffer_rate = SR;") == 2 and "function natRate()" in nat
+    assert ">= 6 ? 44100 : 32e3" in (ui / "editor.js").read_text(encoding="utf-8")

@@ -344,6 +344,7 @@ async function nativeCheck(box) {
 async function nativeRenderAll(progress) {
   await loadInstrumentBuffers();
   const SR = 44100, end = arrEnd(), plan = nativePlan(0, end);
+  plan.buffer_rate = SR;
   plan.tail = 4;
   progress("Новим ядром: готую схеми звуку…", 0.05);
   nativeVoices(plan, S.audio.ibuf, SR);
@@ -473,6 +474,10 @@ async function natPlayAvailable() {
   }
   return NATP.avail;
 }
+function natRate() {
+  const r = +((UIP.audio || {}).rate || 0);
+  return r >= 8000 ? r : 48000;
+}
 function natMixSnap() {
   const tracks = {};
   for (const t of tracksAll()) {
@@ -503,8 +508,9 @@ async function nativePlayStart() {
   try {
     if (!await natPlayAvailable()) throw new Error(tr("нативний програвач не встановлено"));
     await loadInstrumentBuffers();
-    const A = ensureCtx(), SR = A.ctx.sampleRate;
+    const A = ensureCtx(), SR = natRate();
     const plan = nativePlan(0, arrEnd());
+    plan.buffer_rate = SR;
     sig = natHeavySig(plan);
     if (NATP.skip === S.pid + sig) throw null;
     nativeVoices(plan, A.ibuf, SR);
@@ -579,7 +585,7 @@ async function natPoll() {
     }
     if ((st.underruns || 0) > NATP.under) {
       NATP.under = st.underruns;
-      if (!NATP.warned) {
+      if (!NATP.warned && NATP.under >= 3) {
         NATP.warned = true;
         toast(tr("Новому ядру забракло швидкості — могли бути чутні тріски. Закрийте важкі програми або вимкніть «Відтворювати новим ядром»."), true);
       }

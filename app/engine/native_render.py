@@ -158,7 +158,7 @@ def render(plan: dict, project_dir: Path, out_wav: Path, sr: int = 44100, cancel
             args += ["--stems", str(stems_dir)]
             if freeze:
                 args.append("--freeze")
-        flags = 0x08000000 if sys.platform == "win32" else 0
+        flags = 0x08004000 if sys.platform == "win32" else 0
         t0 = time.perf_counter()
         err_file = Path(tmp) / "stderr.txt"
         with open(err_file, "wb") as ef:

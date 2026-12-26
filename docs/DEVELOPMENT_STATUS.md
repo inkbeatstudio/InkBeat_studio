@@ -3,7 +3,7 @@
 Оновлено 25.12.2026. Цей файл описує поточний стан, а не історію: історія змін — `CHANGELOG.md`, повна директива власника — `docs/PRODUCT_VISION.md`.
 
 ## Поточна версія
-- Гілка `main`, застосунок 4.1.0 (`app/engine/project.py`, `VERSION`), рушій аранжувань 2.1.0 (`app/engine/arranger/contracts.py`, `ENGINE_VERSION`).
+- Гілка `main`, застосунок 4.1.1 (`app/engine/project.py`, `VERSION`), рушій аранжувань 2.1.0 (`app/engine/arranger/contracts.py`, `ENGINE_VERSION`).
 - Зміна `VERSION` у `main` запускає збірку випуску (Release). Інші перевірки CI: tests (windows-latest, ubuntu-latest), native-win, Native core, windows-full.
 - Еталон заміру рушія: `docs/benchmark/arranger_2.1.0.json`; еталон розбору пісень: `docs/benchmark/analysis_stems_3.96.0.json`.
 

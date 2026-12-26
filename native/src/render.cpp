@@ -424,61 +424,9 @@ void renderDrum(const Context& c, const Instrument& inst, int note, double vel, 
     }
 }
 
-class SampleCache {
-public:
-    SampleCache(const std::filesystem::path& projectDir, const std::filesystem::path& libraryDir, double decodeRate = 0) : project_(projectDir), library_(libraryDir), decodeRate_(decodeRate) {}
-    const AudioData* get(const Zone& z, RenderReport& report) {
-        const std::string key = z.path.empty() ? z.file : z.path;
-        if (auto it = cache_.find(key); it != cache_.end()) return it->second.get();
-        std::unique_ptr<AudioData> data;
-        const auto path = resolve(z);
-        if (path) {
-            try {
-                data = std::make_unique<AudioData>(readWav(*path));
-                if (decodeRate_ > 0 && data->frames() && std::fabs(data->sampleRate - decodeRate_) > 1e-6) {
-                    for (auto& ch : data->channels) ch = resampleSinc(ch, data->sampleRate, decodeRate_);
-                    data->sampleRate = decodeRate_;
-                }
-            } catch (const std::exception& e) {
-                report.warnings.push_back(std::string("sample unreadable: ") + e.what());
-            }
-        }
-        if (!data) {
-            ++report.missingSamples;
-            if (missing_.insert(key).second) report.warnings.push_back("sample not found: " + key);
-        }
-        auto* raw = data.get();
-        cache_[key] = std::move(data);
-        return raw;
-    }
-
-private:
-    std::optional<std::filesystem::path> resolve(const Zone& z) const {
-        namespace fs = std::filesystem;
-        if (!z.path.empty() && fs::exists(z.path)) return fs::path(z.path);
-        const std::string& f = z.file;
-        if (f.rfind("pack:", 0) == 0) {
-            if (library_.empty()) return std::nullopt;
-            const fs::path root = fs::weakly_canonical(library_);
-            const fs::path p = fs::weakly_canonical(root / f.substr(5));
-            if (p.string().rfind(root.string() + static_cast<char>(fs::path::preferred_separator), 0) != 0 || !fs::exists(p)) return std::nullopt;
-            return p;
-        }
-        if (f.find(':') != std::string::npos) return std::nullopt;
-        const fs::path root = fs::weakly_canonical(project_ / "samples");
-        const fs::path p = fs::weakly_canonical(root / f);
-        if (p.string().rfind(root.string() + static_cast<char>(fs::path::preferred_separator), 0) != 0 || !fs::exists(p)) return std::nullopt;
-        return p;
-    }
-    std::filesystem::path project_, library_;
-    std::map<std::string, std::unique_ptr<AudioData>> cache_;
-    double decodeRate_ = 0;
-    std::set<std::string> missing_;
-};
-
 double jsFract(double x) { return x - std::floor(x); }
 
-void renderMulti(const Context& c, const MultiSpec& inst, SampleCache& samples, int pitch, double vel, double t0, double dur, NoteSink& out, const Note* nt = nullptr) {
+void renderMulti(const Context& c, const MultiSpec& inst, SampleStore& samples, int pitch, double vel, double t0, double dur, NoteSink& out, const Note* nt = nullptr) {
     const int v127 = static_cast<int>(std::floor(vel * 127 + 0.5));
     const double sens = inst.vel;
     const double hr = jsFract(std::sin(t0 * 12.9898 + pitch * 78.233) * 43758.5453);
@@ -1116,7 +1064,7 @@ AudioData renderProject(const Project& pr, const RenderOptions& opt, RenderRepor
     }
     const bool anySolo = std::any_of(pr.tracks.begin(), pr.tracks.end(), [](const Track& t) { return t.solo; });
     std::set<std::string> only(opt.onlyTracks.begin(), opt.onlyTracks.end());
-    SampleCache samples(pr.dir, opt.libraryDir, pr.bufferRate);
+    SampleStore samples(pr.dir, opt.libraryDir, pr.bufferRate);
     ClipSource clips;
     VoiceBuffers voiceBufs;
     WaveCache waveCache;
@@ -1434,7 +1382,8 @@ struct StreamEngine::Impl {
     size_t frames = 0, posA = 0, posB = 0;
     std::unique_ptr<NoiseTable> noise;
     Context c{};
-    SampleCache samples;
+    std::shared_ptr<SampleStore> store;
+    SampleStore& samples;
     ClipSource clipSrc;
     VoiceBuffers voiceBufs;
     WaveCache waveCache;
@@ -1460,7 +1409,7 @@ struct StreamEngine::Impl {
     std::deque<LevelBlock> levels;
 
     Impl(const Project& p, const RenderOptions& o, RenderReport& rep, const std::map<std::string, std::vector<uint8_t>>* stereoOverride)
-        : pr(p), opt(o), report(rep), samples(p.dir, o.libraryDir, p.bufferRate) {
+        : pr(p), opt(o), report(rep), store(o.samples ? o.samples : std::make_shared<SampleStore>(p.dir, o.libraryDir, p.bufferRate)), samples(*store) {
         report.warnings.insert(report.warnings.end(), pr.warnings.begin(), pr.warnings.end());
         sr = opt.sampleRate;
         from = opt.fromBeat ? opt.fromBeat : pr.fromBeat;

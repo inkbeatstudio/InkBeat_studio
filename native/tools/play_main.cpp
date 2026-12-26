@@ -6,6 +6,16 @@
 #define MA_NO_ENGINE
 #include "miniaudio/miniaudio.h"
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+#if defined(__SSE__) || defined(_M_X64)
+#include <xmmintrin.h>
+#endif
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -39,6 +49,17 @@ void emit(const json& j) {
     std::lock_guard<std::mutex> lk(outMutex);
     std::cout << j.dump(-1, ' ', false, json::error_handler_t::replace) << "\n";
     std::cout.flush();
+}
+
+void urgent(int level) {
+#ifdef _WIN32
+    SetThreadPriority(GetCurrentThread(), level > 1 ? THREAD_PRIORITY_HIGHEST : level == 1 ? THREAD_PRIORITY_ABOVE_NORMAL : THREAD_PRIORITY_BELOW_NORMAL);
+#else
+    (void)level;
+#endif
+#if defined(__SSE__) || defined(_M_X64)
+    _mm_setcsr(_mm_getcsr() | 0x8040);
+#endif
 }
 
 class Ring {
@@ -88,6 +109,8 @@ public:
         stage("plan");
         project_ = std::make_unique<inkbeat::Project>(inkbeat::loadPlan(plan));
         library_ = library;
+        if (!store_ || !store_->matches(project_->dir, library_, project_->bufferRate)) store_ = std::make_shared<inkbeat::SampleStore>(project_->dir, library_, project_->bufferRate);
+        else store_->refresh(*project_);
         mix_.clear();
         for (const auto& t : project_->tracks) mix_[t.id] = Mix{t.vol, t.pan, t.mute, t.solo};
         masterVol_ = project_->masterVol;
@@ -148,18 +171,22 @@ public:
         opt.sampleRate = rate_;
         opt.fromBeat = fromBeat > 0 ? fromBeat : 0;
         opt.libraryDir = library_;
+        opt.samples = store_;
         stage("samples");
         report_ = std::make_unique<inkbeat::RenderReport>();
         engine_ = std::make_unique<inkbeat::StreamEngine>(*project_, opt, *report_);
         for (const auto& [id, m] : mix_) engine_->setTrackMix(id, m.vol, m.pan, m.mute, m.solo);
         engine_->setMasterVol(masterVol_);
         fromBeat_ = fromBeat > 0 ? fromBeat : project_->fromBeat;
-        ring_ = std::make_unique<Ring>(static_cast<size_t>(rate_ * 1.0) + 8192);
+        ring_ = std::make_unique<Ring>(static_cast<size_t>(rate_ * 2.0) + 8192);
         stopFlag_ = false;
         finishedB_ = false;
         ended_ = false;
         underruns_ = 0;
         played_ = 0;
+        gap_ = false;
+        lead_ = 0.3;
+        threadP_ = std::thread([this, zones = inkbeat::zonesInOrder(*project_, opt.fromBeat)] { loopPreload(zones); });
         stage("render");
         while (engine_->queued() < 4 && engine_->produce()) {
         }
@@ -193,6 +220,7 @@ public:
         if (threadA_.joinable()) threadA_.join();
         if (threadB_.joinable()) threadB_.join();
         if (threadC_.joinable()) threadC_.join();
+        if (threadP_.joinable()) threadP_.join();
         if (was && engine_) emit({{"ev", "stopped"}, {"beat", beat()}, {"underruns", underruns_.load()}});
         engine_.reset();
     }
@@ -222,7 +250,7 @@ public:
         std::lock_guard<std::recursive_mutex> lk(state_);
         if (!playing_) return;
         const bool done = ended_.load();
-        json ev = {{"ev", done ? "ended" : "pos"}, {"beat", beat()}, {"frame", played_.load()}, {"underruns", underruns_.load()}, {"buffer_ms", ring_ ? 1000.0 * static_cast<double>(ring_->avail()) / rate_ : 0}};
+        json ev = {{"ev", done ? "ended" : "pos"}, {"beat", beat()}, {"frame", played_.load()}, {"underruns", underruns_.load()}, {"ahead_ms", engine_ ? 1000.0 * static_cast<double>(engine_->queued() * inkbeat::kFxSegment) / rate_ : 0}, {"samples", store_ ? store_->loaded() : 0}, {"buffer_ms", ring_ ? 1000.0 * static_cast<double>(ring_->avail()) / rate_ : 0}};
         std::vector<std::pair<std::string, float>> lv;
         float mp = 0;
         if (engine_ && engine_->levelsAt(played_.load(), lv, mp)) {
@@ -246,19 +274,32 @@ public:
 private:
     static void stage(const char* name) { emit({{"ev", "stage"}, {"stage", name}}); }
 
-    size_t targetFrames() const { return static_cast<size_t>(rate_ * 0.3); }
+    size_t targetFrames() const { return static_cast<size_t>(rate_ * lead_.load()); }
+
+    void loopPreload(const std::vector<inkbeat::Zone>& zones) {
+        urgent(0);
+        for (const auto& z : zones) {
+            if (stopFlag_) return;
+            store_->preload(z);
+        }
+    }
+
+    size_t aheadBlocks() const { return static_cast<size_t>(rate_ * 8.0 / static_cast<double>(inkbeat::kFxSegment)); }
 
     void loopA() {
+        urgent(1);
         while (!stopFlag_) {
-            if (engine_->queued() < 16 && engine_->produce()) continue;
+            if (engine_->queued() < aheadBlocks() && engine_->produce()) continue;
             if (engine_->rendered() >= engine_->totalFrames()) break;
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
     }
 
     void loopB() {
+        urgent(2);
         std::vector<float> l(inkbeat::kFxSegment), r(inkbeat::kFxSegment);
         while (!stopFlag_) {
+            if (playing_ && !finishedB_ && lead_ < 1.5 && ring_->avail() < static_cast<size_t>(rate_ * 0.12)) lead_ = std::min(1.5, lead_ + 0.3);
             if (ring_->avail() < targetFrames() && ring_->space() >= inkbeat::kFxSegment) {
                 const size_t n = engine_->consume(l.data(), r.data());
                 if (n) {
@@ -284,9 +325,12 @@ private:
             std::fill(out + got * 2, out + frames * 2, 0.0f);
             if (finishedB_) {
                 if (!got) ended_ = true;
-            } else {
+            } else if (!gap_) {
+                gap_ = true;
                 ++underruns_;
             }
+        } else {
+            gap_ = false;
         }
         played_ += got;
         lastGot_ = got;
@@ -331,7 +375,10 @@ private:
     std::unique_ptr<inkbeat::RenderReport> report_;
     std::unique_ptr<inkbeat::StreamEngine> engine_;
     std::unique_ptr<Ring> ring_;
-    std::thread threadA_, threadB_, threadC_;
+    std::shared_ptr<inkbeat::SampleStore> store_;
+    std::thread threadA_, threadB_, threadC_, threadP_;
+    std::atomic<double> lead_{0.3};
+    bool gap_ = false;
     std::atomic<bool> stopFlag_{false}, finishedB_{false}, ended_{false}, playing_{false};
     std::atomic<size_t> underruns_{0}, played_{0};
     size_t lastGot_ = 0;
@@ -347,6 +394,9 @@ private:
 
 int main(int argc, char** argv) {
     std::ios::sync_with_stdio(false);
+#ifdef _WIN32
+    SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
+#endif
     std::string backend;
     fs::path capture;
     double sr = 0;

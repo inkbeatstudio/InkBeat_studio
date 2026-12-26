@@ -939,7 +939,7 @@ function ensureCtx() {
   const AU = UIP.audio || {}, lat = AU.latency || "normal";
   const opts = lat === "low" ? { latencyHint: 0 } : lat === "safe" ? { latencyHint: "playback" } : { latencyHint: "interactive" };
   if (AU.rate && AU.rate !== "auto") opts.sampleRate = +AU.rate;
-  else if (lat === "normal" && !AU.rate) opts.sampleRate = 32e3;
+  else if (lat === "normal" && !AU.rate) opts.sampleRate = (navigator.hardwareConcurrency || 4) >= 6 ? 44100 : 32e3;
   let ctx;
   try { ctx = new (window.AudioContext || window.webkitAudioContext)(opts); } catch (e) { ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "interactive" }); }
   if (AU.sink && typeof ctx.setSinkId === "function") ctx.setSinkId(AU.sink).catch(() => {});

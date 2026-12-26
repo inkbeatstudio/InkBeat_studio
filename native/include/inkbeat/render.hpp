@@ -14,6 +14,25 @@
 
 namespace inkbeat {
 
+struct RenderReport;
+
+class SampleStore {
+public:
+    SampleStore(std::filesystem::path projectDir, std::filesystem::path libraryDir, double decodeRate);
+    ~SampleStore();
+    const AudioData* get(const Zone& z, RenderReport& report);
+    void preload(const Zone& z);
+    void refresh(const Project& project);
+    bool matches(const std::filesystem::path& projectDir, const std::filesystem::path& libraryDir, double decodeRate) const;
+    size_t loaded() const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+std::vector<Zone> zonesInOrder(const Project& project, double fromBeat);
+
 struct RenderOptions {
     double sampleRate = 44100;
     double fromBeat = 0;
@@ -21,6 +40,7 @@ struct RenderOptions {
     std::vector<std::string> onlyTracks;
     std::filesystem::path libraryDir;
     uint64_t seed = 1;
+    std::shared_ptr<SampleStore> samples;
     bool freezeStems = false;
     std::function<bool(double)> progress;
     std::function<void(const std::string& kind, const std::string& id, const std::vector<float>& l, const std::vector<float>& r)> onStem;

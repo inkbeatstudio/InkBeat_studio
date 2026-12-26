@@ -13,6 +13,7 @@ add_library(inkbeat_core STATIC
   src/fx.cpp
   src/project.cpp
   src/render.cpp
+  src/samples.cpp
   src/wav.cpp)
 target_include_directories(inkbeat_core PUBLIC include third_party/include)
 if(MSVC)
