@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "inkbeat/fx.hpp"
+#include "inkbeat/paths.hpp"
 #include "inkbeat/render.hpp"
 #include "inkbeat/wav.hpp"
 #include "nlohmann/json.hpp"
@@ -361,7 +362,7 @@ private:
             a.channels[1][i] = all[2 * i + 1];
         }
         inkbeat::writeWavFloat(captureFile_, a);
-        emit({{"ev", "captured"}, {"file", captureFile_.string()}, {"frames", a.frames()}, {"underruns", underruns_.load()}});
+        emit({{"ev", "captured"}, {"file", inkbeat::utf8FromPath(captureFile_)}, {"frames", a.frames()}, {"underruns", underruns_.load()}});
     }
 
     static void callback(ma_device* dev, void* out, const void*, ma_uint32 frames) {
@@ -398,14 +399,15 @@ int main(int argc, char** argv) {
     SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
 #endif
     std::string backend;
+    const std::vector<std::string> args = inkbeat::utf8Args(argc, argv);
     fs::path capture;
     double sr = 0;
     bool realtime = false;
-    for (int i = 1; i < argc; ++i) {
-        const std::string a = argv[i];
-        if (a == "--backend" && i + 1 < argc) backend = argv[++i];
-        else if (a == "--capture" && i + 1 < argc) capture = argv[++i];
-        else if (a == "--sr" && i + 1 < argc) sr = std::stod(argv[++i]);
+    for (size_t i = 1; i < args.size(); ++i) {
+        const std::string a = args[i];
+        if (a == "--backend" && i + 1 < args.size()) backend = args[++i];
+        else if (a == "--capture" && i + 1 < args.size()) capture = inkbeat::pathFromUtf8(args[++i]);
+        else if (a == "--sr" && i + 1 < args.size()) sr = std::stod(args[++i]);
         else if (a == "--realtime") realtime = true;
         else {
             std::cerr << "usage: inkbeat-play [--backend null] [--capture OUT.wav [--sr 44100] [--realtime]]\n";
@@ -460,7 +462,7 @@ int main(int argc, char** argv) {
         }
         const std::string cmd = j.value("cmd", "");
         try {
-            if (cmd == "load") player.load(j.value("plan", ""), j.value("library", ""));
+            if (cmd == "load") player.load(inkbeat::pathFromUtf8(j.value("plan", "")), inkbeat::pathFromUtf8(j.value("library", "")));
             else if (cmd == "play") player.play(j.value("from", 0.0));
             else if (cmd == "stop") player.stop();
             else if (cmd == "mix") player.setMix(j.value("track", ""), j);

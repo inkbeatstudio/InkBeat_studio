@@ -7,6 +7,7 @@
 #include <set>
 
 #include "inkbeat/dsp.hpp"
+#include "inkbeat/paths.hpp"
 #include "inkbeat/render.hpp"
 
 namespace inkbeat {
@@ -37,13 +38,14 @@ struct SampleStore::Impl {
 
     std::optional<fs::path> resolve(const Zone& z) const {
         std::error_code ec;
-        if (!z.path.empty() && fs::exists(z.path, ec)) return fs::path(z.path);
+        if (!z.path.empty())
+            if (const fs::path direct = pathFromUtf8(z.path); fs::exists(direct, ec)) return direct;
         const std::string& f = z.file;
         const bool pack = f.rfind("pack:", 0) == 0;
         if (pack ? library.empty() : f.find(':') != std::string::npos) return std::nullopt;
         const fs::path root = fs::weakly_canonical(pack ? library : project / "samples");
-        const fs::path p = fs::weakly_canonical(root / (pack ? f.substr(5) : f));
-        if (p.string().rfind(root.string() + static_cast<char>(fs::path::preferred_separator), 0) != 0 || !fs::exists(p, ec)) return std::nullopt;
+        const fs::path p = fs::weakly_canonical(root / pathFromUtf8(pack ? f.substr(5) : f));
+        if (p.native().rfind(root.native() + fs::path::preferred_separator, 0) != 0 || !fs::exists(p, ec)) return std::nullopt;
         return p;
     }
 

@@ -1,4 +1,5 @@
 #include "inkbeat/wav.hpp"
+#include "inkbeat/paths.hpp"
 
 #include <cstdint>
 #include <cstring>
@@ -12,10 +13,10 @@ static uint16_t u16(const unsigned char* p) { return static_cast<uint16_t>(p[0] 
 
 AudioData readWav(const std::filesystem::path& path) {
     std::ifstream f(path, std::ios::binary);
-    if (!f) throw std::runtime_error("cannot open " + path.string());
+    if (!f) throw std::runtime_error("cannot open " + utf8FromPath(path));
     std::vector<unsigned char> d((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     if (d.size() < 12 || std::memcmp(d.data(), "RIFF", 4) != 0 || std::memcmp(d.data() + 8, "WAVE", 4) != 0)
-        throw std::runtime_error("not a WAV file: " + path.string());
+        throw std::runtime_error("not a WAV file: " + utf8FromPath(path));
     uint16_t format = 0, channels = 0, bits = 0;
     uint32_t rate = 0;
     const unsigned char* data = nullptr;
@@ -37,10 +38,10 @@ AudioData readWav(const std::filesystem::path& path) {
         }
         pos += 8 + size + (size & 1);
     }
-    if (!data || !channels || !rate) throw std::runtime_error("unsupported WAV layout: " + path.string());
+    if (!data || !channels || !rate) throw std::runtime_error("unsupported WAV layout: " + utf8FromPath(path));
     const size_t bytes = bits / 8;
     if (!(format == 1 && (bits == 16 || bits == 24 || bits == 32)) && !(format == 3 && bits == 32))
-        throw std::runtime_error("unsupported WAV encoding: " + path.string());
+        throw std::runtime_error("unsupported WAV encoding: " + utf8FromPath(path));
     const size_t frames = dataSize / (bytes * channels);
     AudioData out;
     out.sampleRate = rate;
@@ -70,10 +71,10 @@ static void put32(std::ofstream& f, uint32_t v) { f.write(reinterpret_cast<const
 static void put16(std::ofstream& f, uint16_t v) { f.write(reinterpret_cast<const char*>(&v), 2); }
 
 void writeWavFloat(const std::filesystem::path& path, const AudioData& a) {
-    const auto tmp = std::filesystem::path(path.string() + ".part");
+    const auto tmp = std::filesystem::path(path).concat(".part");
     {
         std::ofstream f(tmp, std::ios::binary);
-        if (!f) throw std::runtime_error("cannot write " + path.string());
+        if (!f) throw std::runtime_error("cannot write " + utf8FromPath(path));
         const uint16_t ch = static_cast<uint16_t>(a.channels.size());
         const uint32_t frames = static_cast<uint32_t>(a.frames());
         const uint32_t dataSize = frames * ch * 4;
@@ -91,7 +92,7 @@ void writeWavFloat(const std::filesystem::path& path, const AudioData& a) {
         put32(f, dataSize);
         for (uint32_t i = 0; i < frames; ++i)
             for (uint16_t c = 0; c < ch; ++c) f.write(reinterpret_cast<const char*>(&a.channels[c][i]), 4);
-        if (!f) throw std::runtime_error("write failed " + path.string());
+        if (!f) throw std::runtime_error("write failed " + utf8FromPath(path));
     }
     std::filesystem::rename(tmp, path);
 }

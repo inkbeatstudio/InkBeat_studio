@@ -563,3 +563,36 @@ def test_playback_and_export_use_full_quality():
     nat = (ui / "native.js").read_text(encoding="utf-8")
     assert nat.count("plan.buffer_rate = SR;") == 2 and "function natRate()" in nat
     assert ">= 6 ? 44100 : 32e3" in (ui / "editor.js").read_text(encoding="utf-8")
+
+
+def test_cyrillic_project_folder_plays_and_renders(tmp_path):
+    import soundfile as sf
+
+    b = _binary()
+    if b is None:
+        pytest.skip("нативний рендер не зібрано")
+    d = tmp_path / "20261226-трап ґанок"
+    (d / "samples").mkdir(parents=True)
+    t = np.arange(44100) / 44100
+    with open(d / "samples" / "звук.wav", "wb") as fh:
+        sf.write(fh, (0.4 * np.sin(2 * np.pi * 262 * t)).astype(np.float32), 44100, format="WAV")
+    zone = {"file": "звук.wav", "lo": 0, "hi": 127, "root": 60, "vlo": 0, "vhi": 127, "s": 1}
+    for path in ("", str(d / "samples" / "звук.wav")):
+        plan = {"format": "inkbeat-render-plan", "version": 1, "project_dir": str(d), "period": 0.5, "bpm": 120, "bpb": 4, "buffer_rate": 44100, "tonic": 0, "mode": "major", "from": 0, "end": 4,
+                "master": {"vol": 0, "fx": []}, "buses": [], "tracks": [{"id": "a", "name": "a", "inst": {"type": "multi", "zones": [dict(zone, path=path)], "params": {}}, "vol": 0, "pan": 0, "mute": False, "solo": False,
+                "out": "", "sends": {}, "auto": {}, "mode": "midi", "fx": [], "has_mods": False, "notes": [[0, 1, 60, 100]], "audio": None}]}
+        f = d / "план.json"
+        f.write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
+        r = subprocess.run([str(b), "--plan", str(f), "--out", str(d / "вихід.wav"), "--report", str(d / "звіт.json"), "--stems", str(d / "стеми")], capture_output=True)
+        assert r.returncode == 0, r.stdout.decode("utf-8", "replace")
+        rep = json.loads((d / "звіт.json").read_text(encoding="utf-8"))
+        assert not rep.get("warnings"), rep["warnings"]
+        assert all(Path(s["file"]).exists() for s in rep["stems"]) and rep["stems"]
+        with open(d / "вихід.wav", "rb") as fh:
+            y, _ = sf.read(fh)
+        assert np.abs(y).max() > 0.05
+
+
+def test_mixer_faders_fill_the_strip():
+    css = (ROOT / "app" / "ui" / "style.css").read_text(encoding="utf-8")
+    assert ".mx-vol { width: 6px !important; height: auto !important;" in css

@@ -11,11 +11,15 @@ endif()
 add_library(inkbeat_core STATIC
   src/dsp.cpp
   src/fx.cpp
+  src/paths.cpp
   src/project.cpp
   src/render.cpp
   src/samples.cpp
   src/wav.cpp)
 target_include_directories(inkbeat_core PUBLIC include third_party/include)
+if(WIN32)
+  target_link_libraries(inkbeat_core PUBLIC shell32)
+endif()
 if(MSVC)
   target_compile_options(inkbeat_core PRIVATE /W4 /fp:precise)
 else()

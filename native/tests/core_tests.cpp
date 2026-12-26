@@ -11,6 +11,7 @@
 
 #include "inkbeat/dsp.hpp"
 #include "inkbeat/fx.hpp"
+#include "inkbeat/paths.hpp"
 #include "inkbeat/render.hpp"
 #include "nlohmann/json.hpp"
 
@@ -133,7 +134,7 @@ static json synthInst() {
 static fs::path writePlan(const fs::path& dir, const json& tracks, const json& buses = json::array(), double end = 8) {
     json plan = {{"format", "inkbeat-render-plan"},
                  {"version", 1},
-                 {"project_dir", dir.string()},
+                 {"project_dir", utf8FromPath(dir)},
                  {"period", 0.5},
                  {"bpb", 4},
                  {"from", 0},
@@ -600,6 +601,27 @@ static void testStreamEngine(const fs::path& dir) {
     }
 }
 
+static void testUnicodePaths(const fs::path& base) {
+    const std::string name = "\xd0\xbf\xd1\x80\xd0\xbe\xd1\x94\xd0\xba\xd1\x82 \xe9\x9f\xb3";
+    const fs::path dir = base / pathFromUtf8(name);
+    CHECK(utf8FromPath(dir.filename()) == name);
+    fs::create_directories(dir / "samples");
+    writeSine(dir / "samples" / "tone.wav", 261.6256, 1.0, 44100);
+    const auto play = [&](const json& zone, const json& audio) {
+        json tr = {{"id", "keys"}, {"inst", {{"type", "multi"}, {"params", {{"gain", 1}}}, {"zones", json::array({zone})}}}, {"notes", json::array({json::array({0, 2, 60, 120})})}};
+        if (!audio.is_null()) tr = {{"id", "take"}, {"mode", "audio"}, {"notes", json::array()}, {"audio", audio}};
+        RenderReport rep;
+        const auto a = render(writePlan(dir, json::array({tr}), json::array(), 4), rep);
+        CHECK(rep.missingSamples == 0);
+        CHECK(rep.peak > 0.05);
+    };
+    json zone = {{"file", "tone.wav"}, {"lo", 0}, {"hi", 127}, {"root", 60}, {"s", 1}, {"r", 0.2}};
+    play(zone, nullptr);
+    zone["path"] = utf8FromPath(dir / "samples" / "tone.wav");
+    play(zone, nullptr);
+    play(zone, {{"path", utf8FromPath(dir / "samples" / "tone.wav")}, {"clips", json::array({{{"start", 0}, {"dur", 1}, {"src", 0}}})}});
+}
+
 int main() {
     const fs::path dir = tmpDir();
     const std::vector<std::pair<const char*, std::function<void()>>> tests = {
@@ -609,6 +631,7 @@ int main() {
         {"mix", [&] { testMixRules(dir); }},
         {"drums", [&] { testDrums(dir); }},
         {"multi", [&] { testMulti(dir); }},
+        {"unicode_paths", [&] { testUnicodePaths(dir); }},
         {"unsupported", [&] { testUnsupported(dir); }},
         {"fx", testFx},
         {"fx_stream", testFxStreaming},

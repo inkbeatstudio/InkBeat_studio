@@ -335,14 +335,16 @@ function docMidi(fix) {
 
 async function docMidiLevel(from, to) {
   const ids = [...new Set(docMidi(false).map((x) => x.tid))], was = new Map();
-  const loud = async (id) => lufsOf(await renderMixQuick([], from, to, (t) => t.id === id));
+  const loud = async (id) => { const l = lufsOf(await renderMixQuick([], from, to, (t) => t.id === id)); return { l, pk: lufsOf.lastPeak }; };
   for (const id of ids) was.set(id, await loud(id));
   const rep = docMidi(true);
   for (const id of ids) {
     const a = was.get(id), b = await loud(id);
-    if (!(a > -69) || !(b > -69) || Math.abs(a - b) < 0.5) continue;
+    if (!(a.l > -69) || !(b.l > -69)) continue;
+    const g = Math.min(Math.max(-15, Math.min(15, a.l - b.l)), a.pk + 1 - b.pk);
+    if (Math.abs(g) < 0.5) continue;
     const m = mt(id);
-    m.vol = +Math.max(-40, Math.min(10, (m.vol || 0) + Math.max(-15, Math.min(15, a - b)))).toFixed(1);
+    m.vol = +Math.max(-40, Math.min(10, (m.vol || 0) + g)).toFixed(1);
   }
   _arrCache.clear(); _tracksKey = "";
   return rep;

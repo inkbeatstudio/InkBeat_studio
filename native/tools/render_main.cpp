@@ -1,12 +1,13 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <cstdio>
+#include <fstream>
 #include <iostream>
 #include <sstream>
 #include <map>
 #include <string>
 
+#include "inkbeat/paths.hpp"
 #include "inkbeat/render.hpp"
 #include "nlohmann/json.hpp"
 
@@ -18,26 +19,27 @@ static int usage() {
 }
 
 int main(int argc, char** argv) {
+    const std::vector<std::string> args = inkbeat::utf8Args(argc, argv);
     fs::path plan, project, out, library, reportPath, stemsDir;
     int streamMode = 0;
     inkbeat::RenderOptions opt;
-    for (int i = 1; i < argc; ++i) {
-        const std::string a = argv[i];
+    for (size_t i = 1; i < args.size(); ++i) {
+        const std::string a = args[i];
         auto next = [&]() -> std::string {
-            if (i + 1 >= argc) throw std::runtime_error("missing value for " + a);
-            return argv[++i];
+            if (i + 1 >= args.size()) throw std::runtime_error("missing value for " + a);
+            return args[++i];
         };
         try {
-            if (a == "--plan") plan = next();
-            else if (a == "--project") project = next();
-            else if (a == "--out") out = next();
+            if (a == "--plan") plan = inkbeat::pathFromUtf8(next());
+            else if (a == "--project") project = inkbeat::pathFromUtf8(next());
+            else if (a == "--out") out = inkbeat::pathFromUtf8(next());
             else if (a == "--sr") opt.sampleRate = std::stod(next());
             else if (a == "--from") opt.fromBeat = std::stod(next());
             else if (a == "--to") opt.toBeat = std::stod(next());
-            else if (a == "--library") opt.libraryDir = next();
+            else if (a == "--library") opt.libraryDir = inkbeat::pathFromUtf8(next());
             else if (a == "--seed") opt.seed = std::stoull(next());
-            else if (a == "--report") reportPath = next();
-            else if (a == "--stems") stemsDir = next();
+            else if (a == "--report") reportPath = inkbeat::pathFromUtf8(next());
+            else if (a == "--stems") stemsDir = inkbeat::pathFromUtf8(next());
             else if (a == "--freeze") opt.freezeStems = true;
             else if (a == "--stream") streamMode = 1;
             else if (a == "--stream-exact") streamMode = 2;
@@ -74,7 +76,7 @@ int main(int argc, char** argv) {
                 inkbeat::writeWavFloat(f, a);
                 double pk = 0;
                 for (size_t i = 0; i < l.size(); ++i) pk = std::max(pk, static_cast<double>(std::max(std::fabs(l[i]), std::fabs(r[i]))));
-                stems.push_back({{"kind", kind}, {"id", id}, {"file", f.string()}, {"peak", pk}});
+                stems.push_back({{"kind", kind}, {"id", id}, {"file", inkbeat::utf8FromPath(f)}, {"peak", pk}});
             };
         }
         inkbeat::AudioData audio;
@@ -125,13 +127,10 @@ int main(int argc, char** argv) {
     } catch (const std::exception& e) {
         rep = {{"ok", false}, {"error", e.what()}};
     }
-    const std::string text = rep.dump(1);
+    const std::string text = rep.dump(1, ' ', false, nlohmann::json::error_handler_t::replace);
     if (!reportPath.empty()) {
-        std::FILE* f = std::fopen(reportPath.string().c_str(), "wb");
-        if (f) {
-            std::fwrite(text.data(), 1, text.size(), f);
-            std::fclose(f);
-        }
+        std::ofstream f(reportPath, std::ios::binary);
+        f.write(text.data(), static_cast<std::streamsize>(text.size()));
     }
     std::cout << text << "\n";
     return rep.value("ok", false) ? 0 : 1;

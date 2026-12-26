@@ -1,3 +1,4 @@
+#include "inkbeat/paths.hpp"
 #include "inkbeat/project.hpp"
 
 #include <fstream>
@@ -13,7 +14,7 @@ using json = nlohmann::json;
 
 static json readJson(const std::filesystem::path& p) {
     std::ifstream f(p, std::ios::binary);
-    if (!f) throw std::runtime_error("cannot open " + p.string());
+    if (!f) throw std::runtime_error("cannot open " + utf8FromPath(p));
     return json::parse(f);
 }
 
@@ -337,7 +338,7 @@ Project loadPlan(const std::filesystem::path& planFile) {
     Project pr;
     const json plan = readJson(planFile);
     if (plan.value("format", "") != "inkbeat-render-plan") throw std::runtime_error("not an InkBeat render plan");
-    pr.dir = plan.contains("project_dir") && plan["project_dir"].is_string() ? std::filesystem::path(plan["project_dir"].get<std::string>()) : planFile.parent_path();
+    pr.dir = plan.contains("project_dir") && plan["project_dir"].is_string() ? pathFromUtf8(plan["project_dir"].get<std::string>()) : planFile.parent_path();
     pr.period = num(plan, "period", 0.5);
     pr.beatsPerBar = static_cast<int>(num(plan, "bpb", 4));
     pr.fromBeat = num(plan, "from", 0);
@@ -427,10 +428,10 @@ Project loadProject(const std::filesystem::path& dir, const std::optional<std::f
         t.modeGain = mode == "both" ? 0.7 : 1.0;
         if (mode == "audio") t.notes.clear();
         if (bt.value("has_audio", false) && (mode == "audio" || mode == "both")) {
-            const std::string key = std::filesystem::path(str(m, "source", str(bt, "of", id))).filename().string();
-            std::filesystem::path f = pr.dir / "versions" / (key + "_preview.wav");
-            if (key.empty() || key[0] != 'v' || !std::filesystem::exists(f)) f = pr.dir / "preview" / (key + ".wav");
-            if (std::filesystem::exists(f)) t.audioPath = f.string();
+            const std::string key = utf8FromPath(pathFromUtf8(str(m, "source", str(bt, "of", id))).filename());
+            std::filesystem::path f = pr.dir / "versions" / pathFromUtf8(key + "_preview.wav");
+            if (key.empty() || key[0] != 'v' || !std::filesystem::exists(f)) f = pr.dir / "preview" / pathFromUtf8(key + ".wav");
+            if (std::filesystem::exists(f)) t.audioPath = utf8FromPath(f);
             for (const auto& c : m.value("clips", json::array()))
                 if (c.is_object() && !c.value("mute", false)) {
                     t.clips.push_back({num(c, "start", 0), num(c, "dur", 0), num(c, "src", 0), num(c, "gain", 0), num(c, "fi", 0), num(c, "fo", 0)});

@@ -738,7 +738,7 @@ body.compact .appbar { height: 42px; }
 .as-item > div { flex: 1; }
 .as-item p { margin: 4px 0 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
 .as-item.done { opacity: .55; }
-.mx-vol { width: 6px !important; height: auto; align-self: stretch; background: var(--line2); border-radius: 4px; }
+.mx-vol { width: 6px !important; height: auto !important; align-self: stretch; background: var(--line2); border-radius: 4px; }
 input[type=range].mx-vol::-webkit-slider-thumb { width: 22px; height: 12px; border-radius: 3px; background: linear-gradient(180deg, #e9ebf1 0 45%, #1b1e26 45% 55%, #e9ebf1 55%); box-shadow: 0 1px 4px #0008; }
 .mx-send input, .mx-pan input { height: 3px; }
 .mx-send input[type=range]::-webkit-slider-thumb, .mx-pan input[type=range]::-webkit-slider-thumb { width: 9px; height: 9px; box-shadow: none; }

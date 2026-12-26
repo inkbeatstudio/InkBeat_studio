@@ -1,3 +1,4 @@
+#include "inkbeat/paths.hpp"
 #include "inkbeat/render.hpp"
 
 #include <algorithm>
@@ -650,7 +651,7 @@ public:
         std::unique_ptr<AudioData> data;
         if (!n.path.empty()) {
             try {
-                AudioData a = readWav(n.path);
+                AudioData a = readWav(pathFromUtf8(n.path));
                 if (a.sampleRate != n.bufRate) {
                     for (auto& ch : a.channels) ch = resampleSinc(ch, a.sampleRate, n.bufRate);
                     a.sampleRate = n.bufRate;
@@ -963,7 +964,7 @@ public:
         if (auto it = cache_.find(path); it != cache_.end()) return it->second.get();
         std::unique_ptr<AudioData> data;
         try {
-            AudioData a = readWav(path);
+            AudioData a = readWav(pathFromUtf8(path));
             if (a.sampleRate != sr) {
                 for (auto& ch : a.channels) ch = resampleSinc(ch, a.sampleRate, sr);
                 a.sampleRate = sr;
