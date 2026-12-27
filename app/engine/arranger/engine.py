@@ -68,7 +68,7 @@ def resolve(req: dict) -> dict:
     bpm = float(_clamp(round(bpm, 2), *lim))
     if den == 8:
         bpm = round(bpm / 1.5, 4)
-    seconds = req.get("seconds") or parsed.get("seconds") or 90
+    seconds = req.get("seconds") or parsed.get("seconds") or req.get("default_seconds") or 90
     seconds = float(_clamp(float(seconds), *K.LIMITS["seconds"]))
     energy = float(_clamp(float(req.get("energy") if req.get("energy") is not None else parsed.get("energy", 0.75)), 0.1, 1.0))
     complexity = float(_clamp(float(req.get("complexity") if req.get("complexity") is not None else parsed.get("complexity", 0.55)), 0.0, 1.0))
@@ -474,7 +474,7 @@ def generate_best(req: dict, pool: list | None = None, candidates: int | None = 
 
         def one(sp):
             try:
-                r = AS.score_spec(sp, cancel=stop)
+                r = AS.score_spec(sp, cancel=stop, short=quality != "ultimate")
             except Exception:
                 r = None
             with lock:
@@ -540,8 +540,9 @@ def generate(req: dict) -> dict:
     spec = plan(req)
     prof = PR.get(spec["genre"])
     overrides = dict(req.get("instruments") or {})
-    if req.get("voice") in PR.VOICES:
-        overrides.setdefault("lead", _voice(prof, str(req["voice"]), spec["seed"]))
+    voice = req.get("voice") or PP.parse(str(req.get("prompt") or "")[: K.LIMITS["prompt"]]).get("voice")
+    if voice in PR.VOICES:
+        overrides.setdefault("lead", _voice(prof, str(voice), spec["seed"]))
     if overrides.get("fx"):
         spec["fx_inst"] = overrides["fx"]
     parts = compose(spec)

@@ -16,17 +16,19 @@ function tasteAsk(pid, force) {
   el.querySelectorAll("[data-r]").forEach((b) => b.onclick = async () => {
     const r = +b.dataset.r;
     el.remove();
-    if (!r) return;
-    try {
-      const j = await api.post(`/api/project/${pid}/taste`, { rating: r });
-      if (j.error) throw new Error(j.error);
-      const all = tasteRated();
-      all[pid] = r;
-      try { localStorage.setItem("inkbeat.taste.rated", JSON.stringify(all)); } catch (e) {}
-      toast(j.need ? `${tr("Дякую! Ще")} ${j.need} ${tr("оцінки — і програма почне враховувати ваш смак.")}` : tr("Дякую! Програма врахує це під час наступних композицій."));
-    } catch (e) { toast(e.message, true); }
+    if (r) await tasteRate(pid, r);
   });
   if (!force) setTimeout(() => { if (el.isConnected) el.remove(); }, 90000);
+}
+async function tasteRate(pid, r) {
+  try {
+    const j = await api.post(`/api/project/${pid}/taste`, { rating: r });
+    if (j.error) throw new Error(j.error);
+    const all = tasteRated();
+    all[pid] = r;
+    try { localStorage.setItem("inkbeat.taste.rated", JSON.stringify(all)); } catch (e) {}
+    toast(j.need ? `${tr("Дякую! Ще")} ${j.need} ${tr("оцінки — і програма почне враховувати ваш смак.")}` : tr("Дякую! Програма врахує це під час наступних композицій."));
+  } catch (e) { toast(e.message, true); }
 }
 (function tasteMenu() {
   if (typeof MENUS === "undefined" || !MENUS["Інструменти"]) return;
@@ -40,7 +42,7 @@ function tasteAsk(pid, force) {
   const open = openProject;
   openProject = async function(pid) {
     const r = await open.apply(this, arguments);
-    setTimeout(() => { if (S.pid === pid && S.mix && S.mix.arr) tasteAsk(pid); }, 4000);
+    setTimeout(() => { if (S.pid === pid && S.mix && S.mix.arr && !document.getElementById("pc-bar") && !(typeof HMJ !== "undefined" && (HMJ.job || (HMJ.last && HMJ.last.pid === pid)))) tasteAsk(pid); }, 4000);
     return r;
   };
 })();

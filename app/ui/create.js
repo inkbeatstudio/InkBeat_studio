@@ -31,15 +31,17 @@ function sgTierSave(t) {
 }
 const SG_KEYS = ["C major", "G major", "D major", "A major", "E major", "F major", "Bb major", "Eb major", "A minor", "E minor", "B minor", "D minor", "G minor", "C minor", "F# minor"];
 
-async function sgJob(url, body, onProgress) {
+async function sgJob(url, body, onProgress, onJob) {
   const r = await api.post(url, body);
   if (r.error) throw new Error(r.error);
+  if (onJob) onJob(r.job);
   for (;;) {
     await new Promise((res) => setTimeout(res, 700));
     const j = await api.get(`/api/process/${r.job}`);
     if (onProgress) onProgress(j.progress || 0, j);
     if (j.status === "done") return j.result;
     if (j.status === "error") throw new Error(j.error || "Не вдалося.");
+    if (j.status === "cancelled") throw new Error(tr("Створення скасовано."));
   }
 }
 function sgModal(id, title, body, cls = "") {
@@ -447,7 +449,7 @@ async function openSongStudio(opts = {}) {
       <div class="seg sg-tiers" id="sgt-seg">${SG_TIERS.map(([k, n, h]) => { const t = dv.tiers[k]; return `<button data-tier="${k}" data-hint="${escapeHtml(h)}" class="st-${t.status}">${n}${k === dv.recommended ? ' <i class="sg-rec">рекомендовано</i>' : SG_TST[t.status] ? ` <i class="sg-ts">${SG_TST[t.status]}</i>` : ""}</button>`; }).join("")}</div>
       <div id="sgt-warn" class="sg-warn soft" hidden></div>
     </div></details>` : "";
-  const m = sgModal("sg-song", "Студія пісень", `
+  const m = sgModal("sg-song", st.task === "arrange" ? "Розширені налаштування" : "Модуль пісень", `
     <div class="seg sg-modes" id="sgg-mode" data-hint="Що створити">
       <button data-task="arrange" data-hint="Редагований проєкт: MIDI-ноти, інструменти, семпли, ефекти й автоматизація — усе можна правити. Працює без додаткових модулів і без інтернету">Редагований проєкт</button>
       <button data-task="text2music" data-v="1">Пісня з вокалом</button>
@@ -498,6 +500,7 @@ async function openSongStudio(opts = {}) {
     <div class="sg-row sg-cover"><label data-hint="Ліворуч — більше нового стилю, праворуч — ближче до оригіналу. Для наспіву 40–60% зазвичай дають найкращий баланс між мелодією й звучанням">Схожість з оригіналом <input type="range" id="sgg-str" min="0.2" max="0.9" step="0.05" value="${st.strength || 0.5}"> <b id="sgg-strv"></b></label></div>
     <div id="sgg-bar" hidden></div>
     <div id="sgg-res" class="sg-res" hidden></div>
+    <label class="chk sg-auto" data-hint="Щойно звук готовий, програма сама розбере його й відкриє проєкт: ноти, інструменти, ефекти й мікс, які можна змінювати. Аудіофайл теж лишиться. Без галочки — лише аудіо"><input type="checkbox" id="sgg-auto" ${st.auto === false ? "" : "checked"}> Одразу зробити редагований проєкт</label>
     <div class="row-end"><span class="muted small sg-legal">Створюйте лише те, на що маєте право: не копіюйте чужі пісні й голоси.</span><button class="btn primary" id="sgg-go" ${o.ready ? "" : "disabled"}>Створити</button></div>`, "song-card");
   const setMode = () => {
     $$("#sgg-mode button", m).forEach((b) => b.classList.toggle("active", b.dataset.task === st.task && (st.task !== "text2music" || +b.dataset.v === (st.vocal ? 1 : 0))));
@@ -517,6 +520,7 @@ async function openSongStudio(opts = {}) {
     $("#sgg-steps", m).closest("label").classList.toggle("sga-hide", arr);
     $$(".sg-chips.sg-vonly", m).forEach((x) => x.classList.toggle("sga-hide", arr));
     const go = $("#sgg-go", m);
+    $(".sg-auto", m).classList.toggle("sga-hide", arr);
     go.textContent = tr(arr ? "Створити проєкт" : "Створити");
     go.disabled = arr ? false : !o.ready;
     if (arr) return;
@@ -716,6 +720,8 @@ async function openSongStudio(opts = {}) {
     }
     st.enrich = $("#sgg-enr", m).checked;
     if (st.enrich && o.plan_ready && st.prompt !== st.planned) body.enrich = true;
+    const auto = $("#sgg-auto", m).checked;
+    st.auto = auto;
     res.hidden = true;
     const upd = sgBusy(m, "Створюю пісню…");
     upd(0, "Готую створення…");
@@ -769,38 +775,41 @@ async function openSongStudio(opts = {}) {
         m.hidden = true;
         startJob(j.job_id, r.name);
       };
-      toast("Пісню створено. Прослухайте результат у Студії пісень.");
+      if (auto) sgToProject(m, r);
+      else toast("Пісню створено. Прослухайте результат у цьому вікні.");
     } catch (e) { sgBusy(m, null); bar.hidden = true; toast(e.message, true); }
     btn.disabled = !o.ready;
   };
 }
+async function sgConvert(r, step, onJob) {
+  step(0.01, "Розбираю результат на доріжки й ноти…");
+  const j = await api.post("/api/analyze_path", { paths: [r.path], mode: "mix", model: S.model || "best", title: r.name });
+  if (j.error) throw new Error(j.error);
+  let pid = null;
+  for (;;) {
+    await new Promise((x) => setTimeout(x, 800));
+    const s = await api.get(`/api/job/${j.job_id}`);
+    if (s.status === "error") throw new Error(s.error || tr("Не вдалося розібрати результат."));
+    if (s.status === "cancelled") throw new Error(tr("Розбір скасовано."));
+    step(0.02 + 0.68 * (s.progress || 0), s.stage || "Розбираю результат на доріжки й ноти…");
+    if (s.status === "done") { pid = s.project_id; break; }
+  }
+  step(0.71, "Визначаю жанр і план пісні…");
+  const info = await api.get(`/api/arrange/reference/${encodeURIComponent(pid)}`);
+  if (info.error) throw new Error(info.error);
+  const genre = info.genres && info.genres[0] ? info.genres[0].id : null;
+  const res = await sgJob("/api/arrange/reference", { pid, genre, keep_tempo: true, keep_chords: true, keep_key: true, keep_drums: true, melody: true, exact: true, quality: typeof homeMode === "function" ? homeMode() : "studio" },
+    (f) => step(0.72 + 0.27 * f, f < 0.15 ? "Пишу партії за планом результату…" : "Збираю проєкт: інструменти, ефекти, мікс…"), onJob);
+  const p = res.projects[0], ex = p.exact || {};
+  toast(tr(ex.lead && ex.bass ? "Готово: мелодію й бас перенесено нотами, решту партій складено за планом результату." : ex.lead ? "Готово: мелодію перенесено нотами. Бас розпізнати не вдалося, тому його складено заново." : ex.bass ? "Готово: бас перенесено нотами. Мелодію розпізнати не вдалося, тому її складено заново." : "Готово, але мелодію й бас розпізнати не вдалося: їх складено заново за планом результату."));
+  return p;
+}
 async function sgToProject(m, r) {
   const bar = $("#sgm-bar", m), up = sgBusy(m, "Складаю редагований проєкт…");
-  const step = (f, t) => { sgBar(bar, f, t); up(f, t); };
   try {
-    step(0.01, "Розбираю результат на доріжки й ноти…");
-    const j = await api.post("/api/analyze_path", { paths: [r.path], mode: "mix", model: S.model || "best", title: r.name });
-    if (j.error) throw new Error(j.error);
-    let pid = null;
-    for (;;) {
-      await new Promise((x) => setTimeout(x, 800));
-      const s = await api.get(`/api/job/${j.job_id}`);
-      if (s.status === "error") throw new Error(s.error || tr("Не вдалося розібрати результат."));
-      if (s.status === "cancelled") throw new Error(tr("Розбір скасовано."));
-      step(0.02 + 0.68 * (s.progress || 0), s.stage || "Розбираю результат на доріжки й ноти…");
-      if (s.status === "done") { pid = s.project_id; break; }
-    }
-    step(0.71, "Визначаю жанр і план пісні…");
-    const info = await api.get(`/api/arrange/reference/${encodeURIComponent(pid)}`);
-    if (info.error) throw new Error(info.error);
-    const genre = info.genres && info.genres[0] ? info.genres[0].id : null;
-    const res = await sgJob("/api/arrange/reference", { pid, genre, keep_tempo: true, keep_chords: true, keep_key: true, keep_drums: true, melody: true, exact: true, quality: UIP.arrQuality || "studio" },
-      (f) => step(0.72 + 0.27 * f, f < 0.15 ? "Пишу партії за планом результату…" : "Збираю проєкт: інструменти, ефекти, мікс…"));
+    const p = await sgConvert(r, (f, t) => { sgBar(bar, f, t); up(f, t); });
     sgBusy(m, null);
     bar.hidden = true;
-    const p = res.projects[0];
-    const ex = p.exact || {};
-    toast(tr(ex.lead && ex.bass ? "Готово: мелодію й бас перенесено нотами, решту партій складено за планом результату." : ex.lead ? "Готово: мелодію перенесено нотами. Бас розпізнати не вдалося, тому його складено заново." : ex.bass ? "Готово: бас перенесено нотами. Мелодію розпізнати не вдалося, тому її складено заново." : "Готово, але мелодію й бас розпізнати не вдалося: їх складено заново за планом результату."));
     await arrOpen(p.pid, m, null);
   } catch (e) { sgBusy(m, null); bar.hidden = true; toast(e.message, true); }
 }
@@ -894,10 +903,10 @@ async function sgSplitDrums(t) {
 }
 (function sgMenus() {
   const tools = MENUS["Інструменти"];
-  MENUS["Інструменти"] = () => tools().concat([null, ["Студія пісень: створити пісню, кавер, фрагмент…", () => openSongStudio()],
+  MENUS["Інструменти"] = () => tools().concat([null, ["Модуль пісень: кавер, наспів, вокал…", () => openSongStudio({ task: "cover" })],
     ["Акомпанемент до мелодії…", needProject(openAccomp)], ["Відшліфована версія…", needProject(openPolish)], ["Автозведення вокалу", needProject(vocalAutoMix)], ["Порадник продюсера…", needProject(openProducer)], ["Жанр, настрій та інструменти…", needProject(openTagger)], ["Пошук звуків за описом…", () => openSoundSearch()]]);
   const file = MENUS["Файл"];
-  MENUS["Файл"] = () => { const a = file(); a.splice(1, 0, ["Нова пісня в Студії пісень…", () => openSongStudio({ task: "text2music" })]); return a; };
+  MENUS["Файл"] = () => { const a = file(); a.splice(1, 0, ["Створити музику…", () => homeFocus()]); return a; };
   const b = document.getElementById("mode-song");
-  if (b) b.addEventListener("click", () => openSongStudio({ task: "text2music" }));
+  if (b) b.addEventListener("click", () => homeFocus());
 })();

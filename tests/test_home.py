@@ -42,17 +42,17 @@ def test_home_wiring_and_levels():
     assert order == sorted(order)
     js = (UI / "home.js").read_text(encoding="utf-8")
     assert "//" not in js.replace("://", "") and "/*" not in js
-    for k in ("surprise", "sbuild", "analyze", "voice", "new", "open", "demo", "song"):
-        assert f'data-k="{k}"' in js
+    for k in ("surprise", "sbuild", "analyze", "voice", "new", "open", "demo", "tools"):
+        assert f'data-k="{k}"' in js or f'card("{k}"' in js
     for k in ("inst-go", "inst-adv"):
         assert f'data-k="{k}"' in js or f'"{k}"' in js
     assert idx.index("/ui/home.js") < idx.index("/ui/songflow.js")
     lv = js[js.index("HOME_LEVELS"):]
     lv = lv[:lv.index("];")]
     assert re.findall(r'^  \["(beginner|assisted|pro)", "', lv, re.M) == ["beginner", "assisted", "pro"]
-    wl = js[js.index("const WELCOME"):]
-    wl = wl[:wl.index("];")]
-    assert re.findall(r'^  \["(beginner|assisted|pro)", "', wl, re.M) == ["beginner", "assisted", "pro"]
+    assert "function firstRun" in js and "WELCOME" not in js
+    for k in ("hm-q", "hm-modes", "hm-adv", "hm-know", "hm-genre", "hm-dur", "hm-seed"):
+        assert f'id="{k}"' in js
     css = (UI / "style.css").read_text(encoding="utf-8")
     for sel in ("#mode-new", "#mode-song", "#mode-pad", "#mode-beatbox"):
         assert sel in css and f'id="{sel[1:]}"' in idx
@@ -94,9 +94,8 @@ def test_welcome_flow_and_postcreate_wiring():
     mods = (UI / "modules.js").read_text(encoding="utf-8")
     for code in (home, flow):
         assert "//" not in code.replace("://", "") and "/*" not in code
-    assert re.findall(r'data-wl="(\w+)"', home) or "data-wl" in home
-    assert "openWelcome" in wiz and "openWizard" in wiz
-    assert "UIP.wizDone" in mods
+    assert "firstRun" in wiz and "openWizard" in wiz and "homeFocus()" in wiz
+    assert "xmmStart" in mods
     for k in ("music", "voice", "sound", "export"):
         assert f'"{k}"' in flow
     for fn in ("function flowStart", "function postCreateBar", "function flowRender", "function flowLayout"):
@@ -119,7 +118,8 @@ def test_context_menus_and_keyboard_wiring():
     assert "c.oncontextmenu" in app and "c.tabIndex = 0" in app
     assert 'sec.addEventListener("contextmenu"' in (UI / "home.js").read_text(encoding="utf-8")
     mods = (UI / "modules.js").read_text(encoding="utf-8")
-    assert "const first = busy();" in mods
+    start = mods[mods.index("async function xmmStart"):mods.index("function xmmShow")]
+    assert "xmChipWatch()" in start and "xmmShow()" not in start
 
 
 def test_small_screen_guards():
@@ -169,3 +169,28 @@ def test_installer_elevation_and_unelevated_launch():
     assert "MUI_FINISHPAGE_RUN_FUNCTION RunAsUser" in nsi and '"$WINDIR\\explorer.exe" "$INSTDIR\\InkBeat.exe"' in nsi
     assert "WTSQuerySessionInformationW" in nsi and "UserInfo::GetAccountType" in nsi
     assert "RequestExecutionLevel user" in (ROOT / "installer" / "launcher.nsi").read_text(encoding="utf-8")
+
+
+def test_understand_endpoint():
+    from app.server import app
+
+    c = app.test_client()
+    c.get("/", headers=HOST)
+    r = c.post("/api/arrange/understand", json={"prompt": "спокійний лоу-фай, фортепіано, 1:30"}, headers=OWN).get_json()
+    assert r["genre_id"] == "lofi" and r["voice"] == "piano" and r["seconds"] == 90
+    assert c.post("/api/arrange/understand", json={"prompt": "щось"}, headers=OWN).get_json()["genre"] is None
+    r = c.post("/api/arrange/understand", json={"prompt": "сумний трап", "preset": "Рок"}, headers=OWN).get_json()
+    assert r["genre_id"] == "rock"
+
+
+def test_short_menus_keep_every_tool():
+    idx = (UI / "index.html").read_text(encoding="utf-8")
+    simple = (UI / "simple.js").read_text(encoding="utf-8")
+    assert idx.index("/ui/simple.js") > idx.index("/ui/native.js")
+    assert "function openAllTools" in simple and "Object.keys(MENUS)" in simple
+    assert "menuShort" in (UI / "layout.js").read_text(encoding="utf-8")
+    js = "".join(f.read_text(encoding="utf-8") for f in UI.glob("*.js") if not f.name.startswith("i18n") and f.name != "simple.js")
+    for block in re.findall(r'^  "[^"]+": \[(.+)\],$', simple, re.M):
+        for name in re.findall(r'"([^"]+)"', block):
+            assert name.rstrip(":") in js or all(x in js for x in name.split(": ", 1)), name
+

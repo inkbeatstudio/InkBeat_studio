@@ -8,6 +8,11 @@ ROLE_WORDS = {
     "pad": ("пад", "pad", "хор", "choir"), "arp": ("арпедж", "arp"), "chords": ("акорд", "піаніно", "гітар", "chords", "piano", "guitar"),
     "perc": ("перкус", "perc", "шейкер"), "counter": ("струнн", "strings", "контрмелод"), "fx": ("райзер", "ефект", "переход", "fx", "riser"),
 }
+VOICE_WORDS = {
+    "cello": ("віолончел", "cello"), "violin": ("скрипк", "скрипал", "violin", "fiddle"), "flute": ("флейт", "сопілк", "flute"), "sax": ("саксофон", "sax"),
+    "piano": ("піаніно", "фортепіан", "роял", "клавіш", "piano"), "guitar": ("гітар", "guitar"), "bells": ("дзвіночк", "маримб", "вібрафон", "bells", "marimba"),
+    "synth": ("синтезатор", "synth lead"),
+}
 
 
 def parse(text: str) -> dict:
@@ -40,9 +45,9 @@ def parse(text: str) -> dict:
     m = re.search(r"\b(12|[2-7])\s*/\s*([248])\b", low)
     if m:
         out["meter"] = [int(m.group(1)), int(m.group(2))]
-    if any(w in low for w in ("спокійн", "ніжн", "м'як", "мʼяк", "calm", "soft", "chill", "сумн")):
+    if any(w in low for w in ("спокійн", "повільн", "slow", "ніжн", "м'як", "мʼяк", "calm", "soft", "chill", "сумн")):
         out["energy"] = 0.45
-    if any(w in low for w in ("енергійн", "агресив", "потужн", "важк", "aggressive", "energetic", "hard", "heavy", "бойов")):
+    if any(w in low for w in ("енергійн", "швидк", "fast", "драйв", "агресив", "потужн", "важк", "aggressive", "energetic", "hard", "heavy", "бойов")):
         out["energy"] = 0.9
     if any(w in low for w in ("мрійлив", "dreamy", "ейфорі")):
         out.setdefault("energy", 0.55)
@@ -64,6 +69,13 @@ def parse(text: str) -> dict:
             if re.search(r"(?<!\w)(без|no|without)\s+(\w+\s+)?" + re.escape(w), low):
                 excl.append(role)
                 break
+    if "drums" in excl:
+        excl.append("perc")
+    for name, words in VOICE_WORDS.items():
+        hit = next((m for m in (re.search(r"(?<!\w)" + re.escape(w), low) for w in words) if m), None)
+        if hit and not re.search(r"(?:без|no|without)\s+(?:\w+\s+)?$", low[: hit.start()]):
+            out["voice"] = name
+            break
     if excl:
         out["exclude"] = sorted(set(excl))
     if re.search(r"hook (?:at|in) the (?:start|beginning)|start(?:s|ing)? with (?:the |a )?(?:hook|chorus)|hook first|з приспіву|почина\w* з (?:приспіву|хука|хуку)|хук на початку|приспів на початку", low):

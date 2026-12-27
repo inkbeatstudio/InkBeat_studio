@@ -14,9 +14,9 @@ function wizDone() {
 function openWizard() {
   const m = wizBox(`<p class="wiz-lead">${tr("Що хочеш зробити зараз? Вибери — і за кілька кліків буде результат, який можна послухати й показати друзям.")}</p>
     <div class="wiz-cards four five">
-      <button class="wiz-card" data-w="beat"><i>🥁</i><b>${tr("Зробити біт з нуля")}</b><span>${tr("Вибери жанр і настрій — програма збере барабани, бас, акорди й структуру. Далі змінюй що хочеш.")}</span></button>
+      <button class="wiz-card" data-w="song"><i>🎶</i><b>${tr("Створити музику")}</b><span>${tr("Опиши її одним рядком або вибери жанр — вийде готовий проєкт, де можна змінити кожну ноту, інструмент і ефект.")}</span></button>
       <button class="wiz-card" data-w="split"><i>🎧</i><b>${tr("Розібрати пісню на доріжки")}</b><span>${tr("Додай MP3 чи WAV — отримаєш окремо вокал, барабани, бас та інше, а також ноти й акорди.")}</span></button>
-      <button class="wiz-card" data-w="song"><i>🎶</i><b>${tr("Створити пісню")}</b><span>${tr("Напиши текст і опиши стиль — вийде готова пісня з вокалом або інструменталка, яку можна розкласти на доріжки й змінювати.")}</span></button>
+      <button class="wiz-card" data-w="text"><i>✍️</i><b>${tr("Пісня з мого тексту")}</b><span>${tr("Ваш текст → музика й мелодія, яку легко заспівати")}</span></button>
       <button class="wiz-card" data-w="voice"><i>🎤</i><b>${tr("Записати голос")}</b><span>${tr("Під свій мінус або під метроном: дублі, відлік, чистка шуму й ефекти для вокалу.")}</span></button>
       <button class="wiz-card" data-w="pad"><i>🟪</i><b>${tr("Пограти на лончпаді")}</b><span>${tr("64 кольорові пади з готовими лупами в різних жанрах. Грай мишею, пальцями або клавіатурою — справжній контролер не потрібен.")}</span></button>
       <button class="wiz-card" data-w="beatbox"><i>🎙</i><b>${tr("Бітбокс і лупи")}</b><span>${tr("Лупстанція: записуй голос шарами в такт, додавай ефекти, а бітбокс перетворюй на справжні барабани.")}</span></button>
@@ -26,10 +26,10 @@ function openWizard() {
   $("#wiz-hide", m).onchange = (e) => { UIP.wizDone = e.target.checked; saveUI(); };
   $$("[data-w]", m).forEach((b) => b.onclick = () => {
     const w = b.dataset.w;
-    if (w === "beat") wizBeat();
-    else if (w === "split") wizSplit();
+    if (w === "split") wizSplit();
     else if (w === "voice") wizVoice();
-    else if (w === "song") { m.hidden = true; wizDone(); openSongStudio({ task: "text2music" }); }
+    else if (w === "song") { m.hidden = true; wizDone(); homeFocus(); }
+    else if (w === "text") { m.hidden = true; wizDone(); openSongBuilder(); }
     else if (w === "pad") { m.hidden = true; wizDone(); openLaunchpad(); }
     else if (w === "beatbox") { m.hidden = true; wizDone(); openBeatbox(); }
     else wizExplore();
@@ -150,5 +150,5 @@ async function wizExplore() {
 (function wizardUI() {
   const help = MENUS["Довідка"];
   MENUS["Довідка"] = () => { const a = help(); a.splice(1, 0, ["Майстер: з чого почати…", openWizard]); return a; };
-  setTimeout(() => { if (!UIP.wizDone && S.view === "home" && !document.querySelector(".modal:not([hidden])")) (typeof openWelcome === "function" ? openWelcome : openWizard)(); }, 1200);
+  setTimeout(() => { if (!UIP.wizDone && typeof firstRun === "function") firstRun(); }, 600);
 })();

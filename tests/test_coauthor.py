@@ -241,4 +241,4 @@ def test_improve_melody_endpoint_and_ui(tmp_path, monkeypatch):
     js = (ROOT / "app" / "ui" / "coauthor.js").read_text(encoding="utf-8")
     assert "coauthor_melody" in js and "coaLeadAndChorus" in js
     flow = (ROOT / "app" / "ui" / "songflow.js").read_text(encoding="utf-8")
-    assert 'data-pc="melody"' in flow and "coaImproveMelody(b)" in flow
+    assert 'data-pc="more"' in flow and "coaImproveMelody(b)" in flow

@@ -16,6 +16,8 @@ add_library(inkbeat_core STATIC
   src/render.cpp
   src/samples.cpp
   src/wav.cpp)
+find_package(Threads REQUIRED)
+target_link_libraries(inkbeat_core PUBLIC Threads::Threads)
 target_include_directories(inkbeat_core PUBLIC include third_party/include)
 if(WIN32)
   target_link_libraries(inkbeat_core PUBLIC shell32)
@@ -35,7 +37,6 @@ endif()
 add_executable(inkbeat-play tools/play_main.cpp tools/miniaudio_impl.cpp)
 target_link_libraries(inkbeat-play PRIVATE inkbeat_core)
 set_source_files_properties(tools/miniaudio_impl.cpp PROPERTIES COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>")
-find_package(Threads REQUIRED)
 target_link_libraries(inkbeat-play PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 if(WIN32 AND NOT MSVC)
   target_link_options(inkbeat-play PRIVATE -static)

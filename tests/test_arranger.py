@@ -102,7 +102,7 @@ def test_prompt_parser():
     from app.engine.arranger import prompt as PP
 
     p = PP.parse("Темний трап 140 BPM, ля мінор, 2 хв, без барабанів, piano melody")
-    assert p["bpm"] == 140 and p["key"] == "A minor" and p["seconds"] == 120 and p["exclude"] == ["drums"]
+    assert p["bpm"] == 140 and p["key"] == "A minor" and p["seconds"] == 120 and p["exclude"] == ["drums", "perc"] and p["voice"] == "piano"
     assert "exclude" not in PP.parse("dark grand piano melody")
     assert PP.parse("вальс 3/4 до дієз мажор")["key"] == "C# major"
 
@@ -1006,12 +1006,14 @@ def test_audio_scoring_uses_excerpt_and_parallel_workers(monkeypatch):
     from app.engine.arranger import audio_score as AS, engine as E
 
     spec = E.generate({"preset": "Трап", "seconds": 150, "seed": 11})
-    cut = AS.excerpt_end(spec)
-    ppq = spec["ppq"]
-    first = next(s for s in sorted(spec["sections"], key=lambda s: s["start_tick"]) if s["kind"] in ("chorus", "drop"))
-    assert cut and first["end_tick"] / ppq <= cut <= 0.65 * spec["total_ticks"] / ppq
-    short = E.generate({"preset": "Трап", "seconds": 30, "seed": 11})
-    assert AS.excerpt_end(short) is None or AS.excerpt_end(short) <= 0.65 * short["total_ticks"] / short["ppq"]
+    cut = AS.excerpt(spec)
+    ppq, bar = spec["ppq"], 4
+    assert cut and 0 < cut[1] - cut[0] <= 2 * AS.EXCERPT_BARS * bar
+    starts = [x["start_tick"] / ppq for x in spec["sections"] if x["kind"] in ("chorus", "drop")]
+    assert any(cut[0] < x < cut[1] for x in starts)
+    plan = {"tracks": [{"notes": [[0, 1, 60, 90], [cut[0], 1, 60, 90], [cut[1], 1, 60, 90]]}]}
+    AS._cut(plan, cut)
+    assert (plan["from"], plan["end"]) == cut and [n[0] for n in plan["tracks"][0]["notes"]] == [cut[0]]
     live, peak = [0], [0]
     lock = threading.Lock()
 
@@ -1066,3 +1068,19 @@ def test_canvas_palette_follows_theme_and_first_time_tips():
     assert idx.index("/ui/workmode.js") < idx.index("/ui/ctxtips.js")
     en = (ui / "i18n_en.js").read_text(encoding="utf-8")
     assert '"Підказки при першому відкритті":' in en
+
+
+def test_description_is_understood():
+    from app.engine.arranger import profiles as PR, prompt as PP
+
+    want = {"сумний трап зі скрипкою, 2 хвилини": "trap", "музика для відео про гори": "cinematic", "щось для навчання": "lofi", "весільний танець": "house", "швидкий драм енд бейс": "dnb"}
+    assert {k: PR.match(k) for k in want} == want
+    assert not PR.has_genre("емоційна музика про осінь") and not PR.has_genre("урок математики")
+    p = PP.parse("сумний трап зі скрипкою, 2 хвилини")
+    assert p["voice"] == "violin" and p["seconds"] == 120 and p["mode"] == "minor"
+    assert "voice" not in PP.parse("рок без гітари") and {"drums", "perc"} <= set(PP.parse("рок без барабанів")["exclude"])
+    from app.engine.arranger import engine as E
+
+    a = E.generate({"prompt": "сумний трап зі скрипкою", "seed": 5, "default_seconds": 60})
+    lead = next(t for t in a["tracks"] if t["role"] == "lead")
+    assert "Violin" in str(lead) and abs(a["actual_seconds"] - 60) < 15

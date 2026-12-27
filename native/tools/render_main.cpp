@@ -40,6 +40,7 @@ int main(int argc, char** argv) {
             else if (a == "--seed") opt.seed = std::stoull(next());
             else if (a == "--report") reportPath = inkbeat::pathFromUtf8(next());
             else if (a == "--stems") stemsDir = inkbeat::pathFromUtf8(next());
+            else if (a == "--threads") opt.threads = std::min<size_t>(32, std::stoull(next()));
             else if (a == "--freeze") opt.freezeStems = true;
             else if (a == "--stream") streamMode = 1;
             else if (a == "--stream-exact") streamMode = 2;

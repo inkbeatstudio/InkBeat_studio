@@ -1,5 +1,8 @@
 #include "inkbeat/fx.hpp"
 
+#if defined(__SSE2__) || defined(_M_X64)
+#include <emmintrin.h>
+#endif
 #include <algorithm>
 #include <array>
 #include <memory>
@@ -153,6 +156,8 @@ public:
         tailR_.assign(P, 0.0f);
         Z_.resize(N);
         W_.resize(N);
+        yl_.assign(2 * (P + 1), 0.0);
+        yr_.assign(2 * (P + 1), 0.0);
     }
 
     void process(const float* xl, const float* xr, size_t n, float* yl, float* yr) {
@@ -163,6 +168,17 @@ public:
     }
 
 private:
+    static void mulAdd(const std::vector<std::complex<double>>& x, const std::vector<std::complex<double>>& h, std::vector<double>& y, size_t n) {
+        const double* a = reinterpret_cast<const double*>(x.data());
+        const double* b = reinterpret_cast<const double*>(h.data());
+        double* o = y.data();
+        for (size_t i = 0; i < 2 * n; i += 2) {
+            const double re = a[i] * b[i] - a[i + 1] * b[i + 1], im = a[i] * b[i + 1] + a[i + 1] * b[i];
+            o[i] += re;
+            o[i + 1] += im;
+        }
+    }
+
     void chunk(const float* xl, const float* xr, size_t len, float* yl, float* yr) {
         const size_t P = kFxSegment, N = 2 * P;
         if (!K_) {
@@ -191,16 +207,19 @@ private:
             const size_t sl = (c_ - j) % K_;
             if (!live_[sl]) continue;
             if (!sum) {
-                std::fill(W_.begin(), W_.end(), std::complex<double>(0));
+                std::fill(yl_.begin(), yl_.end(), 0.0);
+                std::fill(yr_.begin(), yr_.end(), 0.0);
                 sum = true;
             }
-            const auto* xa = XL_[sl].data();
-            const auto* xb = XR_[sl].data();
-            const auto* ha = H0_[j].data();
-            const auto* hb = H1_[j].data();
-            for (size_t k = 0; k < N; ++k) W_[k] += xa[k] * ha[k] + std::complex<double>(0, 1) * (xb[k] * hb[k]);
+            mulAdd(XL_[sl], H0_[j], yl_, P + 1);
+            mulAdd(XR_[sl], H1_[j], yr_, P + 1);
         }
         if (sum) {
+            for (size_t k = 0; k <= P; ++k) {
+                const double a = yl_[2 * k], b = yl_[2 * k + 1], c = yr_[2 * k], d = yr_[2 * k + 1];
+                W_[k] = {a - d, b + c};
+                if (k && k < P) W_[N - k] = {a + d, c - b};
+            }
             plan_.run(W_, true);
             for (size_t i = 0; i < len; ++i) {
                 yl[i] = tailL_[i] + static_cast<float>(W_[i].real());
@@ -227,6 +246,7 @@ private:
     std::vector<uint8_t> live_;
     std::vector<float> tailL_, tailR_;
     std::vector<std::complex<double>> Z_, W_;
+    std::vector<double> yl_, yr_;
     uint64_t c_ = 0;
 };
 
@@ -279,6 +299,29 @@ const std::vector<float>& halfbandKernel() {
     return h;
 }
 
+float dotProduct(const float* a, const float* b, size_t n) {
+    size_t i = 0;
+#if defined(__SSE2__) || defined(_M_X64)
+    __m128 s0 = _mm_setzero_ps(), s1 = s0, s2 = s0, s3 = s0;
+    for (; i + 16 <= n; i += 16) {
+        s0 = _mm_add_ps(s0, _mm_mul_ps(_mm_loadu_ps(a + i), _mm_loadu_ps(b + i)));
+        s1 = _mm_add_ps(s1, _mm_mul_ps(_mm_loadu_ps(a + i + 4), _mm_loadu_ps(b + i + 4)));
+        s2 = _mm_add_ps(s2, _mm_mul_ps(_mm_loadu_ps(a + i + 8), _mm_loadu_ps(b + i + 8)));
+        s3 = _mm_add_ps(s3, _mm_mul_ps(_mm_loadu_ps(a + i + 12), _mm_loadu_ps(b + i + 12)));
+    }
+    float t[4];
+    _mm_storeu_ps(t, _mm_add_ps(_mm_add_ps(s0, s1), _mm_add_ps(s2, s3)));
+    float acc = t[0] + t[1] + t[2] + t[3];
+#else
+    float t[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+    for (; i + 8 <= n; i += 8)
+        for (size_t k = 0; k < 8; ++k) t[k] += a[i + k] * b[i + k];
+    float acc = t[0] + t[1] + t[2] + t[3] + t[4] + t[5] + t[6] + t[7];
+#endif
+    for (; i < n; ++i) acc += a[i] * b[i];
+    return acc;
+}
+
 class DriveShaper {
 public:
     explicit DriveShaper(const std::vector<float>& curve) : curve_(curve) {
@@ -288,46 +331,45 @@ public:
         latency_ = 192 - (L_ - 1) / 4;
         reach_ = L_ / 4 + taps_ + 2;
         poly_.assign(4, std::vector<float>(taps_, 0.0f));
-        for (size_t k = 0; k < L_; ++k) poly_[k % 4][k / 4] = h[k] * 4;
+        for (size_t k = 0; k < L_; ++k) poly_[k % 4][taps_ - 1 - k / 4] = h[k] * 4;
         zero_ = shape(curve_, 0.0f);
         double hs = 0;
         for (float v : h) hs += v;
         still_ = static_cast<float>(zero_ * hs);
-        xh_.assign(kXN, 0.0f);
+        xh_.assign(2 * kXN, 0.0f);
         nz_.assign(kNN, 0);
-        sh_.assign(kSN, zero_);
+        sh_.assign(2 * kSN, zero_);
     }
 
     float step(float x) {
         const uint64_t j = t_++;
         xh_[j & (kXN - 1)] = x;
+        xh_[(j & (kXN - 1)) + kXN] = x;
         const uint8_t f = x != 0.0f ? 1 : 0;
         nz_[j & (kNN - 1)] = f;
         cntS_ += f;
         if (j >= taps_ + 1) cntS_ -= nz_[(j - taps_ - 1) & (kNN - 1)];
         if (cntS_) {
             for (size_t ph = 0; ph < 4; ++ph) {
-                const float* c = poly_[ph].data();
-                float acc = 0;
-                for (size_t q = 0; q < taps_; ++q) acc += c[q] * (q <= j ? xh_[(j - q) & (kXN - 1)] : 0.0f);
-                sh_[(L_ + 4 * j + ph) & (kSN - 1)] = shape(curve_, acc);
+                put(L_ + 4 * j + ph, shape(curve_, dotProduct(poly_[ph].data(), xh_.data() + ((j + kXN + 1 - taps_) & (kXN - 1)), taps_)));
             }
         } else {
-            for (size_t ph = 0; ph < 4; ++ph) sh_[(L_ + 4 * j + ph) & (kSN - 1)] = zero_;
+            for (size_t ph = 0; ph < 4; ++ph) put(L_ + 4 * j + ph, zero_);
         }
         if (j < latency_) return 0.0f;
         const uint64_t i = j - latency_;
         cntY_ += nz_[i & (kNN - 1)];
         if (i >= reach_ + 1) cntY_ -= nz_[(i - reach_ - 1) & (kNN - 1)];
         if (!cntY_) return still_;
-        const auto& h = halfbandKernel();
-        float acc = 0;
-        const uint64_t base = L_ + 4 * i;
-        for (size_t k = 0; k < L_; ++k) acc += h[k] * sh_[(base - k) & (kSN - 1)];
-        return acc;
+        return dotProduct(halfbandKernel().data(), sh_.data() + ((4 * i + 1) & (kSN - 1)), L_);
     }
 
 private:
+    void put(uint64_t at, float v) {
+        sh_[at & (kSN - 1)] = v;
+        sh_[(at & (kSN - 1)) + kSN] = v;
+    }
+
     static constexpr size_t kXN = 128, kNN = 512, kSN = 2048;
     std::vector<float> curve_;
     size_t L_ = 0, taps_ = 0, latency_ = 0, reach_ = 0;
@@ -495,6 +537,8 @@ public:
         if (p.contains("bands") && p["bands"].is_array())
             for (const auto& band : p["bands"]) {
                 if (!flag(band, "on", true)) continue;
+                const FilterType type = filterTypeFromName(str(band, "type", "peaking"));
+                if (num(band, "g", 0) == 0 && (type == FilterType::Peaking || type == FilterType::Lowshelf || type == FilterType::Highshelf)) continue;
                 Biquad q;
                 q.set(filterTypeFromName(str(band, "type", "peaking")), num(band, "f", 1000), num(band, "q", 1), num(band, "g", 0), sr);
                 fl_.push_back(q);
@@ -503,14 +547,18 @@ public:
         out_ = static_cast<float>(dbToGain(num(p, "out", 0)));
     }
     void process(FxBlock& b) override {
-        for (size_t i = 0; i < b.n; ++i) {
-            float x = b.l[i], y = b.r[i];
-            for (size_t k = 0; k < fl_.size(); ++k) {
-                x = fl_[k].process(x);
-                y = fr_[k].process(y);
+        for (size_t k = 0; k < fl_.size(); ++k) {
+            Biquad f = fl_[k], g = fr_[k];
+            for (size_t i = 0; i < b.n; ++i) {
+                b.l[i] = f.process(b.l[i]);
+                b.r[i] = g.process(b.r[i]);
             }
-            b.l[i] = sanitize(x * out_);
-            b.r[i] = sanitize(y * out_);
+            fl_[k] = f;
+            fr_[k] = g;
+        }
+        for (size_t i = 0; i < b.n; ++i) {
+            b.l[i] = sanitize(b.l[i] * out_);
+            b.r[i] = sanitize(b.r[i] * out_);
         }
     }
     bool marksStereo() const override { return false; }

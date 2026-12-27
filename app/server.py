@@ -2099,7 +2099,7 @@ def arrange_sound_needs():
 
 
 def _arr_req(data: dict) -> dict:
-    keys = ("prompt", "preset", "title", "bpm", "key", "meter", "seconds", "energy", "complexity", "humanize", "seed", "exclude", "pump", "sound", "surprise", "quality", "form_variant", "modulate", "postchorus", "taste", "voice")
+    keys = ("prompt", "preset", "title", "bpm", "key", "meter", "seconds", "energy", "complexity", "humanize", "seed", "exclude", "pump", "sound", "surprise", "quality", "form_variant", "modulate", "postchorus", "taste", "voice", "default_seconds")
     req = {k: data.get(k) for k in keys if data.get(k) not in (None, "")}
     if "taste" in req:
         req["taste"] = bool(req["taste"])
@@ -2142,6 +2142,20 @@ def arrange_plan():
                     "sections": [{"name": s["name_ua"], "kind": s["kind"], "bars": (s["end_tick"] - s["start_tick"]) // bar, "energy": s["energy"], "color": s["color"],
                                   "roles": act[s["id"]]} for s in spec["sections"]],
                     "chords": [c["label"] for c in spec["chords"][:16]], "modulation": spec.get("modulation"), "roles": [{"role": r, "name": AK.ROLE_NAMES[r], "inst": inst[r]} for r in roles], "sounds": sounds, "sound": spec.get("sound")})
+
+
+@app.post("/api/arrange/understand")
+def arrange_understand():
+    from .engine.arranger import profiles as PR, prompt as PP
+
+    data = request.get_json(force=True, silent=True) or {}
+    text = str(data.get("prompt") or "")[:600]
+    known = PR.has_genre(text)
+    out = PP.parse(text)
+    pid = PR.match(text, str(data.get("preset") or "") or None) if known or data.get("preset") else None
+    out["genre"] = PR.PROFILES[pid]["name"] if pid else None
+    out["genre_id"] = pid
+    return jsonify(out)
 
 
 @app.post("/api/arrange/generate")

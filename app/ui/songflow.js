@@ -21,7 +21,7 @@ function flowActions(k) {
   const a = [];
   if (k === "music") {
     if (!S.B) {
-      a.push(["Створити інструментал", () => { show("home"); const g = $("#hm-genre"); if (g) g.focus(); }, true]);
+      a.push(["Створити інструментал", () => homeFocus(), true]);
       a.push(["Пісня з мого тексту", () => openSongBuilder(), false]);
       a.push(["Відкрити проєкт", () => show("projects"), false]);
     } else {
@@ -91,7 +91,15 @@ function flowStart() {
   saveUI();
   FLOW.step = 0;
   if (S.B) flowRender();
-  else toast(tr("Крок 1 — музика. Виберіть жанр і настрій та натисніть «Створити» або «Здивуй мене»."));
+  else toast(tr("Крок 1 — музика. Опишіть її або виберіть жанр і натисніть «Створити»."));
+}
+async function postCompare(el, last) {
+  const at = S.playBeat || 0, was = S.playing;
+  stopPlay();
+  await openProject(S.pid === last.pid ? last.prev : last.pid);
+  seek(at);
+  if (was) play();
+  document.body.appendChild(el);
 }
 function postCreateBar() {
   let el = $("#pc-bar");
@@ -104,10 +112,10 @@ function postCreateBar() {
   el.innerHTML = `<b>${escapeHtml(tr("Готово"))}: <span data-notr>${escapeHtml(last.title || "")}</span></b>
     <button class="btn sm primary" data-pc="play">▶ ${escapeHtml(tr("Слухати"))}</button>
     <button class="btn sm ghost" data-pc="alt" data-hint="${escapeHtml(tr("Ще одна композиція з тими самими налаштуваннями. Ця лишиться в проєктах"))}">${escapeHtml(tr("Інший варіант"))}</button>
-    ${last.prev ? `<button class="btn sm ghost" data-pc="ab" data-hint="${escapeHtml(tr("Перемкнутися на попередній варіант і послухати з того самого місця"))}">${escapeHtml(tr("Порівняти з попереднім"))}</button>` : ""}
-    ${typeof coaImproveMelody === "function" && typeof coaLeadAndChorus === "function" && coaLeadAndChorus() ? `<button class="btn sm ghost" data-pc="melody" data-hint="${escapeHtml(tr("Співавтор напише іншу мелодію приспіву з урахуванням акордів і басу. Ctrl+Z повертає попередню"))}">${escapeHtml(tr("Нова мелодія приспіву"))}</button>` : ""}
-    <button class="btn sm ghost" data-pc="voice">${escapeHtml(tr("Записати голос"))} →</button>
-    <button class="btn sm ghost" data-pc="edit">${escapeHtml(tr("Редагувати"))}</button>${typeof proStats === "function" && proStats() ? `<span class="pc-stats small muted" data-notr>${escapeHtml(proStats())}</span>` : ""}`;
+    <button class="btn sm ghost" data-pc="voice">${escapeHtml(tr("Записати голос"))}</button>
+    ${typeof tasteRate === "function" ? `<button class="btn sm ghost" data-pc="up" aria-label="${escapeHtml(tr("Подобається"))}" data-hint="${escapeHtml(tr("Подобається: наступні композиції трохи частіше будуть схожими"))}">👍</button><button class="btn sm ghost" data-pc="down" aria-label="${escapeHtml(tr("Не подобається"))}" data-hint="${escapeHtml(tr("Не подобається: схожі варіанти траплятимуться рідше"))}">👎</button>` : ""}
+    <button class="btn sm ghost" data-pc="more">${escapeHtml(tr("Ще"))} ▾</button>
+    <button class="pc-x" data-pc="edit" aria-label="${escapeHtml(tr("Закрити й редагувати"))}" data-hint="${escapeHtml(tr("Закрити й редагувати"))}">&times;</button>`;
   document.body.appendChild(el);
   el.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-pc]");
@@ -115,18 +123,20 @@ function postCreateBar() {
     const k = b.dataset.pc;
     if (k === "play") { if (S.playing) stopPlay(); else { seek(0); play(); } b.textContent = S.playing ? "■ " + tr("Стоп") : "▶ " + tr("Слухати"); return; }
     if (k === "alt") { el.remove(); return homeRunArrange(last.req); }
-    if (k === "ab") {
-      const at = S.playBeat || 0, was = S.playing;
-      const target = S.pid === last.pid ? last.prev : last.pid;
-      stopPlay();
-      await openProject(target);
-      seek(at);
-      if (was) play();
-      b.textContent = tr(S.pid === last.pid ? "Порівняти з попереднім" : "Повернутися до нового");
-      document.body.appendChild(el);
-      return;
+    if (k === "up" || k === "down") {
+      $$("[data-pc='up'],[data-pc='down']", el).forEach((x) => x.remove());
+      return tasteRate(last.pid, k === "up" ? 1 : -1);
     }
-    if (k === "melody") return coaImproveMelody(b);
+    if (k === "more") {
+      const items = [];
+      if (last.prev) items.push([tr(S.pid === last.pid ? "Порівняти з попереднім" : "Повернутися до нового"), () => postCompare(el, last)]);
+      if (typeof coaImproveMelody === "function" && typeof coaLeadAndChorus === "function" && coaLeadAndChorus()) items.push([tr("Нова мелодія приспіву"), () => coaImproveMelody(b)]);
+      items.push([tr("Переписати партії…"), () => { const x = MENUS["Інструменти"]().find((i) => i && menuName(i) === "Переписати партії"); if (x) x[1](); }]);
+      items.push([tr("Прослухати й покращити…"), () => openDoctor()]);
+      items.push([tr("Експортувати"), () => $("#export-btn").click()]);
+      if (typeof proStats === "function" && proStats()) items.push(null, [proStats(), () => {}]);
+      return menu(e, items);
+    }
     if (k === "voice") { el.remove(); FLOW.step = 1; flowRender(); return flowRecord(); }
     if (k === "edit") el.remove();
   });

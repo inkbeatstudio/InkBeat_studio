@@ -11,8 +11,8 @@ const COA_WHO = [["", "Програма"], ["best", "Краще з двох"], [
 function coaVoiceSelect(id, cur) {
   return `<label data-hint="${escapeHtml(tr("Який інструмент веде головну мелодію. «Авто» вибирає за жанром. Змінити інструмент можна й потім, у готовому проєкті"))}">${escapeHtml(tr("Голос мелодії"))}<select id="${id}">${COA_VOICES.map(([k, n]) => `<option value="${k}" ${(cur || "") === k ? "selected" : ""}>${escapeHtml(tr(n))}</option>`).join("")}</select></label>`;
 }
-function coaWhoSelect(id, cur) {
-  return `<label data-hint="${escapeHtml(tr("Хто складає мелодію, бас і підголосок. «Програма» — швидко, за вивченим на піснях. «Нотний модуль» — модуль «Співавтор» пише ноти, а програма сама ставить форму, акорди, ударні, інструменти й мікс; це довше на кілька хвилин. «Краще з двох» — порівнює обидва варіанти кожної частини й лишає кращий"))}">${escapeHtml(tr("Хто пише мелодію й бас"))}<select id="${id}">${COA_WHO.map(([k, n]) => `<option value="${k}" ${(cur || "") === k ? "selected" : ""}>${escapeHtml(tr(n))}</option>`).join("")}</select></label>`;
+function coaWhoSelect(id, cur, song) {
+  return `<label data-hint="${escapeHtml(tr("Хто складає мелодію, бас і підголосок. «Програма» — швидко, за вивченим на піснях. «Нотний модуль» — модуль «Співавтор» пише ноти, а програма сама ставить форму, акорди, ударні, інструменти й мікс; це довше на кілька хвилин. «Краще з двох» — порівнює обидва варіанти кожної частини й лишає кращий. «Модуль пісень» — створює чернетку звуком, а програма розбирає її й перекладає в ноти та інструменти"))}">${escapeHtml(tr("Хто складає"))}<select id="${id}">${COA_WHO.concat(song ? [["song", "Модуль пісень (чернетка → ноти)"]] : []).map(([k, n]) => `<option value="${k}" ${(cur || "") === k ? "selected" : ""}>${escapeHtml(tr(n))}</option>`).join("")}</select></label>`;
 }
 async function coaEnsure() {
   const x = await coaReady();

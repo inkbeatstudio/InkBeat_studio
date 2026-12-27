@@ -120,7 +120,7 @@ async function xmChipWatch() {
     chip = document.createElement("button");
     chip.id = "xm-chip";
     chip.type = "button";
-    chip.onclick = () => openSettings("extra");
+    chip.onclick = () => { if (!XMM.order) return openSettings("extra"); xmmShow(); xmmTick(); };
     document.body.appendChild(chip);
   }
   const pct = Math.round((a.progress || 0) * 100);
@@ -139,18 +139,14 @@ function xmmMissing(st) {
   return miss;
 }
 async function xmmStart() {
-  const busy = () => !UIP.wizDone || !!document.querySelector(".modal:not([hidden])");
-  const first = busy();
   const st = await api.get("/api/modules/extra").catch(() => null);
   if (!st || !st.auto || !st.auto.enabled || XMM.skip) { setTimeout(xmChipWatch, 3000); return; }
   if (!xmmMissing(st).length) { setTimeout(xmChipWatch, 30000); return; }
   if (!st.auto.running) await api.post("/api/modules/extra/auto/on", {}).catch(() => {});
-  if (first || busy()) { XMM.skip = true; setTimeout(xmChipWatch, 3000); return; }
   XMM.order = ["sounds", "engine", ...(st.install || st.order || Object.keys(st.models))];
   XMM.titles = Object.fromEntries(XMM.order.map((k) => [k, k === "engine" ? tr("Обчислювальний рушій") : k === "sounds" ? tr("Звуки для інструменталу") : tr(st.models[k].title)]));
   XMM.wasMissing = new Set(xmmMissing(st));
-  xmmShow();
-  xmmTick();
+  xmChipWatch();
 }
 function xmmShow() {
   let m = document.getElementById("xm-modal");

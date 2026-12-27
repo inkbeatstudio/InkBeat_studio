@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import re
 
 
 def gm(program, bank=0, name=""):
@@ -294,21 +295,39 @@ KEYWORDS = [
 ]
 
 
+PURPOSE = [
+    (("подорож", "гори", "горах", "природ", "космос", "море", "океан", "пригод", "фільм", "для гри", "travel", "nature", "space", "movie"), "cinematic"),
+    (("навчан", "вчитис", "вчити", "кав'ярн", "кавʼярн", "дощ", "для робот", "зосередж", "study", "coffee", "rain"), "lofi"),
+    (("тренуван", "спортзал", "для спорт", "біг", "workout", "gym"), "phonk"), (("вечірк", "клуб", "танц", "танец", "party", "club", "dance"), "house"),
+    (("сон", "сну", "медитац", "релакс", "розслаб", "відпочин", "sleep", "relax", "meditat"), "chillout"), (("кохан", "романтич", "весіл", "ніжн", "love", "romantic", "wedding"), "ballad"),
+    (("літо", "літн", "пляж", "summer", "beach"), "reggaeton"), (("вулиц", "качає", "street"), "trap"), (("драйв", "гітарн", "guitar"), "rock"),
+]
+WHOLE = {"емо", "біг", "сон", "сну"}
+
+
+def _find(low: str) -> str | None:
+    for words, pid in KEYWORDS:
+        if any(re.search(r"(?<!\w)" + re.escape(w) + (r"(?!\w)" if w in WHOLE else ""), low) for w in words):
+            return pid
+    for words, pid in KEYWORDS:
+        if any(len(w) > 3 and w in low for w in words):
+            return pid
+    for words, pid in PURPOSE:
+        if any(re.search(r"(?<!\w)" + re.escape(w) + (r"(?!\w)" if w in WHOLE else ""), low) for w in words):
+            return pid
+    return None
+
+
 def match(text: str | None, preset: str | None = None) -> str:
     if preset and preset in PRESET_MAP:
         return PRESET_MAP[preset]
     if preset and preset in PROFILES:
         return preset
-    low = (text or "").lower()
-    for words, pid in KEYWORDS:
-        if any(w in low for w in words):
-            return pid
-    return "ua_pop"
+    return _find((text or "").lower()) or "ua_pop"
 
 
 def has_genre(text: str | None) -> bool:
-    low = (text or "").lower()
-    return any(any(w in low for w in words) for words, _ in KEYWORDS)
+    return _find((text or "").lower()) is not None
 
 
 def get(pid: str) -> dict:

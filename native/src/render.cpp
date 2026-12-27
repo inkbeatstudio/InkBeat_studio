@@ -1,6 +1,12 @@
 #include "inkbeat/paths.hpp"
 #include "inkbeat/render.hpp"
 
+#include <atomic>
+#include <condition_variable>
+#include <exception>
+#include <functional>
+#include <mutex>
+#include <thread>
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -1066,11 +1072,6 @@ AudioData renderProject(const Project& pr, const RenderOptions& opt, RenderRepor
     const bool anySolo = std::any_of(pr.tracks.begin(), pr.tracks.end(), [](const Track& t) { return t.solo; });
     std::set<std::string> only(opt.onlyTracks.begin(), opt.onlyTracks.end());
     SampleStore samples(pr.dir, opt.libraryDir, pr.bufferRate);
-    ClipSource clips;
-    VoiceBuffers voiceBufs;
-    WaveCache waveCache;
-    Bus2 trk;
-    trk.init(frames);
     size_t done = 0;
     std::set<std::string> scSources;
     for (const Track& t : pr.tracks)
@@ -1083,17 +1084,38 @@ AudioData renderProject(const Project& pr, const RenderOptions& opt, RenderRepor
     for (const Track& t : pr.tracks)
         if (!scSources.count(t.id)) order.push_back(&t);
     std::map<std::string, std::vector<float>> sidechains;
+    std::vector<const Track*> jobs;
     for (const Track* tp : order) {
         const Track& t = *tp;
-        if (opt.progress && !opt.progress(static_cast<double>(done++) / std::max<size_t>(1, pr.tracks.size()))) {
-            report.cancelled = true;
-            return {};
-        }
-        const bool silent = t.mute || (anySolo && !t.solo);
-        if (silent && !opt.onStem) continue;
+        if ((t.mute || (anySolo && !t.solo)) && !opt.onStem) continue;
         if (!only.empty() && !only.count(t.id)) continue;
         if (t.inst.kind == InstrumentKind::Unsupported && t.clips.empty() && t.voices.empty()) continue;
-        trk.clear();
+        jobs.push_back(tp);
+    }
+    size_t sources = 0;
+    while (sources < jobs.size() && scSources.count(jobs[sources]->id)) ++sources;
+    for (size_t i = 0; i < sources; ++i) sidechains[jobs[i]->id];
+
+    struct Dry {
+        Bus2 trk, stem;
+        RenderReport report;
+        std::exception_ptr error;
+        bool ready = false, told = false;
+    };
+    std::vector<std::unique_ptr<Dry>> dry(jobs.size());
+    std::mutex lock;
+    std::condition_variable wake;
+    size_t next = 0, committed = 0, chained = 0;
+    bool stop = false;
+    const size_t hw = std::max(1u, std::thread::hardware_concurrency());
+    const size_t workers = std::min(std::max<size_t>(3, jobs.size()), opt.threads ? opt.threads : std::min<size_t>(6, hw));
+    const auto work = [&](size_t k, ClipSource& clips, VoiceBuffers& voiceBufs, WaveCache& waveCache) {
+        const Track& t = *jobs[k];
+        Dry& d = *dry[k];
+        Bus2& trk = d.trk;
+        trk.init(frames);
+        Context lc = c;
+        lc.report = &d.report;
         const uint64_t tseed = mixHash(opt.seed, strHash(t.id));
         size_t idx = 0;
         for (const Note& nt : t.notes) {
@@ -1103,79 +1125,173 @@ AudioData renderProject(const Project& pr, const RenderOptions& opt, RenderRepor
             const double t0 = (nt.beat - from) * P, dur = nt.length * P;
             const uint64_t ns = mixHash(tseed, idx);
             if (nt.voice >= 0 && nt.voice < static_cast<int>(t.voices.size())) {
-                renderVoice(c, t, t.voices[static_cast<size_t>(nt.voice)], t0, vel, trk, voiceBufs, waveCache, ns);
-                ++report.notes;
+                renderVoice(lc, t, t.voices[static_cast<size_t>(nt.voice)], t0, vel, trk, voiceBufs, waveCache, ns);
+                ++d.report.notes;
                 continue;
             }
             switch (t.inst.kind) {
-            case InstrumentKind::Synth: renderSynth(c, t.inst.synth, nt.pitch, vel, t0, dur, trk, ns, &nt); break;
-            case InstrumentKind::SynthDrums:
-                if (nt.voice >= 0 && nt.voice < static_cast<int>(t.voices.size())) renderVoice(c, t, t.voices[static_cast<size_t>(nt.voice)], t0, vel, trk, voiceBufs, waveCache, ns);
-                else renderDrum(c, t.inst, nt.pitch, vel, t0, trk, ns);
-                break;
-            case InstrumentKind::Multi: renderMulti(c, t.inst.multi, samples, nt.pitch, vel, t0, dur, trk, &nt); break;
+            case InstrumentKind::Synth: renderSynth(lc, t.inst.synth, nt.pitch, vel, t0, dur, trk, ns, &nt); break;
+            case InstrumentKind::SynthDrums: renderDrum(lc, t.inst, nt.pitch, vel, t0, trk, ns); break;
+            case InstrumentKind::Multi: renderMulti(lc, t.inst.multi, samples, nt.pitch, vel, t0, dur, trk, &nt); break;
             default: break;
             }
-            ++report.notes;
+            ++d.report.notes;
         }
         if (t.modeGain != 1.0)
             for (size_t i = 0; i < frames; ++i) {
                 trk.l[i] *= static_cast<float>(t.modeGain);
                 trk.r[i] *= static_cast<float>(t.modeGain);
             }
-        renderClips(c, t, clips, trk);
+        renderClips(lc, t, clips, trk);
         for (size_t q = trk.stereo.size(); q-- > 0;)
             if (trk.stereo[q]) {
                 std::fill(trk.stereo.begin(), trk.stereo.begin() + static_cast<long>(q), 1);
                 break;
             }
-        if (opt.onTrackStereo) opt.onTrackStereo(t.id, trk.stereo);
+    };
+    const auto chain = [&](size_t k) {
+        const Track& t = *jobs[k];
+        Bus2& trk = dry[k]->trk;
+        const uint64_t tseed = mixHash(opt.seed, strHash(t.id));
+        std::vector<std::string> by;
+        applyChain(t.fx, ChannelBuffer{trk.l, trk.r, trk.stereo}, FxEnv{sr, bpm, tseed, &sidechains, pr.tonic, pr.minor}, by);
+        if (k < sources) {
+            auto& sc = sidechains[t.id];
+            sc.resize(frames);
+            for (size_t i = 0; i < frames; ++i) sc[i] = trk.stereo[i / kQuantum] ? 0.5f * (trk.l[i] + trk.r[i]) : trk.l[i];
+        }
+    };
+    const auto strip = [&](size_t k) {
+        const Track& t = *jobs[k];
+        Dry& d = *dry[k];
+        d.stem.init(frames);
+        if (opt.onStem && opt.freezeStems) {
+            applyStrip(c, d.trk, 0, 1.0, nullptr, nullptr, nullptr, d.stem, nullptr);
+        } else {
+            const auto av = automation(t.autoVol, 0, from, P, [](double v) { return dbToGain(v); });
+            const auto ap = automation(t.autoPan, 0, from, P, [](double v) { return v; });
+            const auto ac = automation(t.autoCut, 20000, from, P, [sr](double v) { return std::min(v, sr / 2 - 200); });
+            applyStrip(c, d.trk, t.pan, dbToGain(t.vol), &av, &ap, &ac, d.stem, nullptr);
+        }
+        d.trk = Bus2{};
+    };
+    const auto loop = [&] {
+        ClipSource clips;
+        VoiceBuffers voiceBufs;
+        WaveCache waveCache;
+        for (;;) {
+            size_t k;
+            {
+                std::unique_lock<std::mutex> g(lock);
+                wake.wait(g, [&] { return stop || next >= jobs.size() || next < committed + workers + 1; });
+                if (stop || next >= jobs.size()) return;
+                k = next++;
+                dry[k] = std::make_unique<Dry>();
+            }
+            try {
+                work(k, clips, voiceBufs, waveCache);
+                {
+                    std::unique_lock<std::mutex> g(lock);
+                    wake.wait(g, [&] { return stop || chained >= std::min(k, sources); });
+                    if (stop) return;
+                }
+                if (!opt.onTrackStereo) {
+                    chain(k);
+                    if (k < sources) {
+                        {
+                            std::lock_guard<std::mutex> g(lock);
+                            ++chained;
+                        }
+                        wake.notify_all();
+                        dry[k]->told = true;
+                    }
+                    strip(k);
+                }
+            } catch (...) {
+                dry[k]->error = std::current_exception();
+            }
+            {
+                std::lock_guard<std::mutex> g(lock);
+                if (k < sources && !dry[k]->told) ++chained;
+                dry[k]->ready = true;
+            }
+            wake.notify_all();
+        }
+    };
+    std::vector<std::thread> pool;
+    const auto finish = [&] {
+        {
+            std::lock_guard<std::mutex> g(lock);
+            stop = true;
+        }
+        wake.notify_all();
+        for (auto& th : pool) th.join();
+        pool.clear();
+    };
+    struct Guard {
+        const std::function<void()> f;
+        ~Guard() { f(); }
+    } guard{finish};
+    for (size_t i = 0; i < workers; ++i) pool.emplace_back(loop);
+    for (size_t k = 0; k < jobs.size(); ++k) {
+        const Track& t = *jobs[k];
+        if (opt.progress && !opt.progress(static_cast<double>(done++) / std::max<size_t>(1, jobs.size()))) {
+            report.cancelled = true;
+            return {};
+        }
+        {
+            std::unique_lock<std::mutex> g(lock);
+            wake.wait(g, [&] { return dry[k] && dry[k]->ready; });
+        }
+        if (dry[k]->error) std::rethrow_exception(dry[k]->error);
+        struct Release {
+            std::unique_ptr<Dry>& d;
+            std::mutex& lock;
+            std::condition_variable& wake;
+            size_t& committed;
+            ~Release() {
+                {
+                    std::lock_guard<std::mutex> g(lock);
+                    d.reset();
+                    ++committed;
+                }
+                wake.notify_all();
+            }
+        } release{dry[k], lock, wake, committed};
+        const Bus2& stem = dry[k]->stem;
+        const RenderReport& part = dry[k]->report;
+        report.notes += part.notes;
+        report.missingSamples += part.missingSamples;
+        report.warnings.insert(report.warnings.end(), part.warnings.begin(), part.warnings.end());
+        const bool silent = t.mute || (anySolo && !t.solo);
+        if (opt.onTrackStereo) {
+            opt.onTrackStereo(t.id, dry[k]->trk.stereo);
+            chain(k);
+            strip(k);
+        }
         Bus2* dest = &master;
         if (!t.out.empty())
             if (auto it = busIn.find(t.out); it != busIn.end()) dest = it->second.get();
         std::vector<std::pair<Bus2*, float>> sends;
         for (const auto& [bid, lvl] : t.sends)
             if (auto it = busIn.find(bid); it != busIn.end() && lvl > -60 && t.out != bid) sends.push_back({it->second.get(), static_cast<float>(dbToGain(lvl))});
-        {
-            std::vector<std::string> by;
-            applyChain(t.fx, ChannelBuffer{trk.l, trk.r, trk.stereo}, FxEnv{sr, bpm, tseed, &sidechains, pr.tonic, pr.minor}, by);
-        }
-        if (scSources.count(t.id)) {
-            auto& sc = sidechains[t.id];
-            sc.resize(frames);
-            for (size_t i = 0; i < frames; ++i) sc[i] = trk.stereo[i / kQuantum] ? 0.5f * (trk.l[i] + trk.r[i]) : trk.l[i];
-        }
-        const auto av = automation(t.autoVol, 0, from, P, [](double v) { return dbToGain(v); });
-        const auto ap = automation(t.autoPan, 0, from, P, [](double v) { return v; });
-        const auto ac = automation(t.autoCut, 20000, from, P, [sr](double v) { return std::min(v, sr / 2 - 200); });
+        if (opt.onStem) opt.onStem("track", t.id, stem.l, stem.r);
         if (opt.onStem && opt.freezeStems) {
-            Bus2 stem;
-            stem.init(frames);
-            applyStrip(c, trk, 0, 1.0, nullptr, nullptr, nullptr, stem, nullptr);
-            opt.onStem("track", t.id, stem.l, stem.r);
             ++report.tracks;
             continue;
         }
-        if (opt.onStem) {
-            Bus2 stem;
-            stem.init(frames);
-            applyStrip(c, trk, t.pan, dbToGain(t.vol), &av, &ap, &ac, stem, nullptr);
-            opt.onStem("track", t.id, stem.l, stem.r);
-            if (silent) continue;
-            for (size_t i = 0; i < frames; ++i) {
-                dest->l[i] += stem.l[i];
-                dest->r[i] += stem.r[i];
-                for (auto& [bus, lvl] : sends) {
-                    bus->l[i] += stem.l[i] * lvl;
-                    bus->r[i] += stem.r[i] * lvl;
-                }
-            }
-            for (size_t q = 0; q < dest->stereo.size(); ++q) dest->stereo[q] = 1;
-            for (auto& [bus, lvl] : sends)
-                for (size_t q = 0; q < bus->stereo.size(); ++q) bus->stereo[q] = 1;
-        } else {
-            applyStrip(c, trk, t.pan, dbToGain(t.vol), &av, &ap, &ac, *dest, &sends);
+        if (silent) continue;
+        for (size_t i = 0; i < frames; ++i) {
+            dest->l[i] += stem.l[i];
+            dest->r[i] += stem.r[i];
         }
+        for (auto& [bus, lvl] : sends)
+            for (size_t i = 0; i < frames; ++i) {
+                bus->l[i] += stem.l[i] * lvl;
+                bus->r[i] += stem.r[i] * lvl;
+            }
+        std::fill(dest->stereo.begin(), dest->stereo.end(), 1);
+        for (auto& [bus, lvl] : sends) std::fill(bus->stereo.begin(), bus->stereo.end(), 1);
         ++report.tracks;
     }
     if (opt.freezeStems) {
@@ -1185,22 +1301,41 @@ AudioData renderProject(const Project& pr, const RenderOptions& opt, RenderRepor
         if (opt.progress) opt.progress(1.0);
         return none;
     }
-    for (auto& [id, bus] : busIn) {
-        const Bus* b = busSpec[id];
-        std::vector<std::string> by;
-        applyChain(b->fx, ChannelBuffer{bus->l, bus->r, bus->stereo}, FxEnv{sr, bpm, mixHash(opt.seed, strHash(id)), nullptr, pr.tonic, pr.minor}, by);
-        if (opt.onStem) {
-            Bus2 stem;
-            stem.init(frames);
-            applyStrip(c, *bus, b->pan, dbToGain(b->vol), nullptr, nullptr, nullptr, stem, nullptr);
-            opt.onStem("bus", id, stem.l, stem.r);
-            for (size_t i = 0; i < frames; ++i) {
-                master.l[i] += stem.l[i];
-                master.r[i] += stem.r[i];
+    finish();
+    {
+        std::vector<std::pair<std::string, Bus2*>> list;
+        for (auto& [id, bus] : busIn) list.push_back({id, bus.get()});
+        std::vector<Bus2> stems(list.size());
+        std::vector<std::exception_ptr> errors(list.size());
+        std::atomic<size_t> at{0};
+        const auto one = [&] {
+            for (size_t k = at++; k < list.size(); k = at++) {
+                try {
+                    Bus2& bus = *list[k].second;
+                    const Bus* b = busSpec.at(list[k].first);
+                    std::vector<std::string> by;
+                    applyChain(b->fx, ChannelBuffer{bus.l, bus.r, bus.stereo}, FxEnv{sr, bpm, mixHash(opt.seed, strHash(list[k].first)), nullptr, pr.tonic, pr.minor}, by);
+                    stems[k].init(frames);
+                    applyStrip(c, bus, b->pan, dbToGain(b->vol), nullptr, nullptr, nullptr, stems[k], nullptr);
+                    bus = Bus2{};
+                } catch (...) {
+                    errors[k] = std::current_exception();
+                }
             }
-            for (size_t q = 0; q < master.stereo.size(); ++q) master.stereo[q] = 1;
-        } else {
-            applyStrip(c, *bus, b->pan, dbToGain(b->vol), nullptr, nullptr, nullptr, master, nullptr);
+        };
+        std::vector<std::thread> extra;
+        for (size_t i = 1; i < std::min(workers, list.size()); ++i) extra.emplace_back(one);
+        one();
+        for (auto& th : extra) th.join();
+        for (size_t k = 0; k < list.size(); ++k) {
+            if (errors[k]) std::rethrow_exception(errors[k]);
+            if (opt.onStem) opt.onStem("bus", list[k].first, stems[k].l, stems[k].r);
+            for (size_t i = 0; i < frames; ++i) {
+                master.l[i] += stems[k].l[i];
+                master.r[i] += stems[k].r[i];
+            }
+            std::fill(master.stereo.begin(), master.stereo.end(), 1);
+            stems[k] = Bus2{};
         }
     }
     AudioData out;

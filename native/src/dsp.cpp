@@ -20,6 +20,10 @@ double ParamTimeline::valueAt(double t) const {
 }
 
 void ParamTimeline::render(double start, double sampleRate, size_t count, float* out) const {
+    if (events_.empty()) {
+        std::fill(out, out + count, static_cast<float>(initial_));
+        return;
+    }
     double prevValue = initial_;
     double prevTime = 0;
     bool targetActive = false;

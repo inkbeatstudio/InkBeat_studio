@@ -183,10 +183,11 @@ function docRole(t) {
 
 async function docTracks(from, to, prog) {
   const out = [], list = tracksAll().filter((t) => mt(t.id) && !mt(t.id).mute);
+  const jobs = list.map((t) => renderTrackQuick(t, from, to).catch(() => null));
   for (const [k, t] of list.entries()) {
     if (prog) prog(k / Math.max(1, list.length));
-    let buf;
-    try { buf = await renderTrackQuick(t, from, to); } catch (e) { continue; }
+    const buf = await jobs[k];
+    if (!buf) continue;
     const l = lufsOf(buf);
     if (!(l > -65)) continue;
     const m = mt(t.id), g = Math.pow(10, (m.vol || 0) / 10);
@@ -335,11 +336,11 @@ function docMidi(fix) {
 
 async function docMidiLevel(from, to) {
   const ids = [...new Set(docMidi(false).map((x) => x.tid))], was = new Map();
-  const loud = async (id) => { const l = lufsOf(await renderMixQuick([], from, to, (t) => t.id === id)); return { l, pk: lufsOf.lastPeak }; };
-  for (const id of ids) was.set(id, await loud(id));
-  const rep = docMidi(true);
-  for (const id of ids) {
-    const a = was.get(id), b = await loud(id);
+  const all = async () => { const bufs = await Promise.all(ids.map((id) => renderMixQuick([], from, to, (t) => t.id === id))); return bufs.map((b) => { const l = lufsOf(b); return { l, pk: lufsOf.lastPeak }; }); };
+  (await all()).forEach((x, i) => was.set(ids[i], x));
+  const rep = docMidi(true), now = await all();
+  for (const [i, id] of ids.entries()) {
+    const a = was.get(id), b = now[i];
     if (!(a.l > -69) || !(b.l > -69)) continue;
     const g = Math.min(Math.max(-15, Math.min(15, a.l - b.l)), a.pk + 1 - b.pk);
     if (Math.abs(g) < 0.5) continue;
@@ -447,15 +448,15 @@ async function docRun(opts = {}) {
       }
       rep.push(it);
     }
-    const con = await docContrast(fix, (f, t) => prog(f, t));
+    const con = opts.lite ? null : await docContrast(fix, (f, t) => prog(f, t));
     if (con) rep.push(con);
     if (con && con.status === "fixed") mx = await docMix(from, to);
-    const wide = await docWide(fix, from, to, mx, refT);
+    const wide = opts.lite ? null : await docWide(fix, from, to, mx, refT);
     if (wide) { if (wide.mx) mx = wide.mx; delete wide.mx; rep.push(wide); }
-    const sp = await docSpace(fix, from, to, arch, (f, t) => prog(f, t));
+    const sp = opts.lite ? null : await docSpace(fix, from, to, arch, (f, t) => prog(f, t));
     if (sp) rep.push(sp);
     if (sp && sp.status === "fixed") mx = await docMix(from, to);
-    const ph = await docPhone(fix, from, to, tr0);
+    const ph = opts.lite ? null : await docPhone(fix, from, to, tr0);
     if (ph) rep.push(ph);
     if (ph && ph.status === "fixed") mx = await docMix(from, to);
     const dev = arrCurveDev(target, mx.curve), loud = Math.abs(mx.lufs - R.lufs), lim = (S.mix.master.fx || []).some((f) => f.type === "limiter");
@@ -530,7 +531,7 @@ async function docContrast(fix, prog) {
   const win = (s) => { const mid = s.a + Math.max(0, (s.b - s.a) / 2 - 2 * bpb); return [mid, Math.min(s.b, mid + 4 * bpb)]; };
   const meas = async () => {
     const [va, vb] = win(verse), [ca, cb] = win(chorus);
-    const v = lufsOf(await renderMixQuick([], va, vb)), c = lufsOf(await renderMixQuick([], ca, cb));
+    const [bv, bc] = await Promise.all([renderMixQuick([], va, vb), renderMixQuick([], ca, cb)]), v = lufsOf(bv), c = lufsOf(bc);
     return c - v;
   };
   if (prog) prog(0.8, "Порівнюю куплет і приспів…");
@@ -598,10 +599,11 @@ function openDoctor() {
 async function docAfterCreate(progress) {
   if (UIP.docAuto === false || !S.mix || !S.mix.arr) return;
   try {
-    const r = await docRun({ fix: true, progress: progress || (() => {}) });
+    const r = await docRun({ fix: true, lite: typeof homeMode === "function" && homeMode() === "fast", progress: progress || (() => {}) });
     if (!r) return;
     r.pid = S.pid;
     const n = r.items.filter((x) => x.status === "fixed").length;
+    if (typeof HMJ !== "undefined" && HMJ.job) return;
     toast(n ? `${tr("Перевірка звучання: виправлено")} ${n} ${tr("з")} ${r.items.length}. ${tr("Подробиці — «Інструменти» → «Прослухати й покращити…».")}` : tr("Перевірка звучання: проблем, які варто виправляти, не знайдено."));
   } catch (e) { console.warn(e); }
 }

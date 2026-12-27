@@ -613,14 +613,21 @@ function layout() {
   body.style.height = totalH + "px";
   cvBody.style.width = w + "px";
   cvBody.style.height = totalH + "px";
-  cvBody.width = w * dpr;
-  cvBody.height = totalH * dpr;
+  const fit = (c, a, b) => {
+    a = Math.floor(a);
+    b = Math.floor(b);
+    if (c.width === a && c.height === b) return;
+    c.width = a;
+    c.height = b;
+    cancelAnimationFrame(layout.raf || 0);
+    layout.raf = requestAnimationFrame(() => draw());
+  };
+  fit(cvBody, w * dpr, totalH * dpr);
   cvBody.style.marginBottom = -totalH + "px";
   const tw = $(".tl-top").clientWidth, th = $(".tl-top").clientHeight;
   cvTop.style.width = tw + "px";
   cvTop.style.height = th + "px";
-  cvTop.width = tw * dpr;
-  cvTop.height = th * dpr;
+  fit(cvTop, tw * dpr, th * dpr);
 }
 window.addEventListener("resize", () => {
   layout();

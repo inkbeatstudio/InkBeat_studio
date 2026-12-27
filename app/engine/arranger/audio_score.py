@@ -112,7 +112,7 @@ def _band_energy(x: np.ndarray, sr: int, n: int = 4096, hop: int = 2048) -> np.n
     return out
 
 
-def metrics(mix: np.ndarray, stems: dict, roles: dict, spec: dict, sr: int) -> dict:
+def metrics(mix: np.ndarray, stems: dict, roles: dict, spec: dict, sr: int, start: float = 0.0) -> dict:
     db = lambda e: 10 * np.log10(e + 1e-12)
     total = _band_energy(mix, sr)
     per = {sid: _band_energy(x, sr) for sid, x in stems.items()}
@@ -147,12 +147,14 @@ def metrics(mix: np.ndarray, stems: dict, roles: dict, spec: dict, sr: int) -> d
     period = 60.0 / K.app_bpm(spec)
     bar_beats = K.bar_ticks(spec) / K.beat_ticks(spec)
     for s in spec["sections"]:
-        a = int(s["start_bar"] * bar_beats * period / hop_s)
-        b = int((s["start_bar"] + s["bars"]) * bar_beats * period / hop_s)
+        a = int(max(0.0, s["start_bar"] * bar_beats - start) * period / hop_s)
+        b = int(((s["start_bar"] + s["bars"]) * bar_beats - start) * period / hop_s)
+        if start:
+            b = min(b, rms_t.size)
         if b - a >= 2 and b <= rms_t.size:
             sec_db.append(float(np.mean(rms_t[a:b])))
             sec_en.append(float(s["energy"]))
-    if len(sec_db) >= 3 and np.std(sec_en) > 1e-6 and np.std(sec_db) > 1e-6:
+    if len(sec_db) >= (2 if start else 3) and np.std(sec_en) > 1e-6 and np.std(sec_db) > 1e-6:
         contrast = (float(np.corrcoef(sec_db, sec_en)[0, 1]) + 1) / 2
     else:
         contrast = 0.5
@@ -163,24 +165,31 @@ def metrics(mix: np.ndarray, stems: dict, roles: dict, spec: dict, sr: int) -> d
     return {"score": round(score, 4), **{k: round(v, 4) for k, v in parts.items()}, "tilt_db_oct": round(slope, 2), "peak": round(peak, 3)}
 
 
-EXCERPT_MAX = 0.65
+EXCERPT_BARS = 8
 
 
-def excerpt_end(spec: dict) -> float | None:
-    ppq = K.beat_ticks(spec)
+def excerpt(spec: dict) -> tuple[float, float] | None:
+    ppq, bar = K.beat_ticks(spec), K.bar_ticks(spec)
     secs = sorted(spec.get("sections") or [], key=lambda s: s["start_tick"])
-    for i, s in enumerate(secs):
-        if s["kind"] in ("chorus", "drop"):
-            end = s["end_tick"]
-            if i + 1 < len(secs) and secs[i + 1]["kind"] == "postchorus":
-                end = secs[i + 1]["end_tick"]
-            if i >= 2 and end <= EXCERPT_MAX * spec["total_ticks"]:
-                return end / ppq
-            return None
-    return None
+    peaks = [i for i, s in enumerate(secs) if s["kind"] in ("chorus", "drop") and i > 0]
+    if not peaks:
+        return None
+    i = max(peaks, key=lambda k: (min(EXCERPT_BARS, (secs[k]["end_tick"] - secs[k]["start_tick"]) // bar), secs[k]["energy"], -k))
+    a = max(secs[i - 1]["start_tick"], secs[i]["start_tick"] - EXCERPT_BARS * bar)
+    b = min(secs[i]["end_tick"], secs[i]["start_tick"] + EXCERPT_BARS * bar)
+    return (a / ppq, b / ppq) if b - a < 0.8 * spec["total_ticks"] else None
 
 
-def score_spec(spec: dict, work_dir: Path | None = None, cancel=None, timeout: float = 120.0, excerpt: bool = True) -> dict | None:
+def _cut(plan: dict, span: tuple[float, float] | None) -> None:
+    if not span:
+        return
+    a, b = span
+    plan["from"], plan["end"] = a, b
+    for t in plan["tracks"]:
+        t["notes"] = [n for n in t["notes"] if a <= n[0] < b]
+
+
+def score_spec(spec: dict, work_dir: Path | None = None, cancel=None, timeout: float = 120.0, short: bool = True) -> dict | None:
     from .. import native_render as NR
     import soundfile as sf
 
@@ -190,11 +199,8 @@ def score_spec(spec: dict, work_dir: Path | None = None, cancel=None, timeout: f
         tmp = Path(tmp)
         wd = work_dir or tmp
         plan, _ = plan_from_spec(spec, wd)
-        cut = excerpt_end(spec) if excerpt else None
-        if cut:
-            plan["end"] = cut
-            for t in plan["tracks"]:
-                t["notes"] = [n for n in t["notes"] if n[0] < cut]
+        cut = excerpt(spec) if short else None
+        _cut(plan, cut)
         rep = NR.render(plan, wd, tmp / "mix.wav", sr=SR, stems_dir=tmp / "stems", timeout=timeout, cancel=cancel)
         if not rep.get("ok", True) and rep.get("error"):
             return None
@@ -205,10 +211,10 @@ def score_spec(spec: dict, work_dir: Path | None = None, cancel=None, timeout: f
             if st.get("kind") == "track":
                 x, _ = sf.read(st["file"], dtype="float32", always_2d=True)
                 stems[str(st["id"])] = x.T
-        out = metrics(mix.T, stems, roles, spec, sr)
+        out = metrics(mix.T, stems, roles, spec, sr, cut[0] if cut else 0.0)
         out["loud"] = {sid: round(lv, 2) for sid, x in stems.items() if (lv := loudness(x, sr)) is not None}
         out["crest"] = _crest(stems, sr)
-        out["excerpt"] = round(cut, 3) if cut else None
+        out["excerpt"] = [round(x, 3) for x in cut] if cut else None
         out["probe"] = probe_sig(spec)
         out["render_seconds"] = rep.get("seconds")
         out["warnings"] = len(rep.get("warnings") or [])
@@ -282,6 +288,7 @@ def _measure(spec: dict, work_dir: Path | None, cancel, budget: float) -> dict |
         wd = work_dir or tmp
         plan, _ = plan_from_spec(spec, wd)
         plan["master"] = {"vol": 0, "fx": []}
+        _cut(plan, excerpt(spec))
         rep = NR.render(plan, wd, tmp / "a.wav", sr=SR, stems_dir=tmp / "s1", timeout=budget, cancel=cancel)
         if rep.get("error"):
             return None

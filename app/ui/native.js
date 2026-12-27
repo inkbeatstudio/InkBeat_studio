@@ -663,8 +663,66 @@ async function nativeQuick(masterFx, from, to, pick, opts = {}) {
 function natQuickOn() {
   return UIP.nativeQuick !== false && !NATQ.off && !!S.pid;
 }
+const NATC = { map: new Map(), max: 40, hits: 0, live: 0, wait: [] };
+async function natSlot(fn) {
+  const cap = Math.max(1, Math.min(4, Math.floor((navigator.hardwareConcurrency || 4) / 2)));
+  while (NATC.live >= cap) await new Promise((r) => NATC.wait.push(r));
+  NATC.live++;
+  try {
+    return await fn();
+  } finally {
+    NATC.live--;
+    const n = NATC.wait.shift();
+    if (n) n();
+  }
+}
+function natScaled(buf, k) {
+  if (Math.abs(k - 1) < 1e-6) return buf;
+  const out = new AudioBuffer({ numberOfChannels: buf.numberOfChannels, length: buf.length, sampleRate: buf.sampleRate });
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const a = buf.getChannelData(c), b = out.getChannelData(c);
+    for (let i = 0; i < a.length; i++) b[i] = a[i] * k;
+  }
+  return out;
+}
+const NAT_LINEAR = new Set(["reverb", "delay", "eq", "filter", "stereo"]);
+function natQuickKey(masterFx, from, to, pick) {
+  const plan = nativePlan(from, to ?? arrEnd());
+  plan.master.fx = nativeFxList(masterFx || []);
+  if (pick) {
+    const keep = new Set(tracksAll().filter((t) => pick(t)).map((t) => t.id));
+    plan.tracks = plan.tracks.filter((t) => keep.has(t.id));
+  }
+  let gain = 1;
+  const one = plan.tracks.length === 1 ? plan.tracks[0] : null;
+  if (one && !plan.master.fx.length && (plan.buses || []).every((b) => (b.fx || []).every((f) => f.on === false || NAT_LINEAR.has(f.type)))) {
+    gain = Math.pow(10, ((one.vol || 0) + (plan.master.vol || 0)) / 20);
+    one.vol = 0;
+    plan.master.vol = 0;
+  }
+  return { key: `${S.pid}|${S.audio && S.audio.ctx ? S.audio.ctx.sampleRate : 0}|${S.audio && S.audio.ibuf ? S.audio.ibuf.size : 0}|${JSON.stringify(plan)}`, gain };
+}
+async function natCached(k, fn) {
+  let hit = NATC.map.get(k.key);
+  if (hit) {
+    NATC.hits++;
+    NATC.map.delete(k.key);
+    NATC.map.set(k.key, hit);
+  } else {
+    hit = { gain: k.gain, job: natSlot(fn) };
+    NATC.map.set(k.key, hit);
+    hit.job.catch(() => NATC.map.delete(k.key));
+    while (NATC.map.size > NATC.max) NATC.map.delete(NATC.map.keys().next().value);
+  }
+  return natScaled(await hit.job, k.gain / hit.gain);
+}
 const _natMixQuickWeb = renderMixQuick;
 renderMixQuick = async function (masterFx, from = 0, to = null, pick = null) {
+  await loadInstrumentBuffers();
+  if (tracksAll().some((t) => t.has_audio)) return natMixQuick(masterFx, from, to, pick);
+  return natCached(natQuickKey(masterFx, from, to, pick), () => natMixQuick(masterFx, from, to, pick));
+};
+async function natMixQuick(masterFx, from, to, pick) {
   if (natQuickOn() && await nativeAvailable()) {
     try {
       const b = await nativeQuick(masterFx, from, to, pick);
@@ -675,9 +733,16 @@ renderMixQuick = async function (masterFx, from = 0, to = null, pick = null) {
     }
   }
   return _natMixQuickWeb(masterFx, from, to, pick);
-};
+}
 const _natTrackQuickWeb = renderTrackQuick;
 renderTrackQuick = async function (t, from, end) {
+  await loadInstrumentBuffers();
+  if (t.has_audio) return natTrackQuick(t, from, end);
+  const plan = nativePlan(from, end), me = plan.tracks.find((x) => x.id === t.id);
+  if (!me) return natTrackQuick(t, from, end);
+  return natCached({ key: `solo|${S.pid}|${S.audio && S.audio.ibuf ? S.audio.ibuf.size : 0}|${from}|${end}|${JSON.stringify([me.inst, me.notes, me.fx])}`, gain: 1 }, () => natTrackQuick(t, from, end));
+};
+async function natTrackQuick(t, from, end) {
   if (natQuickOn() && await nativeAvailable()) {
     try {
       const b = await nativeQuick([], from, end, null, { solo: t.id, sr: 22050 });
@@ -688,4 +753,16 @@ renderTrackQuick = async function (t, from, end) {
     }
   }
   return _natTrackQuickWeb(t, from, end);
+}
+const _natLighten = arrLighten;
+arrLighten = async function (prog) {
+  if (S.mix && UIP.nativeFreeze !== false && await nativeAvailable()) {
+    const ids = tracksAll().filter((t) => { const m = mt(t.id); return m && !m.mute && m.inst && m.inst.type === "synth" && !(S.frozen && S.frozen[t.id]); }).map((t) => t.id);
+    if (ids.length) {
+      if (prog) prog(0.2);
+      const r = await nativeFreeze(ids).catch(() => null);
+      if (r && r.ok && r.frozen === ids.length) return;
+    }
+  }
+  return _natLighten(prog);
 };

@@ -175,7 +175,7 @@ async function arrGo(st, m, surprise = false) {
   const upd = sgBusy(m, "Створюю редагований проєкт…", () => { stop = true; if (jid) api.post(`/api/process/${jid}/cancel`, {}).catch(() => {}); });
   upd(0, "Створюю редагований проєкт…");
   try {
-    const r = await api.post("/api/arrange/generate", req);
+    const r = await api.post("/api/arrange/generate", { ...req, auto_balance: false });
     if (r.error) throw new Error(r.error);
     jid = r.job;
     if (stop) api.post(`/api/process/${jid}/cancel`, {}).catch(() => {});
@@ -206,6 +206,7 @@ async function arrGo(st, m, surprise = false) {
 const ARP = { busy: false, play: false, heavy: false, vox: false };
 function arrPrepBar(f, text) {
   let el = $("#arp-bar");
+  if (f !== null && typeof HMJ !== "undefined" && HMJ.job) f = 0.45 + 0.55 * f;
   if (f === null) { if (el) el.remove(); return; }
   if (!el) {
     el = document.createElement("div");
@@ -648,10 +649,12 @@ async function arrAutoGain(force) {
   const secs = (S.B.sections || []).slice();
   const hot = secs.slice().sort((a, b) => (b.energy || 0) - (a.energy || 0))[0];
   const from = hot ? hot.start : 0, to = Math.min(hot ? hot.end : 16, from + 8 * S.B.timing.bpb);
-  const t0 = toast(tr("Вирівнюю гучність партій за вимірюванням…"));
+  const quiet = typeof HMJ !== "undefined" && !!HMJ.job;
+  if (!quiet) toast(tr("Вирівнюю гучність партій за вимірюванням…"));
   const meas = {}, spec = {}, vol0 = {}, peak = {};
-  for (const g of gens) {
-    const buf = await renderMixQuick([], from, to, (t) => t.id === g.id);
+  const bufs = await Promise.all(gens.map((g) => renderMixQuick([], from, to, (t) => t.id === g.id)));
+  for (const [k, g] of gens.entries()) {
+    const buf = bufs[k];
     const l = lufsOf(buf);
     if (l > -69) { meas[g.id] = l; peak[g.id] = lufsOf.lastPeak; spec[g.id] = arrBandPow(buf); vol0[g.id] = mt(g.id).vol; }
   }
@@ -690,7 +693,7 @@ async function arrAutoGain(force) {
   if (typeof renderHeads === "function") renderHeads();
   let mref = null;
   try { mref = await arrMixRef(); } catch (e) { console.warn(e); }
-  toast(tr("Гучність партій вирівняно: кожну партію виміряно окремо й зведено за жанровим балансом.") + (mref ? ` ${tr("Тембр і гучність підігнано під жанр")}: ${mref.lufs.toFixed(1)} LUFS.` : ""));
+  if (!quiet) toast(tr("Гучність партій вирівняно: кожну партію виміряно окремо й зведено за жанровим балансом.") + (mref ? ` ${tr("Тембр і гучність підігнано під жанр")}: ${mref.lufs.toFixed(1)} LUFS.` : ""));
   const synths = tracksAll().filter((t) => mt(t.id) && mt(t.id).inst && mt(t.id).inst.type === "synth").length;
   if (synths && (load > 0.35 || (navigator.hardwareConcurrency || 8) <= 4) && ARP.busy) ARP.heavy = true;
   else if (synths && (load > 0.45 || (navigator.hardwareConcurrency || 8) <= 4)) {

@@ -3,9 +3,9 @@
 Оновлено 27.12.2026. Цей файл описує поточний стан, а не історію: історія змін — `CHANGELOG.md`, повна директива власника — `docs/PRODUCT_VISION.md`.
 
 ## Поточна версія
-- Гілка `main`, застосунок 4.3.0 (`app/engine/project.py`, `VERSION`), рушій аранжувань 2.3.0 (`app/engine/arranger/contracts.py`, `ENGINE_VERSION`).
+- Гілка `main`, застосунок 4.4.0 (`app/engine/project.py`, `VERSION`), рушій аранжувань 2.4.0 (`app/engine/arranger/contracts.py`, `ENGINE_VERSION`).
 - Зміна `VERSION` у `main` запускає збірку випуску (Release). Інші перевірки CI: tests (windows-latest, ubuntu-latest), native-win, Native core, windows-full.
-- Еталон заміру рушія: `docs/benchmark/arranger_2.3.0.json`; еталон розбору пісень: `docs/benchmark/analysis_stems_3.96.0.json`.
+- Еталон заміру рушія: `docs/benchmark/arranger_2.4.0.json`; еталон розбору пісень: `docs/benchmark/analysis_stems_3.96.0.json`.
 
 ## Середовище розробки
 - Робота ведеться прямо в клоні `/home/claude/inkbeat_studio` (`inkbeatstudio/InkBeat_studio`). Окремого робочого дерева й скрипта синхронізації більше немає.
@@ -53,6 +53,11 @@
 - Розбір «Усі інструменти» (`separation.refine_all`): після «Максимум»/«Студія» модуль `allinst` (BS-RoFormer на 53 виходи, MIT) обраховує лише 10 потрібних виходів (`bandnet.load(keep=…)`) і ділить вокал та «інше» масками. Якість на справжніх піснях не перевірено.
 - Самоперевірка: `tools/payload.sh` і `tools/make_update_zip.py` кладуть у збірку `app/manifest.json` (`app/engine/integrity.py`); інтерфейс перевіряє його через `/api/integrity` і відновлює через `/api/integrity/repair`.
 - Сайт і генератор документації (`/home/claude/site_out`, `docs_content.py`, `gen_docs.py`) зникли разом зі старим середовищем; довідка F1 (`app/ui/help.js`) актуальна.
+
+- Головна сторінка: `home.js` (`homeInstHtml`, `homeUnderstand`, `homeMode`, `homeFromSong`), розуміння опису — `/api/arrange/understand`, `arranger/prompt.py`, `KEYWORDS` і `PURPOSE` у `profiles.py`. Нові входи до створення ведуть у `homeFocus()`, а не в окреме вікно.
+- Короткі меню й каталог: `simple.js` (`MENU_SHORT`, `openAllTools`). `MENUS` лишається повним, тому новий пункт меню сам потрапляє в каталог і Ctrl+K.
+- Швидкість: ядро рендерить доріжки й шини паралельно (`renderProject`, `--threads`), результат не залежить від кількості потоків. `native.js` пам'ятає рендери за вмістом плану (`natCached`). Порівняння варіантів за звуком у «Збалансовано» бере уривок навколо приспіву (`audio_score.excerpt`): на 30 піснях п'яти жанрів він погоджується з оцінкою цілої пісні в 68 % пар і вчетверо швидший, тому «Найкраще» слухає пісню повністю.
+- Шлях через модуль пісень (`homeFromSong`) перевірено лише на підставлених відповідях сервера, справжній модуль не запускався.
 
 ## Відомі прогалини
 - Звук не прослуховано людиною: пресети синтезаторів, баланс і сила ефектів чекають оцінки власника.

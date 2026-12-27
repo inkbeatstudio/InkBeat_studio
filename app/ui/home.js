@@ -1,8 +1,8 @@
 "use strict";
 const HOME_LEVELS = [
-  ["beginner", "Початківець", "Покрокові сценарії, зрозумілі назви, автоматичні параметри"],
-  ["assisted", "З допомогою", "Редактор, ноти й мікшер з підказками та рекомендаціями"],
-  ["pro", "Професійний", "Усі параметри, моделі, маршрутизація й плагіни"],
+  ["beginner", "Простий", "Лише потрібні кнопки, зрозумілі назви й підказка наступного кроку"],
+  ["assisted", "Звичайний", "Повний редактор, ноти й мікшер, короткі меню"],
+  ["pro", "Повний", "Усі панелі, параметри й повні меню"],
 ];
 const HOME = { projects: [], drafts: 0 };
 function homeLevel() {
@@ -13,6 +13,8 @@ function applyLevel() {
   for (const [k] of HOME_LEVELS) document.body.classList.toggle("lvl-" + k, k === lvl);
   $$(".hm-level button").forEach((b) => b.classList.toggle("on", b.dataset.lvl === lvl));
   const d = HOME_LEVELS.find((x) => x[0] === lvl);
+  const simple = $("#hm-simple");
+  if (simple) simple.checked = lvl === "beginner";
   $$(".hm-level-desc").forEach((e) => { e.textContent = tr(d[2]); });
   levelMoreButton();
   levelLabels(lvl);
@@ -51,13 +53,14 @@ function levelMoreButton() {
   b.id = "lvl-more";
   b.className = "chip-toggle lvl-beginner-only";
   b.textContent = tr("Усі інструменти");
-  b.dataset.hint = "Показати всі інструменти редактора (режим «З допомогою»)";
+  b.dataset.hint = "Показати всі інструменти редактора (звичайний вигляд)";
   b.onclick = () => setLevel("assisted");
   rec.after(b);
 }
 function setLevel(lvl, quiet) {
   if (!HOME_LEVELS.some((x) => x[0] === lvl)) return;
   UIP.level = lvl;
+  if (lvl !== "beginner") UIP.levelFull = lvl;
   saveUI();
   applyLevel();
   if (!quiet) toast(`${tr("Режим")}: ${tr(HOME_LEVELS.find((x) => x[0] === lvl)[1])}. ${tr("Проєкти й налаштування не змінюються.")}`);
@@ -68,9 +71,9 @@ function homeLevelPicker() {
 function homeAgo(t) {
   if (!t) return "";
   const s = Date.now() / 1000 - t;
-  if (s < 3600) return `${Math.max(1, Math.round(s / 60))} хв тому`;
-  if (s < 86400) return `${Math.round(s / 3600)} год тому`;
-  if (s < 86400 * 7) return `${Math.round(s / 86400)} дн. тому`;
+  if (s < 3600) return `${Math.max(1, Math.round(s / 60))} ${tr("хв тому")}`;
+  if (s < 86400) return `${Math.round(s / 3600)} ${tr("год тому")}`;
+  if (s < 86400 * 7) return `${Math.round(s / 86400)} ${tr("дн. тому")}`;
   return new Date(t * 1000).toLocaleDateString();
 }
 function homeRecentList() {
@@ -126,19 +129,97 @@ function homeAnalyzeBack() {
 const HM_MOODS = [["", "Будь-який"], ["енергійний", "Енергійний"], ["спокійний", "Спокійний"], ["радісний", "Радісний"], ["сумний", "Сумний"], ["темний", "Темний"], ["мрійливий", "Мрійливий"]];
 const HM_KEYS = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"].flatMap((n) => [n + " major", n + " minor"]);
 const HM_DUR = [[60, "1 хв"], [90, "1,5 хв"], [120, "2 хв"], [180, "3 хв"]];
+const HM_MODES = [
+  ["fast", "Швидко", "Одна композиція й коротка перевірка звуку. Для слабкого комп'ютера або щоб швидко знайти ідею"],
+  ["studio", "Збалансовано", "10 варіантів, найкращі порівнюються за звуком, далі повна перевірка міксу"],
+  ["ultimate", "Найкраще", "24 варіанти, найкращі прослуховуються повністю, далі повна перевірка міксу. Якщо встановлено нотний модуль, мелодію й бас також пише він, а програма лишає кращий варіант"],
+];
+const HM_CHIPS = [["Трап", "Трап", "trap"], ["Поп", "Український поп-хіт", "ua_pop"], ["Лоу-фай", "Лоу-фай хіп-хоп", "lofi"], ["Рок", "Рок", "rock"], ["Хаус", "Клубний хаус", "house"], ["Балада", "ballad", "ballad"], ["Фонк", "Фонк", "phonk"], ["Драм-енд-бейс", "Драм-енд-бейс", "dnb"], ["Оркестр", "Кіно і трейлер", "cinematic"], ["Етно", "Етно-електроніка", "ethno"]];
+const HM_IDEAS = ["сумний трап зі скрипкою, 2 хвилини", "спокійний лоу-фай для навчання, фортепіано", "енергійний рок із гітарами, 140 BPM", "романтична балада на фортепіано", "темний фонк, 1 хвилина", "епічна музика для відео про гори", "літній хаус для вечірки", "український поп, весело й швидко"];
+function homeMode() {
+  if (HM_MODES.some((x) => x[0] === UIP.arrQuality)) return UIP.arrQuality;
+  return { light: "fast", balanced: "studio", quality: "ultimate" }[typeof perfSuggest === "function" ? perfSuggest() : "balanced"] || "studio";
+}
+function homeModeTime(k) {
+  const t = (UIP.hmTime || {})[k];
+  if (!t) return "";
+  return t < 90 ? `≈ ${Math.max(5, Math.round(t / 5) * 5)} ${tr("с")}` : `≈ ${Math.round(t / 60)} ${tr("хв")}`;
+}
+function homeModesHtml() {
+  const cur = homeMode();
+  return HM_MODES.map(([k, l, h]) => `<button class="hm-md ${k === cur ? "on" : ""}" data-qmode="${k}" role="radio" aria-checked="${k === cur}" data-hint="${escapeHtml(tr(h))}"><b>${escapeHtml(tr(l))}</b><span data-notr>${escapeHtml(homeModeTime(k))}</span></button>`).join("");
+}
 function homeInstHtml() {
   const st = UIP.hmInst || {};
   const names = typeof SG_PRESETS !== "undefined" ? SG_PRESETS.map((x) => x.n) : [];
-  return `<div class="hm-inst-head"><b>${escapeHtml(tr("Створити інструментал"))}</b><span class="muted small">${escapeHtml(tr("Результат — редагований проєкт: ноти, інструменти, ефекти й мікс. Усе можна змінити."))}</span></div>
-    <label>${escapeHtml(tr("Жанр"))}<select id="hm-genre"><option value="">${escapeHtml(tr("Будь-який"))}</option>${names.map((n) => `<option value="${escapeHtml(n)}" ${st.genre === n ? "selected" : ""}>${escapeHtml(tr(n))}</option>`).join("")}</select></label>
-    <div class="hm-moods" role="radiogroup" aria-label="${escapeHtml(tr("Настрій"))}"><span class="muted small">${escapeHtml(tr("Настрій"))}</span>${HM_MOODS.map(([k, l]) => `<button class="chip ${(st.mood || "") === k ? "on" : ""}" data-mood="${k}" role="radio" aria-checked="${(st.mood || "") === k}">${escapeHtml(tr(l))}</button>`).join("")}</div>
-    <label>${escapeHtml(tr("Тривалість"))}<select id="hm-dur">${HM_DUR.map(([v, l]) => `<option value="${v}" ${(st.dur || 120) === v ? "selected" : ""}>${escapeHtml(tr(l))}</option>`).join("")}</select></label>
-    ${typeof coaVoiceSelect === "function" ? coaVoiceSelect("hm-voice", st.voice) + coaWhoSelect("hm-who", st.who) : ""}
-    <label class="chk hm-vox" data-hint="${escapeHtml(tr("Головну мелодію буде вимкнено (доріжка лишається, її можна ввімкнути), а акордам, падам і підголоскам прибрано трохи частот, на яких звучить голос. Так готовий мінус не заважатиме вокалу"))}"><input type="checkbox" id="hm-vox" ${st.vox ? "checked" : ""}> ${escapeHtml(tr("Мінус під вокал: звільнити місце для голосу"))}</label>
-    <div class="hm-pro lvl-pro-block"><label>BPM<input type="number" id="hm-bpm" min="40" max="220" step="1" placeholder="${escapeHtml(tr("авто"))}" value="${st.bpm || ""}"></label><label>${escapeHtml(tr("Тональність"))}<select id="hm-key"><option value="">${escapeHtml(tr("авто"))}</option>${HM_KEYS.map((k) => `<option value="${k}" ${st.key === k ? "selected" : ""}>${k}</option>`).join("")}</select></label><label>Seed<input type="number" id="hm-seed" min="0" step="1" placeholder="${escapeHtml(tr("випадковий"))}" value="${st.seed != null && st.seed !== "" ? st.seed : ""}"></label></div>
-    <div class="hm-inst-act"><button class="btn primary" data-k="inst-go">${escapeHtml(tr("Створити"))}</button><button class="btn ghost sm" data-k="inst-ref" data-hint="${escapeHtml(tr("Програма слухає готову пісню: темп, тональність, форму, акорди, ритм ударних і які інструменти де грають. Потім пише нову пісню за цим планом — усі ноти заново, мелодія своя"))}">${escapeHtml(tr("За зразком пісні…"))}</button><button class="btn ghost sm" data-k="inst-learn" data-hint="${escapeHtml(tr("Програма вивчає кілька пісень одного жанру: темп, форму, ритм ударних і басу, грув і баланс. Далі «Створити» в цьому жанрі пише нові пісні за вивченим"))}">${escapeHtml(tr("Навчити жанр…"))}</button><button class="btn ghost sm" data-k="inst-adv" data-hint="${escapeHtml(tr("Темп, тональність, розмір, партії, якість, кількість варіантів і звук"))}">${escapeHtml(tr("Розширені налаштування…"))}</button></div>
-    <div class="hm-snd small" id="hm-snd" hidden></div>
-    <div class="hm-inst-run" id="hm-run" hidden><div class="hm-bar"><i></i></div><span class="small" id="hm-run-t"></span><button class="btn ghost sm" data-k="inst-stop">${escapeHtml(tr("Скасувати"))}</button></div>`;
+  const who = typeof coaWhoSelect === "function";
+  return `<label class="hm-ask" for="hm-q">${escapeHtml(tr("Яку музику створити?"))}</label>
+    <textarea id="hm-q" rows="2" maxlength="500" spellcheck="false" placeholder="${escapeHtml(tr("Наприклад"))}: ${escapeHtml(tr(HM_IDEAS[Math.floor(Math.random() * HM_IDEAS.length)]))}">${escapeHtml(st.text || "")}</textarea>
+    <div class="hm-chips" aria-label="${escapeHtml(tr("Жанр"))}">${HM_CHIPS.map(([n, p, id]) => `<button class="chip" data-gchip="${escapeHtml(p)}" data-gid="${id}">${escapeHtml(tr(n))}</button>`).join("")}</div>
+    <div class="hm-know small" id="hm-know" aria-live="polite"></div>
+    <div class="hm-go"><button class="btn primary hm-create" data-k="inst-go">${escapeHtml(tr("Створити"))}</button>
+      <button class="btn ghost hm-surprise" data-k="surprise" data-hint="${escapeHtml(tr("Жанр, настрій, темп і тональність програма вибере сама. Вийде редагований інструментал"))}">${escapeHtml(tr("Здивуй мене"))}</button>
+      <div class="hm-modes" id="hm-modes" role="radiogroup" aria-label="${escapeHtml(tr("Якість"))}">${homeModesHtml()}</div></div>
+    <div class="hm-inst-run" id="hm-run" hidden><div class="hm-bar"><i></i></div><span class="small" id="hm-run-t"></span><button class="btn ghost sm" data-k="inst-stop">${escapeHtml(tr("Скасувати"))}</button></div>
+    <details class="hm-adv" id="hm-adv" ${UIP.hmAdv ? "open" : ""}><summary>${escapeHtml(tr("Більше налаштувань"))} <span class="muted small" id="hm-adv-n"></span></summary>
+      <div class="hm-adv-grid">
+        <label>${escapeHtml(tr("Жанр"))}<select id="hm-genre"><option value="">${escapeHtml(tr("З опису"))}</option><option value="ballad" ${st.genre === "ballad" ? "selected" : ""}>${escapeHtml(tr("Балада"))}</option>${names.map((n) => `<option value="${escapeHtml(n)}" ${st.genre === n ? "selected" : ""}>${escapeHtml(tr(n))}</option>`).join("")}</select></label>
+        <label>${escapeHtml(tr("Тривалість"))}<select id="hm-dur"><option value="0">${escapeHtml(tr("З опису або 2 хв"))}</option>${HM_DUR.map(([v, l]) => `<option value="${v}" ${st.dur === v ? "selected" : ""}>${escapeHtml(tr(l))}</option>`).join("")}</select></label>
+        ${who ? coaVoiceSelect("hm-voice", st.voice) + coaWhoSelect("hm-who", st.who, true) : ""}
+        <label>${escapeHtml(tr("Темп (BPM)"))}<input type="number" id="hm-bpm" min="40" max="220" step="1" placeholder="${escapeHtml(tr("авто"))}" value="${st.bpm || ""}"></label>
+        <label>${escapeHtml(tr("Тональність"))}<select id="hm-key"><option value="">${escapeHtml(tr("авто"))}</option>${HM_KEYS.map((k) => `<option value="${k}" ${st.key === k ? "selected" : ""}>${k}</option>`).join("")}</select></label>
+        <label data-hint="${escapeHtml(tr("Однаковий номер з тими самими налаштуваннями дає ту саму композицію"))}">${escapeHtml(tr("Номер варіанта"))}<input type="number" id="hm-seed" min="0" step="1" placeholder="${escapeHtml(tr("випадковий"))}" value="${st.seed != null && st.seed !== "" ? st.seed : ""}"></label>
+      </div>
+      <div class="hm-moods" role="radiogroup" aria-label="${escapeHtml(tr("Настрій"))}"><span class="muted small">${escapeHtml(tr("Настрій"))}</span>${HM_MOODS.map(([k, l]) => `<button class="chip ${(st.mood || "") === k ? "on" : ""}" data-mood="${k}" role="radio" aria-checked="${(st.mood || "") === k}">${escapeHtml(tr(l))}</button>`).join("")}</div>
+      <label class="chk hm-vox" data-hint="${escapeHtml(tr("Головну мелодію буде вимкнено (доріжка лишається, її можна ввімкнути), а акордам, падам і підголоскам прибрано трохи частот, на яких звучить голос. Так готовий мінус не заважатиме вокалу"))}"><input type="checkbox" id="hm-vox" ${st.vox ? "checked" : ""}> ${escapeHtml(tr("Мінус під вокал: звільнити місце для голосу"))}</label>
+      <div class="hm-inst-act"><button class="btn ghost sm" data-k="inst-ref" data-hint="${escapeHtml(tr("Програма слухає готову пісню: темп, тональність, форму, акорди, ритм ударних і які інструменти де грають. Потім пише нову пісню за цим планом — усі ноти заново, мелодія своя"))}">${escapeHtml(tr("За зразком пісні…"))}</button><button class="btn ghost sm" data-k="inst-learn" data-hint="${escapeHtml(tr("Програма вивчає кілька пісень одного жанру: темп, форму, ритм ударних і басу, грув і баланс. Далі «Створити» в цьому жанрі пише нові пісні за вивченим"))}">${escapeHtml(tr("Навчити жанр…"))}</button><button class="btn ghost sm" data-k="inst-adv" data-hint="${escapeHtml(tr("Розмір, енергія, які партії грають, кілька варіантів одразу"))}">${escapeHtml(tr("Розширені налаштування…"))}</button><button class="btn ghost sm" data-k="inst-reset">${escapeHtml(tr("Скинути"))}</button></div>
+      <div class="hm-snd small" id="hm-snd" hidden></div>
+    </details>`;
+}
+function homeAdvCount() {
+  const el = $("#hm-adv-n"), st = UIP.hmInst || {};
+  if (!el) return;
+  const n = ["genre", "dur", "voice", "who", "bpm", "key", "mood", "vox"].filter((k) => st[k]).length + (st.seed !== "" && st.seed != null ? 1 : 0);
+  el.textContent = n ? `${tr("змінено")}: ${n}` : "";
+}
+const HMU = { seq: 0, timer: 0 };
+const HM_ROLE = { drums: "ударних", perc: "перкусії", bass: "басу", lead: "мелодії", pad: "паду", arp: "арпеджіо", chords: "акордів", counter: "підголоска", fx: "переходів" };
+async function homeUnderstand() {
+  const box = $("#hm-know"), st = UIP.hmInst || {};
+  if (!box) return;
+  const text = homePrompt(st), seq = ++HMU.seq;
+  const mark = (id) => $$("[data-gchip]").forEach((b) => b.classList.toggle("on", id === b.dataset.gid));
+  homeAdvCount();
+  if (!text.trim() && !st.genre) { mark(null); box.textContent = tr("Опишіть своїми словами або натисніть жанр. Вийде готовий проєкт: кожну ноту, інструмент і ефект можна змінити."); return; }
+  const r = await api.post("/api/arrange/understand", { prompt: text, preset: st.genre || null }).catch(() => null);
+  if (seq !== HMU.seq || !r || r.error) return;
+  const out = [];
+  mark(r.genre_id);
+  out.push(r.genre ? tr(r.genre) : tr("жанр вибере програма"));
+  if (r.mode || st.key) out.push(st.key || tr(r.mode === "minor" ? "мінор" : "мажор"));
+  else if (r.key) out.push(r.key);
+  if (st.bpm || r.bpm) out.push(`${st.bpm || r.bpm} BPM`);
+  const sec = st.dur || r.seconds || 120;
+  out.push(`${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`);
+  const v = st.voice || r.voice, vn = typeof COA_VOICES !== "undefined" && COA_VOICES.find((x) => x[0] === v);
+  if (v && vn) out.push(`${tr("мелодія")}: ${tr(vn[1]).toLowerCase()}`);
+  if (r.exclude && r.exclude.length) out.push(`${tr("без")}: ${r.exclude.map((x) => tr(HM_ROLE[x] || x)).join(", ")}`);
+  box.innerHTML = `<b>${escapeHtml(tr("Зрозуміло"))}:</b> ${out.map((x) => `<span class="hm-kn">${escapeHtml(x)}</span>`).join("")}`;
+}
+function homeUnderstandSoon() {
+  clearTimeout(HMU.timer);
+  HMU.timer = setTimeout(homeUnderstand, 220);
+}
+function homePrompt(st) {
+  return [st.text, st.mood].filter(Boolean).join(", ");
+}
+function homeFocus(text) {
+  show("home");
+  homeAnalyzeBack();
+  const q = $("#hm-q");
+  if (!q) return;
+  if (text) { q.value = text; UIP.hmInst = { ...(UIP.hmInst || {}), text }; saveUI(); homeUnderstand(); }
+  q.focus();
 }
 const HMS = { busy: false, seq: 0 };
 async function homeSoundsRefresh() {
@@ -210,28 +291,53 @@ async function homeInstallSounds(need) {
   }
 }
 const HMJ = { job: null, stop: false, last: null };
+async function homeFromSong(req, show) {
+  const o = await api.get("/api/song/options").catch(() => ({}));
+  if (!o.ready) throw new Error(tr("Модуль пісень ще не встановлено. Його можна встановити в «Налаштування» → «Додаткові модулі», або виберіть інше в полі «Хто складає»."));
+  const p = typeof SG_PRESETS !== "undefined" && SG_PRESETS.find((x) => x.n === req.preset);
+  const know = await api.post("/api/arrange/understand", { prompt: req.prompt || "", preset: req.preset || null }).catch(() => ({}));
+  const body = { task: "text2music", instrumental: true, lyrics: "", title: "", prompt: [p && p.p ? p.p[0] : "", know.genre || "", req.prompt || ""].filter(Boolean).join(", ") || "instrumental music",
+    duration: Math.max(15, Math.min(285, Math.round(req.seconds || know.seconds || req.default_seconds || 120))), bpm: req.bpm || know.bpm || null, key: req.key || know.key || null, steps: req.quality === "ultimate" ? 20 : req.quality === "fast" ? 8 : 12,
+    seed: req.seed ?? Math.floor(Math.random() * 1e9), analyze: false, enrich: !!o.plan_ready, tier: (typeof sgTierPick === "function" && sgTierPick()) || (o.device && o.device.recommended) || "eco" };
+  const step = (a, b) => (f, j) => { if (j && j.status === "cancelled") throw new Error(tr("Створення скасовано.")); show(a + b * f, tr("Модуль складає чернетку…")); };
+  const r = await sgJob("/api/song/generate", body, step(0.02, 0.48), (id) => { HMJ.job = id; });
+  return sgConvert(r, (f, t) => show(0.5 + 0.48 * f, t), (id) => { HMJ.job = id; });
+}
 async function homeRunArrange(req, url = "/api/arrange/generate") {
   if (HMJ.job) return toast(tr("Композиція вже створюється."), true);
-  if (req.composer && typeof coaEnsure === "function" && !(await coaEnsure())) return;
+  const song = req.composer === "song";
+  const t0 = performance.now();
+  if (!song && req.composer && typeof coaEnsure === "function" && !(await coaEnsure())) return;
   const box = $("#hm-run"), bar = box && box.querySelector(".hm-bar i"), txt = $("#hm-run-t");
   const show = (f, t) => { if (!box) return; box.hidden = false; bar.style.width = Math.round(Math.max(0.03, f) * 100) + "%"; txt.textContent = tr(t || "Створюю…"); };
   HMJ.stop = false;
   show(0.02, "Створюю композицію…");
   $$("[data-k='inst-go'],[data-k='surprise']").forEach((b) => b.disabled = true);
   try {
-    const r = await api.post(url, req);
-    if (r.error) throw new Error(r.error);
-    HMJ.job = r.job;
-    let j;
-    for (;;) {
-      await new Promise((x) => setTimeout(x, 300));
-      j = await api.get(`/api/process/${r.job}`);
-      show(j.progress || 0, j.stage);
-      if (j.status === "done") break;
-      if (j.status === "cancelled") { toast(tr("Створення скасовано.")); return; }
-      if (j.status === "error") throw new Error(j.error || tr("Не вдалося."));
+    let p;
+    if (song) {
+      HMJ.job = "song";
+      p = await homeFromSong(req, show);
+    } else {
+      const body = { ...req, auto_balance: false };
+      if (!body.composer && body.quality === "ultimate" && typeof coaReady === "function") {
+        const c = await coaReady().catch(() => null);
+        if (c && c.ready) body.composer = "best";
+      }
+      const r = await api.post(url, body);
+      if (r.error) throw new Error(r.error);
+      HMJ.job = r.job;
+      let j;
+      for (;;) {
+        await new Promise((x) => setTimeout(x, 300));
+        j = await api.get(`/api/process/${r.job}`);
+        show(0.45 * (j.progress || 0), j.stage);
+        if (j.status === "done") break;
+        if (j.status === "cancelled") { toast(tr("Створення скасовано.")); return; }
+        if (j.status === "error") throw new Error(j.error || tr("Не вдалося."));
+      }
+      p = j.result.projects[0];
     }
-    const p = j.result.projects[0];
     const prev = HMJ.last;
     HMJ.last = { req, pid: p.pid, title: p.title, info: p, prev: prev && prev.req === req ? prev.pid : null };
     if (typeof ARP !== "undefined") ARP.vox = !!(req.vox || (!req.pid && (UIP.hmInst || {}).vox));
@@ -239,26 +345,37 @@ async function homeRunArrange(req, url = "/api/arrange/generate") {
     const miss = (p.fallbacks || []).filter((x) => /не завантажено|не вдалося підготувати/.test(x));
     if (miss.length) toast(miss.map(tr).join(" "), true);
     if (typeof postCreateBar === "function") postCreateBar();
+    if (!song && url === "/api/arrange/generate") {
+      const k = req.quality || "studio", sec = (performance.now() - t0) / 1000, was = (UIP.hmTime || {})[k];
+      UIP.hmTime = { ...(UIP.hmTime || {}), [k]: Math.round(was ? 0.5 * was + 0.5 * sec : sec) };
+      saveUI();
+    }
   } catch (e) {
     toast(e.message, true);
   } finally {
     HMJ.job = null;
     if (box) box.hidden = true;
+    const md = $("#hm-modes");
+    if (md) md.innerHTML = homeModesHtml();
     $$("[data-k='inst-go'],[data-k='surprise']").forEach((b) => b.disabled = false);
   }
 }
+function homeTitle(text) {
+  const t = String(text || "").split(/[,.;\n]/).map((x) => x.trim()).find((x) => x && !/^\d/.test(x)) || "";
+  return t.length > 2 ? (t[0].toUpperCase() + t.slice(1)).slice(0, 48).trim() : "";
+}
 function homeInstReq() {
   const st = UIP.hmInst || {};
-  const req = { preset: st.genre || null, prompt: st.mood || "", seconds: st.dur || 120, quality: UIP.arrQuality || "studio", variants: 1, sound: "best", taste: true, history: true };
+  const req = { preset: st.genre || null, prompt: homePrompt(st), default_seconds: 120, quality: homeMode(), variants: 1, sound: "best", taste: true, history: true };
+  if (st.dur) req.seconds = st.dur;
   if (st.voice) req.voice = st.voice;
   if (st.who) req.composer = st.who;
-  if (homeLevel() === "pro") {
-    if (+st.bpm >= 40 && +st.bpm <= 220) req.bpm = +st.bpm;
-    if (st.key) req.key = st.key;
-    if (st.seed !== "" && st.seed != null && isFinite(+st.seed)) req.seed = Math.max(0, Math.floor(+st.seed));
-  }
-  if (!req.preset && !req.prompt) Object.assign(req, { surprise: true, preset: null });
-  if (!req.preset && req.prompt) req.surprise = true;
+  if (+st.bpm >= 40 && +st.bpm <= 220) req.bpm = +st.bpm;
+  if (st.key) req.key = st.key;
+  if (st.seed !== "" && st.seed != null && isFinite(+st.seed)) req.seed = Math.max(0, Math.floor(+st.seed));
+  if (!req.preset) req.surprise = true;
+  const name = homeTitle(st.text);
+  if (name) req.title = name;
   return req;
 }
 const HREF = { info: null, pid: null };
@@ -301,7 +418,7 @@ async function homeRefOpen() {
     if (!HREF.info) return;
     m.hidden = true;
     homeRunArrange({ pid: sel.value, genre: gsel.value, keep_tempo: $("#ref-tempo", m).checked, keep_chords: $("#ref-chords", m).checked, keep_key: $("#ref-chords", m).checked,
-      keep_drums: $("#ref-drums", m).checked, keep_bass: $("#ref-bass", m).checked, keep_feel: $("#ref-feel", m).checked, melody: $("#ref-melody", m).checked, quality: UIP.arrQuality || "studio" }, "/api/arrange/reference");
+      keep_drums: $("#ref-drums", m).checked, keep_bass: $("#ref-bass", m).checked, keep_feel: $("#ref-feel", m).checked, melody: $("#ref-melody", m).checked, quality: homeMode() }, "/api/arrange/reference");
   };
   load();
 }
@@ -402,35 +519,34 @@ function homeVoice() {
     if (back) back.onclick = () => { m.hidden = true; };
   }
 }
+function homeBindInst() {
+  const q = $("#hm-q"), adv = $("#hm-adv");
+  q.addEventListener("input", () => { UIP.hmInst = { ...(UIP.hmInst || {}), text: q.value }; homeUnderstandSoon(); });
+  q.addEventListener("blur", () => saveUI());
+  q.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("[data-k='inst-go']").click(); } });
+  adv.addEventListener("toggle", () => { UIP.hmAdv = adv.open; saveUI(); });
+  homeUnderstand();
+}
 function homeBuild() {
   const home = $("#view-home");
   if (!home || $("#hm")) return;
   const sec = document.createElement("section");
   sec.id = "hm";
   sec.className = "hm";
-  sec.innerHTML = `<div class="hm-top">
-      <div class="hm-id"><h1>InkBeat Studio</h1><p class="lead">${escapeHtml(tr("Музична студія на вашому комп'ютері. Працює без інтернету."))}</p></div>
-      <div class="hm-top-act"><button class="btn primary hm-surprise" data-k="surprise" data-hint="${escapeHtml(tr("Жанр, настрій, темп і тональність програма вибере сама. Вийде редагований інструментал"))}">${escapeHtml(tr("Здивуй мене"))}</button><span class="muted small">${escapeHtml(tr("Інструментал одним натиском, без налаштувань"))}</span></div>
-    </div>
-    <div class="hm-restore" id="hm-restore" hidden><span class="hm-restore-text"></span><button class="btn ghost sm" data-k="recovery">${escapeHtml(tr("Центр відновлення"))}</button></div>
-    <div class="hm-grid">
-      <section class="hm-inst" id="hm-inst">${homeInstHtml()}</section>
-      <div class="hm-tasks">
-        <button class="hm-card" data-k="sbuild"><b>${escapeHtml(tr("Пісня з мого тексту"))}</b><span>${escapeHtml(tr("Текст → форма пісні, інструментал і мелодія під ваш голос зі складами під нотами. Далі запис і зведення."))}</span><em>${escapeHtml(tr("Результат: редагований проєкт"))}</em></button>
-        <button class="hm-card" data-k="voice"><b>${escapeHtml(tr("Записати голос"))}</b><span>${escapeHtml(tr("Під свій мінус, новий біт або метроном: запис по фразах, дублі, тренер і автозведення."))}</span><em>${escapeHtml(tr("Потрібен мікрофон"))}</em></button>
-        <button class="hm-card" data-k="analyze"><b>${escapeHtml(tr("Розібрати аудіо"))}</b><span>${escapeHtml(tr("Готова пісня → окремі доріжки, MIDI-ноти, темп, тональність і акорди."))}</span><em>${escapeHtml(tr("Результат: редагований проєкт"))}</em></button>
-        <button class="hm-card" data-k="open"><b>${escapeHtml(tr("Відкрити проєкт"))}</b><span>${escapeHtml(tr("Усі ваші проєкти, пошук і відновлення."))}</span></button>
-        <button class="hm-card" data-k="demo"><b>${escapeHtml(tr("Демопроєкт"))}</b><span>${escapeHtml(tr("Готовий біт, щоб покрутити все самому з підказками."))}</span></button>
-      </div>
-    </div>
-    <div class="hm-more"><span class="muted small">${escapeHtml(tr("Ще"))}:</span>
+  const card = (k, t, d) => `<button class="hm-card" data-k="${k}"><b>${escapeHtml(tr(t))}</b><span>${escapeHtml(tr(d))}</span></button>`;
+  sec.innerHTML = `<div class="hm-restore" id="hm-restore" hidden><span class="hm-restore-text"></span><button class="btn ghost sm" data-k="recovery">${escapeHtml(tr("Центр відновлення"))}</button></div>
+    <section class="hm-inst" id="hm-inst">${homeInstHtml()}</section>
+    <div class="hm-tasks">${card("sbuild", "Пісня з мого тексту", "Ваш текст → музика й мелодія, яку легко заспівати")}${card("voice", "Записати голос", "Під свій мінус, новий біт або метроном")}${card("analyze", "Розібрати пісню", "Готова пісня → окремі доріжки, ноти й акорди")}</div>
+    <div class="hm-recent-wrap"><h3>${escapeHtml(tr("Останні проєкти"))}</h3><div id="hm-recent" class="hm-recent"></div></div>
+    <div class="hm-more">
+      <button class="btn ghost sm" data-k="open">${escapeHtml(tr("Усі проєкти"))}</button>
       <button class="btn ghost sm" data-k="new">${escapeHtml(tr("Порожній проєкт"))}</button>
-      <button class="btn ghost sm" data-k="song" data-hint="${escapeHtml(tr("Модуль створення пісень створює готовий аудіофайл з вокалом. Його не можна редагувати нотами — лише розібрати на доріжки"))}">${escapeHtml(tr("Готовий трек з тексту (аудіо)"))}</button>
+      <button class="btn ghost sm" data-k="demo">${escapeHtml(tr("Демопроєкт"))}</button>
       <button class="btn ghost sm" data-k="pad">${escapeHtml(tr("Лончпад"))}</button>
       <button class="btn ghost sm" data-k="beatbox">${escapeHtml(tr("Бітбокс і лупи"))}</button>
-      <span class="hm-mode"><span class="muted small">${escapeHtml(tr("Режим"))}:</span>${homeLevelPicker()}</span>
-    </div>
-    <div class="hm-recent-wrap"><h3>${escapeHtml(tr("Останні проєкти"))}</h3><div id="hm-recent" class="hm-recent"></div></div>`;
+      <button class="btn ghost sm" data-k="tools">${escapeHtml(tr("Усі інструменти…"))}</button>
+      <label class="hm-simple" data-hint="${escapeHtml(tr("Простий вигляд показує в редакторі лише потрібне й веде кроками: музика → голос → звучання → експорт. Проєкти не змінюються"))}"><input type="checkbox" id="hm-simple"> ${escapeHtml(tr("Простий вигляд редактора"))}</label>
+    </div>`;
   home.insertBefore(sec, home.firstElementChild);
   const back = document.createElement("div");
   back.className = "hm-anback";
@@ -439,12 +555,16 @@ function homeBuild() {
   back.querySelector("[data-k=back]").onclick = homeAnalyzeBack;
   document.body.classList.add("hm-on");
   const inst = $("#hm-inst", sec);
-  inst.addEventListener("change", () => {
+  inst.addEventListener("change", (e) => {
+    if (e.target.id === "hm-q") return;
     const prevGenre = (UIP.hmInst || {}).genre || "";
     UIP.hmInst = { ...(UIP.hmInst || {}), genre: $("#hm-genre", sec).value, dur: +$("#hm-dur", sec).value, bpm: $("#hm-bpm", sec).value, key: $("#hm-key", sec).value, seed: $("#hm-seed", sec).value, vox: !!($("#hm-vox", sec) || {}).checked, voice: ($("#hm-voice", sec) || {}).value || "", who: ($("#hm-who", sec) || {}).value || "" };
     saveUI();
     if (prevGenre !== UIP.hmInst.genre) homeSoundsRefresh();
+    homeUnderstandSoon();
   });
+  homeBindInst();
+  $("#hm-simple", sec).onchange = (e) => setLevel(e.target.checked ? "beginner" : UIP.levelFull || "assisted");
   homeSoundsRefresh();
   sec.addEventListener("contextmenu", (e) => {
     const row = e.target.closest(".hm-proj");
@@ -463,12 +583,25 @@ function homeBuild() {
   sec.addEventListener("click", async (e) => {
     const b = e.target.closest("button");
     if (!b) return;
-    if (b.dataset.lvl) return setLevel(b.dataset.lvl);
+    if (b.dataset.qmode) {
+      UIP.arrQuality = b.dataset.qmode;
+      saveUI();
+      $("#hm-modes", sec).innerHTML = homeModesHtml();
+      return;
+    }
+    if (b.dataset.gchip) {
+      const g = (UIP.hmInst || {}).genre === b.dataset.gchip ? "" : b.dataset.gchip;
+      $("#hm-genre", sec).value = g;
+      UIP.hmInst = { ...(UIP.hmInst || {}), genre: g };
+      saveUI();
+      homeSoundsRefresh();
+      return homeUnderstand();
+    }
     if (b.dataset.mood != null) {
       UIP.hmInst = { ...(UIP.hmInst || {}), mood: b.dataset.mood };
       saveUI();
       $$("[data-mood]", sec).forEach((x) => { x.classList.toggle("on", x === b); x.setAttribute("aria-checked", x === b); });
-      return;
+      return homeUnderstand();
     }
     const k = b.dataset.k, row = b.closest(".hm-proj");
     if (row) {
@@ -495,13 +628,21 @@ function homeBuild() {
       saveUI();
       return homeRenderRecent();
     }
-    if (k === "surprise") return homeRunArrange({ surprise: true, prompt: "", preset: null, seconds: (UIP.hmInst || {}).dur || 120, quality: UIP.arrQuality || "studio", variants: 1, sound: "best", taste: true, history: true });
+    if (k === "surprise") return homeRunArrange({ surprise: true, prompt: "", preset: null, seconds: (UIP.hmInst || {}).dur || 120, quality: homeMode(), variants: 1, sound: "best", taste: true, history: true });
     if (k === "inst-go") return homeRunArrange(homeInstReq());
     if (k === "inst-stop") {
       if (HMJ.job) api.post(`/api/process/${HMJ.job}/cancel`, {}).catch(() => {});
       return;
     }
     if (k === "inst-adv") return homeCreate();
+    if (k === "inst-reset") {
+      UIP.hmInst = { text: $("#hm-q", sec).value };
+      saveUI();
+      inst.innerHTML = homeInstHtml();
+      homeSoundsRefresh();
+      return homeBindInst();
+    }
+    if (k === "tools") return openAllTools();
     if (k === "inst-ref") return homeRefOpen();
     if (k === "inst-learn") return homeLearnOpen();
     if (k === "analyze") return homeAnalyze();
@@ -509,7 +650,6 @@ function homeBuild() {
     if (k === "new") return $("#mode-new").click();
     if (k === "open") return show("projects");
     if (k === "demo") return wizExplore();
-    if (k === "song") return $("#mode-song").click();
     if (k === "sbuild") return openSongBuilder();
     if (k === "pad") return $("#mode-pad").click();
     if (k === "beatbox") return $("#mode-beatbox").click();
@@ -518,23 +658,14 @@ function homeBuild() {
   applyLevel();
   homeRefresh();
 }
-const WELCOME = [
-  ["beginner", "Я тільки починаю", "Покроково: музика → голос → звучання → експорт. На кожному кроці — лише потрібні кнопки й зрозумілі назви."],
-  ["assisted", "Трохи знаю, як роблять музику", "Повний редактор нот, інструментів і міксу з підказками та рекомендаціями."],
-  ["pro", "Я працюю в DAW", "Усі панелі, параметри, маршрутизація, плагіни й гарячі клавіші без підказок."],
-];
-function openWelcome() {
-  const m = wizBox(`<p class="wiz-lead">${escapeHtml(tr("Ласкаво просимо! Виберіть, як вам зручніше працювати — це змінює лише вигляд, не ваші проєкти. Перемкнути можна будь-коли внизу головної сторінки."))}</p>
-    <div class="wl-opts">${WELCOME.map(([k, t, d]) => `<button class="wl-opt" data-wl="${k}"><b>${escapeHtml(tr(t))}</b><span>${escapeHtml(tr(d))}</span></button>`).join("")}</div>
-    <div class="wiz-foot"><button class="btn ghost sm" data-wl="skip">${escapeHtml(tr("Пропустити й почати"))}</button></div>`, false);
-  $$("[data-wl]", m).forEach((b) => b.onclick = () => {
-    const k = b.dataset.wl;
-    m.hidden = true;
-    UIP.wizDone = true;
-    saveUI();
-    if (k !== "skip") setLevel(k, true);
-    if (k === "beginner" && typeof flowStart === "function") flowStart();
-  });
+addEventListener("load", () => { const md = $("#hm-modes"); if (md) md.innerHTML = homeModesHtml(); });
+function firstRun() {
+  if (UIP.wizDone) return;
+  UIP.wizDone = true;
+  if (!UIP.level) setLevel("beginner", true);
+  saveUI();
+  const q = $("#hm-q");
+  if (q) q.focus();
 }
 (function homeInit() {
   homeBuild();

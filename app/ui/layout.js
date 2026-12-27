@@ -271,6 +271,10 @@ const MENUS = {
     ["Про InkBeat", openAbout]
   ]
 };
+function menuItems(k) {
+  const all = MENUS[k]();
+  return typeof menuShort === "function" ? menuShort(k, all) : all;
+}
 (function initMenubar() {
   const bar = document.createElement("nav");
   bar.className = "menubar";
@@ -297,7 +301,7 @@ const MENUS = {
     e.stopPropagation();
     const r = more.getBoundingClientRect();
     menu({ clientX: r.left, clientY: r.bottom + 4 }, hiddenMenus().map((b) => [b.textContent + " ›", () => {
-      const items = MENUS[b.dataset.menu]();
+      const items = menuItems(b.dataset.menu);
       menu({ clientX: r.left, clientY: r.bottom + 4 }, items);
       const m = $("#ctxmenu");
       if (m) m.classList.add("menubar-drop");
@@ -314,7 +318,7 @@ const MENUS = {
   let openName = null;
   const openMenu = (b) => {
     const r = b.getBoundingClientRect();
-    menu({ clientX: r.left, clientY: r.bottom + 4 }, MENUS[b.dataset.menu]());
+    menu({ clientX: r.left, clientY: r.bottom + 4 }, menuItems(b.dataset.menu));
     const m = $("#ctxmenu");
     if (m) m.classList.add("menubar-drop");
     openName = b.dataset.menu;
