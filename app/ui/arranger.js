@@ -518,14 +518,15 @@ function openArrMixRef() {
   };
 }
 
-function arrVocalSpace() {
+function arrVocalSpace(quiet) {
   if (!S.mix || !S.mix.arr) return 0;
   let n = 0;
   for (const t of tracksAll()) {
     const g = (S.mix.gens || []).find((x) => x.id === t.id), role = g && g.arr && g.arr.role, m = mt(t.id);
     if (!m || !role) continue;
-    if (role === "lead") { m.mute = true; n++; continue; }
-    if (["chords", "pad", "arp", "counter"].includes(role) && !(m.fx || []).some((f) => f.type === "eq" && f.preset === "Місце для голосу")) {
+    const thin = role === "lead" && (g.notes || []).length < 1.5 * arrEnd() / S.B.timing.bpb;
+    if (role === "lead" && !thin) { m.mute = true; n++; continue; }
+    if (["lead", "chords", "pad", "arp", "counter"].includes(role) && !(m.fx || []).some((f) => f.type === "eq" && f.preset === "Місце для голосу")) {
       m.fx = m.fx || [];
       m.fx.push(Plugins.newFx("eq", "Місце для голосу"));
       n++;
@@ -536,7 +537,7 @@ function arrVocalSpace() {
     _arrCache.clear(); _tracksKey = "";
     saveMix();
     if (typeof renderHeads === "function") renderHeads();
-    toast(tr("Мінус під вокал: головну мелодію вимкнено, акомпанементу звільнено місце для голосу. Мелодію можна ввімкнути кнопкою M на доріжці."));
+    if (!quiet) toast(tr("Мінус під вокал: головну мелодію вимкнено, акомпанементу звільнено місце для голосу. Мелодію можна ввімкнути кнопкою M на доріжці."));
   }
   return n;
 }

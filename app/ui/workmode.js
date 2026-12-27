@@ -14,7 +14,7 @@ const PERF_SET = {
   balanced: { motion: true, autoCompact: true, arrQuality: "studio", latency: "normal" },
   quality: { motion: true, autoCompact: true, arrQuality: "ultimate", latency: "low" },
 };
-const LEVEL_AUTO = { beginner: "auto", assisted: "suggest", pro: "suggest" };
+const LEVEL_AUTO = { beginner: "auto", assisted: "auto", pro: "suggest" };
 function autoLevel() {
   if (AUTO_LEVELS.some((x) => x[0] === UIP.autoLvl)) return UIP.autoLvl;
   return LEVEL_AUTO[typeof homeLevel === "function" ? homeLevel() : "assisted"] || "suggest";

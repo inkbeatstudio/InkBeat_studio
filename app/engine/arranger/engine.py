@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import random
+import zlib
 import time
 
+from . import beatriff as BR
 from . import contracts as K
 from . import form as F
 from . import genremodel as GM
@@ -254,8 +256,18 @@ def active_roles(spec: dict, prof: dict) -> dict:
                     roles.append(r)
         if prof.get("counter") == "none":
             roles = [r for r in roles if r != "counter"]
+        if _riffy(spec, prof) and s["kind"] in ("intro", "verse", "outro"):
+            roles = [r for r in roles if r != "lead"]
         out[s["id"]] = [r for r in roles if r not in spec["exclude"]]
     return out
+
+
+def _riffy(spec: dict, prof: dict) -> bool:
+    return bool(prof.get("riff")) and not spec.get("no_riff")
+
+
+def want_roles(roles: list[str] | None) -> list[str]:
+    return list(K.ROLES) if roles is None else list(roles)
 
 
 def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] | None = None, seed: int | None = None,
@@ -278,6 +290,9 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
     keep_drums = roles is not None and "drums" not in roles
     drng = random.Random(spec["seed"] ^ 0x5bd1e995) if keep_drums else rng
     groove = mutate(lanes(prof["drums"], spec["bpm"], spec["meter"]["numerator"] if spec["meter"]["denominator"] == 4 and not spec.get("virtual_meter") else 0, spec["seed"]), random.Random(spec["seed"] ^ 0x67726F6F), prof.get("drums"))
+    C.riff_seed = seed if seed is not None and "chords" in want_roles(roles) else spec["seed"]
+    C.reply_seed = seed if seed is not None and "lead" in want_roles(roles) else spec["seed"]
+    C.riff_plucked = BR.plucked(next((t.get("instrument_ref") for t in spec.get("tracks") or [] if t.get("role") == "chords"), None) or _pick_inst(prof, "chords", spec["seed"]))
     C.human_drums = bool(groove.get("human"))
     act = active_roles(spec, prof)
     want = [r for r in K.ROLES if (roles is None or r in roles) and r not in spec["exclude"]]
@@ -307,7 +322,7 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
         if "bass" in here and "bass" in want:
             notes["bass"] += PT.bass(C, s, prof["bass"])
         if "chords" in here and "chords" in want:
-            notes["chords"] += PT.follow_chords(C, s, PT.chords(C, s, prof["chords"]))
+            notes["chords"] += BR.chords(C, s) if _riffy(spec, prof) and C.steps() == 16 else PT.follow_chords(C, s, PT.chords(C, s, prof["chords"]))
         if "pad" in here and "pad" in want:
             notes["pad"] += PT.pad(C, s)
         if "arp" in here and "arp" in want:
@@ -315,7 +330,7 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
         lead_here = []
         if "lead" in here and ("lead" in want or "counter" in want):
             reg = 12 if s["kind"] in ("chorus", "drop") and s.get("index", 1) >= 3 and prof["lead"] not in ("theme",) else 0
-            lead_here = PT.melody(C, s, prof["lead"], lo, hi, memory, 0)
+            lead_here = BR.answer(C, s, lo, hi) if _riffy(spec, prof) and C.steps() == 16 else PT.melody(C, s, prof["lead"], lo, hi, memory, 0)
             if reg and lead_here and max(n[2] for n in lead_here) + 12 <= LIFT_TOP:
                 lead_here = [[a, b, p + 12, v] for a, b, p, v in lead_here]
             if "lead" in want:
@@ -439,9 +454,18 @@ def generate_best(req: dict, pool: list | None = None, candidates: int | None = 
     base = plan(req)["seed"]
     tried, all_ = [], []
     prof = TS.load() if req.get("taste", True) else None
-    for i in range(n):
+    from . import originality as OR
+
+    spare = 3 if n == 1 and req.get("seed") in (None, "") else 0
+    for i in range(n + spare):
         spec = generate(dict(req, seed=(base + i * 104729) & 0x7FFFFFFF))
+        spec["originality"] = OR.check(spec)
+        same = spec["originality"]["matches"]
+        if i and i >= n and not all_[-1][0]["originality"]["matches"]:
+            break
         sc = NV.score(spec, pool or [])
+        if same:
+            sc = dict(sc, total=round(sc["total"] - 0.5, 4))
         tv = TS.score(spec, prof) if prof is not None and n > 1 else None
         if tv is not None:
             sc = dict(sc, total=round(sc["total"] + TS.WEIGHT * tv, 4), taste=tv)
@@ -545,6 +569,8 @@ def generate(req: dict) -> dict:
         overrides.setdefault("lead", _voice(prof, str(voice), spec["seed"]))
     if overrides.get("fx"):
         spec["fx_inst"] = overrides["fx"]
+    if ((req.get("reference") or {}).get("lines") or {}).get("lead"):
+        spec["no_riff"] = True
     parts = compose(spec)
     tracks = []
     for p in parts:
@@ -552,6 +578,12 @@ def generate(req: dict) -> dict:
         if not p["notes"]:
             continue
         inst = dict(overrides.get(r) or _pick_inst(prof, r, spec["seed"]))
+        if r == "perc" and inst.get("engine") == "kit" and not inst.get("pk"):
+            main = overrides.get("drums") or prof["inst"]["drums"]
+            if main.get("engine") == "kit" and main.get("pk"):
+                inst.update({k: main[k] for k in ("pk", "pro") if main.get(k)})
+        if inst.get("engine") == "kit" and "take" not in inst:
+            inst["take"] = zlib.crc32(f"{spec['seed']}:kit".encode()) % 60
         mix = dict(MP.ROLE_MIX[r])
         tid = f"arr_{r}"
         tracks.append({"id": tid, "role": r, "name": K.ROLE_NAMES[r], "color": K.ROLE_COLORS[r], "instrument_ref": inst,
@@ -561,6 +593,8 @@ def generate(req: dict) -> dict:
     spec["tracks"] = tracks
     if prof["arch"] in ("house", "techno"):
         spec["role_targets"] = {"lead": -7.0}
+    if _riffy(spec, prof):
+        spec["role_targets"] = {"chords": -5.0, "lead": -7.5, "pad": -15.0, "counter": -13.0}
     if isinstance(req.get("reference"), dict):
         from . import reference as REF
 

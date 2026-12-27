@@ -95,6 +95,9 @@ def held(d, form, prog, bass, mel):
     return f
 
 
+from app.engine.arranger import novelty as NV
+
+
 def made(genres, n):
     f = defaultdict(Counter)
     for g in genres:
@@ -113,7 +116,7 @@ def made(genres, n):
                 if a != b:
                     f["акорди"][(mode, a, b)] += 1
             mod = sp.get("modulation") or {}
-            for t in sp["tracks"]:
+            for t in [x for x in sp["tracks"] if x["role"] != "lead"] + [{"role": "lead", "notes": NV.main_line(sp)}]:
                 ns = sorted((x["start_tick"], x["pitch"]) for x in t["notes"])
                 if t["role"] == "bass":
                     per = Counter()

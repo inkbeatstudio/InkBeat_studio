@@ -33,11 +33,17 @@ def _notes(spec, role):
     return sorted(((n["start_tick"], n["pitch"], n["duration_tick"]) for n in t["notes"]), key=lambda x: (x[0], -x[1])) if t else []
 
 
+def _main(spec):
+    from app.engine.arranger import novelty as NV
+
+    return sorted(((n["start_tick"], n["pitch"], n["duration_tick"]) for n in NV.main_line(spec)), key=lambda x: (x[0], -x[1]))
+
+
 def _hook(spec):
     sec = next((s for s in spec["sections"] if s["kind"] in ("chorus", "drop")), None)
     if sec is None:
         return None
-    lead = [n for n in _notes(spec, "lead") if sec["start_tick"] <= n[0] < sec["start_tick"] + 4 * spec["meter"]["numerator"] * spec["ppq"]]
+    lead = [n for n in _main(spec) if sec["start_tick"] <= n[0] < sec["start_tick"] + 4 * spec["meter"]["numerator"] * spec["ppq"]]
     mono, last = [], -1
     for n in lead:
         if n[0] != last:

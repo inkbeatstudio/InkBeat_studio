@@ -14,12 +14,26 @@ def history_path() -> Path:
     return Path.home() / ".inkbeat" / "arranger_history.json"
 
 
-def _lead_mono(spec: dict, a: int, b: int) -> list:
+def riff_line(spec: dict) -> list | None:
+    from . import profiles as PR
+
+    if not (PR.PROFILES.get(spec.get("genre")) or {}).get("riff") or spec.get("no_riff"):
+        return None
+    t = next((t for t in spec["tracks"] if t["role"] == "chords"), None)
+    return [n for n in t["notes"] if n["velocity"] >= 65 and n["pitch"] >= 57] if t else None
+
+
+def main_line(spec: dict) -> list:
+    line = riff_line(spec)
+    if line:
+        return line
     t = next((t for t in spec["tracks"] if t["role"] == "lead"), None)
-    if not t:
-        return []
+    return t["notes"] if t else []
+
+
+def _lead_mono(spec: dict, a: int, b: int) -> list:
     out, last = [], -1
-    for n in sorted(t["notes"], key=lambda n: (n["start_tick"], -n["pitch"])):
+    for n in sorted(main_line(spec), key=lambda n: (n["start_tick"], -n["pitch"])):
         if a <= n["start_tick"] < b and n["start_tick"] != last:
             out.append(n)
             last = n["start_tick"]

@@ -191,7 +191,7 @@ async function homeUnderstand() {
   const mark = (id) => $$("[data-gchip]").forEach((b) => b.classList.toggle("on", id === b.dataset.gid));
   homeAdvCount();
   if (!text.trim() && !st.genre) { mark(null); box.textContent = tr("Опишіть своїми словами або натисніть жанр. Вийде готовий проєкт: кожну ноту, інструмент і ефект можна змінити."); return; }
-  const r = await api.post("/api/arrange/understand", { prompt: text, preset: st.genre || null }).catch(() => null);
+  const r = await api.post("/api/arrange/understand", { prompt: text, preset: st.genre || null, soft_preset: !st.pin }).catch(() => null);
   if (seq !== HMU.seq || !r || r.error) return;
   const out = [];
   mark(r.genre_id);
@@ -295,7 +295,7 @@ async function homeFromSong(req, show) {
   const o = await api.get("/api/song/options").catch(() => ({}));
   if (!o.ready) throw new Error(tr("Модуль пісень ще не встановлено. Його можна встановити в «Налаштування» → «Додаткові модулі», або виберіть інше в полі «Хто складає»."));
   const p = typeof SG_PRESETS !== "undefined" && SG_PRESETS.find((x) => x.n === req.preset);
-  const know = await api.post("/api/arrange/understand", { prompt: req.prompt || "", preset: req.preset || null }).catch(() => ({}));
+  const know = await api.post("/api/arrange/understand", { prompt: req.prompt || "", preset: req.preset || null, soft_preset: !!req.soft_preset }).catch(() => ({}));
   const body = { task: "text2music", instrumental: true, lyrics: "", title: "", prompt: [p && p.p ? p.p[0] : "", know.genre || "", req.prompt || ""].filter(Boolean).join(", ") || "instrumental music",
     duration: Math.max(15, Math.min(285, Math.round(req.seconds || know.seconds || req.default_seconds || 120))), bpm: req.bpm || know.bpm || null, key: req.key || know.key || null, steps: req.quality === "ultimate" ? 20 : req.quality === "fast" ? 8 : 12,
     seed: req.seed ?? Math.floor(Math.random() * 1e9), analyze: false, enrich: !!o.plan_ready, tier: (typeof sgTierPick === "function" && sgTierPick()) || (o.device && o.device.recommended) || "eco" };
@@ -354,6 +354,7 @@ async function homeRunArrange(req, url = "/api/arrange/generate") {
       await arrOpen(p.pid, null, null, p.title);
       const miss = (p.fallbacks || []).filter((x) => /не завантажено|не вдалося підготувати/.test(x));
       if (miss.length) toast(miss.map(tr).join(" "), true);
+      if (p.originality && p.originality.matches) toast(tr("У мелодії є фрагмент, схожий на відому пісню. Змініть кілька нот або створіть інший варіант."), true);
       if (typeof postCreateBar === "function") postCreateBar();
     };
     if (PREP.folded && S.view === "project") {
@@ -384,7 +385,7 @@ function homeTitle(text) {
 }
 function homeInstReq() {
   const st = UIP.hmInst || {};
-  const req = { preset: st.genre || null, prompt: homePrompt(st), default_seconds: 120, quality: homeMode(), variants: 1, sound: "best", taste: true, history: true };
+  const req = { preset: st.genre || null, soft_preset: !st.pin, prompt: homePrompt(st), default_seconds: 120, quality: homeMode(), variants: 1, sound: "best", taste: true, history: true };
   if (st.dur) req.seconds = st.dur;
   if (st.voice) req.voice = st.voice;
   if (st.who) req.composer = st.who;
@@ -539,7 +540,7 @@ function homeVoice() {
 }
 function homeBindInst() {
   const q = $("#hm-q"), adv = $("#hm-adv");
-  q.addEventListener("input", () => { UIP.hmInst = { ...(UIP.hmInst || {}), text: q.value }; homeUnderstandSoon(); });
+  q.addEventListener("input", () => { UIP.hmInst = { ...(UIP.hmInst || {}), text: q.value, pin: false }; homeUnderstandSoon(); });
   q.addEventListener("blur", () => saveUI());
   q.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("[data-k='inst-go']").click(); } });
   adv.addEventListener("toggle", () => { UIP.hmAdv = adv.open; saveUI(); });
@@ -576,7 +577,7 @@ function homeBuild() {
   inst.addEventListener("change", (e) => {
     if (e.target.id === "hm-q") return;
     const prevGenre = (UIP.hmInst || {}).genre || "";
-    UIP.hmInst = { ...(UIP.hmInst || {}), genre: $("#hm-genre", sec).value, dur: +$("#hm-dur", sec).value, bpm: $("#hm-bpm", sec).value, key: $("#hm-key", sec).value, seed: $("#hm-seed", sec).value, vox: !!($("#hm-vox", sec) || {}).checked, voice: ($("#hm-voice", sec) || {}).value || "", who: ($("#hm-who", sec) || {}).value || "" };
+    UIP.hmInst = { ...(UIP.hmInst || {}), pin: !!(UIP.hmInst || {}).pin || $("#hm-genre", sec).value !== ((UIP.hmInst || {}).genre || ""), genre: $("#hm-genre", sec).value, dur: +$("#hm-dur", sec).value, bpm: $("#hm-bpm", sec).value, key: $("#hm-key", sec).value, seed: $("#hm-seed", sec).value, vox: !!($("#hm-vox", sec) || {}).checked, voice: ($("#hm-voice", sec) || {}).value || "", who: ($("#hm-who", sec) || {}).value || "" };
     saveUI();
     if (prevGenre !== UIP.hmInst.genre) homeSoundsRefresh();
     homeUnderstandSoon();
@@ -610,7 +611,7 @@ function homeBuild() {
     if (b.dataset.gchip) {
       const g = (UIP.hmInst || {}).genre === b.dataset.gchip ? "" : b.dataset.gchip;
       $("#hm-genre", sec).value = g;
-      UIP.hmInst = { ...(UIP.hmInst || {}), genre: g };
+      UIP.hmInst = { ...(UIP.hmInst || {}), genre: g, pin: !!g };
       saveUI();
       homeSoundsRefresh();
       return homeUnderstand();

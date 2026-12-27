@@ -2108,6 +2108,11 @@ def _arr_req(data: dict) -> dict:
     for k in ("prompt", "title", "preset", "key"):
         if k in req:
             req[k] = str(req[k])[:600]
+    if data.get("soft_preset") and req.get("preset"):
+        from .engine.arranger import profiles as APR
+
+        if APR.has_genre(req.get("prompt")):
+            req.pop("preset")
     return req
 
 
@@ -2152,7 +2157,8 @@ def arrange_understand():
     text = str(data.get("prompt") or "")[:600]
     known = PR.has_genre(text)
     out = PP.parse(text)
-    pid = PR.match(text, str(data.get("preset") or "") or None) if known or data.get("preset") else None
+    preset = None if known and data.get("soft_preset") else str(data.get("preset") or "") or None
+    pid = PR.match(text, preset) if known or preset else None
     out["genre"] = PR.PROFILES[pid]["name"] if pid else None
     out["genre_id"] = pid
     return jsonify(out)
@@ -2208,6 +2214,9 @@ def arrange_generate():
                     say = lambda f, b=base, p=pre: progress(b + (0.02 + 0.13 * f) / n, p + "Модуль пише мелодію й бас, програма розставляє партії…")
                     say(0.0)
                     spec["cowrite"] = CW.write(spec, module, say, better=composer == "best")
+                    from .engine.arranger import originality as OR
+
+                    spec["originality"] = OR.check(spec)
                 sigs.append(spec["signature"])
                 progress(base + 0.15 / n, pre + "Партії готові, перевіряю ноти…")
                 if data.get("auto_balance") is False:
@@ -2219,7 +2228,7 @@ def arrange_generate():
                 res = AD.commit(spec, lambda f, m=None: progress(base + (0.25 + 0.75 * f) / n, pre + (m or "")))
                 sel = spec.get("selection") or {}
                 res.update(title=spec["title"], seed=spec["seed"], genre=spec["genre_name"], bpm=spec["bpm"], key=spec["key"]["name"], seconds=spec["actual_seconds"],
-                           candidates=len(sel.get("candidates") or []), hook=sel.get("hook"), novelty=sel.get("novelty"), heard=len(sel.get("audio") or []), cowrite=(spec.get("cowrite") or {}).get("parts"))
+                           candidates=len(sel.get("candidates") or []), hook=sel.get("hook"), novelty=sel.get("novelty"), heard=len(sel.get("audio") or []), cowrite=(spec.get("cowrite") or {}).get("parts"), originality=spec.get("originality"))
                 out.append(res)
             if use_hist:
                 NV.remember(sigs)
@@ -2233,6 +2242,15 @@ def arrange_generate():
             ARR_LOCK.release()
 
     return _bg(run)
+
+
+@app.post("/api/arrange/originality")
+def arrange_originality():
+    from .engine.arranger import originality as OR
+
+    data = request.get_json(force=True, silent=True) or {}
+    lines = [[[float(n[0]), int(n[1])] for n in x[:20000] if isinstance(n, list) and len(n) >= 2] for x in (data.get("lines") or [])[:60] if isinstance(x, list)]
+    return jsonify({"matches": [OR.matches(x) for x in lines], "songs": OR.index()[1]})
 
 
 @app.get("/api/doctor/refs")
@@ -2284,6 +2302,15 @@ def arrange_reference():
             if data.get("voice"):
                 req["voice"] = str(data["voice"])[:20]
             req["reference"]["title"] = ref["title"]
+            if data.get("exact"):
+                from .engine.arranger import soundmatch as SM
+
+                progress(0.04, "Добираю чисті звуки, схожі на звуки пісні…")
+                try:
+                    found = SM.from_project(pid)
+                    req["instruments"] = {**SM.instruments(found, req["profile"], req.pop("lead_kind", None)), **(req.get("instruments") or {})}
+                except Exception:
+                    pass
             AR.plan(req)
             pool = NV.load()
             progress(0.05, "Пишу нові партії за планом зразка…")
@@ -2295,6 +2322,9 @@ def arrange_reference():
                     spec["provenance"]["fallbacks"] = list(spec["provenance"].get("fallbacks") or []) + got
             res = AD.commit(spec, lambda f, m=None: progress(0.25 + 0.75 * f, m or ""))
             NV.remember([spec["signature"]])
+            from .engine.arranger import originality as OR
+
+            res["originality"] = OR.check(spec)
             res.update(title=spec["title"], seed=spec["seed"], genre=spec["genre_name"], bpm=spec["bpm"], key=spec["key"]["name"], seconds=spec["actual_seconds"], exact=spec.get("exact"))
             progress(1.0, "Готово")
             return {"projects": [res]}

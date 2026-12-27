@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import re
 import json
 import os
 import shutil
@@ -84,7 +85,10 @@ SECTION = {48: [("vsco_strings", "vc_sus", 0, 52), ("vsco_strings", "vla_sus", 5
 ROLE_PACKS = {(48, "arp"): [("vsco_strings", "vln_spic")], (49, "arp"): [("vsco_strings", "vln_spic")]}
 KIT_PACKS = {0: [("virtuosity", "basic"), ("bigrusty", "basic")], 16: [("bigrusty", "basic"), ("virtuosity", "basic")],
              40: [("swirly", "basic")], 8: [("virtuosity", "basic")], 32: [("virtuosity", "basic")]}
-PK_PACKS = {"boombap": [("gogodze", "kit")], "lofi": [("gogodze", "kit")]}
+PK_PACKS = {}
+PRO_KITS = {"trap": ("trap", 6), "drill": ("drill", 4), "phonk": ("phonk", 3), "rnb": ("rnb", 4), "pop": ("pop", 4), "house": ("house", 5), "techno": ("techno", 3),
+            "dnb": ("dnb", 3), "synthwave": ("synthwave", 4), "boombap": ("boombap", 4), "lofi": ("boombap", 4), "reggaeton": ("reggaeton", 3), "afrobeat": ("afrobeat", 3),
+            "amapiano": ("afrobeat", 3), "etno": ("pop", 4)}
 DRUM_GROUPS = [[35, 36], [38, 40, 37], [42, 44], [46, 42], [41, 43, 45, 47, 48, 50], [49, 57, 52, 55], [51, 59, 53], [39, 37, 38], [54, 70, 69], [56, 75]]
 AMP = {29: [["eq", "Гітара: перед підсилювачем"], ["drive", "Гітара: овердрайв"], ["eq", "Гітарний кабінет"]],
        30: [["eq", "Гітара: перед підсилювачем"], ["drive", "Гітара: дисторшн"], ["eq", "Гітарний кабінет"]]}
@@ -221,6 +225,10 @@ def resolve_instrument(pdir: Path, ref: dict, role: str, reasons: list, quality:
             return {"type": "synth", "preset": name, "params": None}, ROLE_PROGRAM.get(role, 0)
     if eng == "kit":
         pk = ref.get("pk")
+        if pk in PRO_KITS or ref.get("pro"):
+            hk = genre_kit(pk, str(ref["pro"]) if ref.get("pro") else int(ref.get("take") or 0))
+            if hk:
+                return hk, 0
         if pk and _pk_ready(pk):
             if recorded_kit and quality != "light":
                 try:
@@ -301,7 +309,46 @@ def _zone(fid: str, note: int, k: int, n: int, **kw) -> dict:
     return z
 
 
-def genre_kit(pk: str) -> dict | None:
+def pro_kit(pk: str, take=0) -> tuple[str, list]:
+    from .. import content as CT
+
+    if isinstance(take, str):
+        kid = take
+    elif pk in PRO_KITS:
+        fam, n = PRO_KITS[pk]
+        kid = f"{fam}{int(take or 0) % n + 1}"
+    else:
+        return "", []
+    try:
+        try:
+            return kid, CT.pack_zones("prokits", kid)["zones"]
+        except ValueError:
+            CT.install("prokits", only=[kid])
+            return kid, CT.pack_zones("prokits", kid)["zones"]
+    except Exception:
+        return "", []
+
+
+def genre_kit(pk: str, take=0) -> dict | None:
+    base = _genre_kit(pk)
+    kid, pro = pro_kit(pk, take)
+    if not pro:
+        return base
+    have = {z["lo"] for z in pro}
+    zones = [dict(z) for z in pro] + [z for z in (base or {}).get("zones") or [] if z["lo"] not in have]
+    if base is None:
+        zones = _drum_fill(zones)
+    for z in zones:
+        if z["lo"] == z["hi"] == 46:
+            z.update(choke=True, r=0.06)
+    from .. import genrebank as GB
+
+    name = (GB.BY_ID.get(pk) or {}).get("name") or pk
+    return {"type": "multi", "name": f"{name} · набір бітмейкера {re.sub(r"[^0-9]", "", kid)}", "zones": zones, "drums": True,
+            "src": {"kind": "genrekit", "pk": pk, "kit": kid, "live": ((base or {}).get("src") or {}).get("live") or []}, "params": dict(MULTI_PARAMS)}
+
+
+def _genre_kit(pk: str) -> dict | None:
     from .. import genrebank as GB, soundbank as SB
 
     items = [i for i in SB._read_index(GB.pack_id(pk)) if i.get("kind") != "loop" and i.get("role")]

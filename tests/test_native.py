@@ -212,7 +212,10 @@ def test_audio_scoring_picks_candidate(tmp_path, monkeypatch):
     from app.engine.arranger import audio_score as AS
 
     spec = AR.generate({"preset": "Трап", "seconds": 30, "seed": 4})
-    plan, _ = AS.plan_from_spec(spec, tmp_path)
+    main = next(t for t in AS.plan_from_spec(spec, tmp_path)[0]["tracks"] if t["id"] == "arr_drums")
+    assert main["inst"]["type"] == "multi" and {36, 38, 42} <= {z["lo"] for z in main["inst"]["zones"]}
+    synth = AR.generate({"preset": "Трап", "seconds": 30, "seed": 4, "instruments": {"drums": {"engine": "kit", "kit": "trap"}}})
+    plan, _ = AS.plan_from_spec(synth, tmp_path)
     drums = next(t for t in plan["tracks"] if t["inst"]["type"] == "drums")
     assert drums["inst"]["kit"] in ("808", "acoustic") or drums.get("voices")
     assert all(t["inst"].get("params") for t in plan["tracks"] if t["inst"]["type"] == "synth")

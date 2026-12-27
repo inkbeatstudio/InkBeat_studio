@@ -496,7 +496,7 @@ POP909 Dataset
 Source: https://github.com/music-x-lab/POP909-Dataset
 Copyright (c) 2020 Music X Lab
 License: MIT
-InkBeat Studio uses statistics derived from this dataset (file app/engine/data/pop_model.json): probabilities of rhythms and melodic steps, frequencies of chord progressions, and two-bar piano accompaniment patterns stored as chord degrees with timing and velocity. No melodies are included.
+InkBeat Studio uses statistics derived from this dataset (file app/engine/data/pop_model.json): probabilities of rhythms and melodic steps, frequencies of chord progressions, and two-bar piano accompaniment patterns stored as chord degrees with timing and velocity. File app/engine/data/melody_index.bin holds one-way hashes of short melody fragments, used only to warn about accidental matches. No melodies are included.
 
 MIT License
 
@@ -536,6 +536,9 @@ Used in app/engine/data/loop_grooves.json: hit positions and velocities detected
 
 NRG-CP, https://zenodo.org/records/15304989
 Used in app/engine/data/edm_model.json: two-bar rhythms of chords and bass, grouped and filtered.
+
+HH-TRP, EDM-HSE, EDM-TECH, RTRO-DRM, EDM-TR8, Lo-Fi Drums Dataset, POP-ROK (addresses above)
+Used in app/content/kits: single drum hits cut out of the loops. Changes: isolated, trimmed, faded, levelled, partly converted to mono and saved as FLAC.
 
 SYN-SE1, https://zenodo.org/records/13993751
 Used in app/content/analog: recordings of five presets of a Studio Electronics SE-1 synthesizer. Changes: every second note kept, converted to mono, trimmed, levelled and saved as FLAC.

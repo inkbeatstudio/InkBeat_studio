@@ -904,7 +904,7 @@ async function sgSplitDrums(t) {
 (function sgMenus() {
   const tools = MENUS["Інструменти"];
   MENUS["Інструменти"] = () => tools().concat([null, ["Модуль пісень: кавер, наспів, вокал…", () => openSongStudio({ task: "cover" })],
-    ["Акомпанемент до мелодії…", needProject(openAccomp)], ["Відшліфована версія…", needProject(openPolish)], ["Автозведення вокалу", needProject(vocalAutoMix)], ["Порадник продюсера…", needProject(openProducer)], ["Жанр, настрій та інструменти…", needProject(openTagger)], ["Пошук звуків за описом…", () => openSoundSearch()]]);
+    ["Акомпанемент до мелодії…", needProject(openAccomp)], ["Відшліфована версія…", needProject(openPolish)], ["Автозведення вокалу", needProject(vocalAutoMix)], ["Перевірити на збіги з відомими мелодіями", needProject(checkOriginal)], ["Порадник продюсера…", needProject(openProducer)], ["Жанр, настрій та інструменти…", needProject(openTagger)], ["Пошук звуків за описом…", () => openSoundSearch()]]);
   const file = MENUS["Файл"];
   MENUS["Файл"] = () => { const a = file(); a.splice(1, 0, ["Створити музику…", () => homeFocus()]); return a; };
   const b = document.getElementById("mode-song");

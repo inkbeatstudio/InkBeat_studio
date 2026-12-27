@@ -358,3 +358,15 @@ for _p in PROFILES.values():
 for _g, _v in {"ethno": [gm(46, 0, "Harp"), gm(24, 0, "Nylon Guitar"), syn("Аналогові струнні")], "dance_pop": [syn("Акорд-стаб"), gm(0, 0, "Grand Piano"), syn("Полісинт 80-х")],
                "afrohouse": [gm(12, 0, "Marimba"), gm(4, 0, "Tine Electric Piano"), syn("Хаус-орган")]}.items():
     PROFILES[_g]["alts"]["chords"] = _v
+RIFF_KEYS = {
+    "trap": [PIANO, CLEAN, NYLON, PIANO, gm(4, 0, "Tine Electric Piano")],
+    "drill": [PIANO, gm(45, 0, "Pizzicato Strings"), CLEAN, PIANO],
+    "emorap": [CLEAN, gm(25, 0, "Steel Guitar"), NYLON, PIANO],
+    "lounge_rap": [NYLON, PIANO, CLEAN],
+    "ua_rap": [PIANO, NYLON, CLEAN, gm(4, 0, "Tine Electric Piano")],
+    "boombap": [PIANO, gm(4, 0, "Tine Electric Piano"), JAZZ],
+}
+for _g, _v in RIFF_KEYS.items():
+    PROFILES[_g]["riff"] = True
+    PROFILES[_g]["alts"]["chords"] = copy.deepcopy(_v)
+    PROFILES[_g]["inst"]["chords"] = copy.deepcopy(_v[0])

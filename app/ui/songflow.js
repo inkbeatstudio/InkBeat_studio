@@ -101,6 +101,23 @@ async function postCompare(el, last) {
   if (was) play();
   document.body.appendChild(el);
 }
+async function checkOriginal() {
+  const list = [];
+  for (const t of tracksAll()) {
+    const g = (S.mix.gens || []).find((x) => x.id === t.id), role = g && g.arr && g.arr.role;
+    if (mt(t.id).mute || /drums|perc|fx|pad|bass/.test(role || "") || t.kind === "drums" || t.kind === "bass") continue;
+    const top = {};
+    for (const n of typeof arranged === "function" ? arranged(t) : t.notes || []) if (top[n[0]] == null || n[2] > top[n[0]]) top[n[0]] = n[2];
+    const line = Object.entries(top).map(([a, p]) => [+a, p]);
+    if (line.length > 8) list.push([t, line]);
+  }
+  if (!list.length) return toast(tr("У проєкті немає мелодій, які можна перевірити."), true);
+  const r = await api.post("/api/arrange/originality", { lines: list.map((x) => x[1]) });
+  if (r.error) return toast(r.error, true);
+  const bad = list.filter((_, i) => r.matches[i] > 0).map((x) => tr(x[0].name));
+  if (bad.length) toast(`${tr("Є фрагменти, схожі на відомі мелодії")}: ${bad.join(", ")}. ${tr("Змініть кілька нот або створіть інший варіант цієї партії.")}`, true);
+  else toast(`${tr("Збігів не знайдено. Порівняно з відомими мелодіями")}: ${r.songs}. ${tr("Це допоміжна перевірка, вона не охоплює всіх пісень світу.")}`);
+}
 function postCreateBar() {
   let el = $("#pc-bar");
   if (el) el.remove();
@@ -132,6 +149,7 @@ function postCreateBar() {
       if (last.prev) items.push([tr(S.pid === last.pid ? "Порівняти з попереднім" : "Повернутися до нового"), () => postCompare(el, last)]);
       if (typeof coaImproveMelody === "function" && typeof coaLeadAndChorus === "function" && coaLeadAndChorus()) items.push([tr("Нова мелодія приспіву"), () => coaImproveMelody(b)]);
       items.push([tr("Переписати партії…"), () => { const x = MENUS["Інструменти"]().find((i) => i && menuName(i) === "Переписати партії"); if (x) x[1](); }]);
+      items.push([tr("Перевірити на збіги з відомими мелодіями"), () => checkOriginal().catch((x) => toast(x.message, true))]);
       items.push([tr("Прослухати й покращити…"), () => openDoctor()]);
       items.push([tr("Експортувати"), () => $("#export-btn").click()]);
       if (typeof proStats === "function" && proStats()) items.push(null, [proStats(), () => {}]);

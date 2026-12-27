@@ -397,6 +397,7 @@ def request(ref: dict, genre: str | None = None, seed: int | None = None, keep_c
                         "levels": ref.get("levels") if keep_feel else None}
     if exact:
         req["reference"]["lines"] = {r: [[n[0] * f, n[1] * f, n[2], n[3]] for n in (ref.get("lines") or {}).get(r) or []] for r in ("lead", "bass")}
+        req["lead_kind"] = (ref.get("lines") or {}).get("lead_kind")
     return req
 
 
