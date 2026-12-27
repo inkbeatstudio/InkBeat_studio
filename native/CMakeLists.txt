@@ -25,7 +25,7 @@ endif()
 if(MSVC)
   target_compile_options(inkbeat_core PRIVATE /W4 /fp:precise)
 else()
-  target_compile_options(inkbeat_core PRIVATE -Wall -Wextra -Wno-unused-parameter)
+  target_compile_options(inkbeat_core PRIVATE -Wall -Wextra -Wno-unused-parameter -ffp-contract=off)
 endif()
 
 add_executable(inkbeat-render tools/render_main.cpp)
