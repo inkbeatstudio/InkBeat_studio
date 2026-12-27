@@ -995,8 +995,9 @@ function makePeaks(buf) {
   if (g > 0) for (let i = 0; i < out.length; i++) out[i] = Math.sqrt(out[i] / g);
   return { rate, data: out };
 }
-async function loadInstrumentBuffers(ctx) {
-  const A = ensureCtx();
+const IBW = new WeakMap();
+async function loadInstrumentBuffers(ctx, onStep) {
+  const A = ensureCtx(), store = A.ibuf;
   ctx = ctx || A.ctx;
   const need = [];
   const kit = await loadKitSilent();
@@ -1019,12 +1020,20 @@ async function loadInstrumentBuffers(ctx) {
       if (pd && pd.sample && /^(lib|sb):/.test(String(pd.sample)) && !A.ibuf.has("drum:" + g + ":" + pd.sample)) need.push(["drum:" + g + ":" + pd.sample, `/api/project/${S.pid}/sample?f=${encodeURIComponent(pd.sample)}`]);
     }
   }
+  if (!IBW.has(store)) IBW.set(store, new Map());
+  const wait = IBW.get(store);
+  let done = 0;
+  if (onStep) onStep(0, need.length);
   await Promise.all(need.map(async ([k, url, alias]) => {
     try {
-      const b = await fetchBuffer(ctx, url);
-      A.ibuf.set(k, b);
-      if (alias) A.ibuf.set(alias, b);
+      if (!wait.has(k)) wait.set(k, fetchBuffer(ctx, url));
+      const b = await wait.get(k);
+      store.set(k, b);
+      if (alias) store.set(alias, b);
     } catch (e) {
+    } finally {
+      wait.delete(k);
+      if (onStep) onStep(++done, need.length);
     }
   }));
 }
@@ -1122,9 +1131,8 @@ function scheduleClips(ctx, t, buf, dest, P0, when0, sources, clips) {
 }
 function play() {
   if (!S.B) return;
-  if (typeof ARP !== "undefined" && ARP.busy) {
-    ARP.play = true;
-    toast(tr("Ще доводжу звучання. Пісня заграє з початку, щойно все буде готово."));
+  if (typeof PREP !== "undefined" && PREP.on && !PREP.folded) {
+    PREP.play = true;
     return;
   }
   const A = ensureCtx();

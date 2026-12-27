@@ -109,9 +109,12 @@ function ldVeil(title, sub) {
 (function ldProject() {
   const base = openProject;
   openProject = async function(pid) {
-    const close = ldVeil("Відкриваю проєкт…", "Завантажую доріжки, ноти й налаштування мікшера. Великі проєкти відкриваються кілька секунд.");
+    const quiet = typeof PREP !== "undefined" && PREP.on && !PREP.folded;
+    const close = quiet ? () => {} : ldVeil("Відкриваю проєкт…", "Завантажую доріжки, ноти й налаштування мікшера. Великі проєкти відкриваються кілька секунд.");
     try {
-      return await base.apply(this, arguments);
+      const r = await base.apply(this, arguments);
+      if (!quiet && typeof prepSounds === "function") prepSounds(pid);
+      return r;
     } catch (e) {
       toast(tr("Не вдалося відкрити проєкт") + (e && e.message ? ": " + e.message : ""), true);
       throw e;

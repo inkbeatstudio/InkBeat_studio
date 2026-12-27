@@ -132,7 +132,7 @@ const HM_DUR = [[60, "1 хв"], [90, "1,5 хв"], [120, "2 хв"], [180, "3 хв
 const HM_MODES = [
   ["fast", "Швидко", "Одна композиція й коротка перевірка звуку. Для слабкого комп'ютера або щоб швидко знайти ідею"],
   ["studio", "Збалансовано", "10 варіантів, найкращі порівнюються за звуком, далі повна перевірка міксу"],
-  ["ultimate", "Найкраще", "24 варіанти, найкращі прослуховуються повністю, далі повна перевірка міксу. Якщо встановлено нотний модуль, мелодію й бас також пише він, а програма лишає кращий варіант"],
+  ["ultimate", "Найкраще", "24 варіанти, найкращі прослуховуються в повній якості, далі повна перевірка міксу. Якщо встановлено нотний модуль, мелодію й бас також пише він, а програма лишає кращий варіант"],
 ];
 const HM_CHIPS = [["Трап", "Трап", "trap"], ["Поп", "Український поп-хіт", "ua_pop"], ["Лоу-фай", "Лоу-фай хіп-хоп", "lofi"], ["Рок", "Рок", "rock"], ["Хаус", "Клубний хаус", "house"], ["Балада", "ballad", "ballad"], ["Фонк", "Фонк", "phonk"], ["Драм-енд-бейс", "Драм-енд-бейс", "dnb"], ["Оркестр", "Кіно і трейлер", "cinematic"], ["Етно", "Етно-електроніка", "ethno"]];
 const HM_IDEAS = ["сумний трап зі скрипкою, 2 хвилини", "спокійний лоу-фай для навчання, фортепіано", "енергійний рок із гітарами, 140 BPM", "романтична балада на фортепіано", "темний фонк, 1 хвилина", "епічна музика для відео про гори", "літній хаус для вечірки", "український поп, весело й швидко"];
@@ -309,7 +309,16 @@ async function homeRunArrange(req, url = "/api/arrange/generate") {
   const t0 = performance.now();
   if (!song && req.composer && typeof coaEnsure === "function" && !(await coaEnsure())) return;
   const box = $("#hm-run"), bar = box && box.querySelector(".hm-bar i"), txt = $("#hm-run-t");
-  const show = (f, t) => { if (!box) return; box.hidden = false; bar.style.width = Math.round(Math.max(0.03, f) * 100) + "%"; txt.textContent = tr(t || "Створюю…"); };
+  const show = (f, t) => {
+    prepStep("compose", f, t || "Створюю…");
+    if (!box) return;
+    box.hidden = false;
+    bar.style.width = Math.round(Math.max(0.03, f) * 100) + "%";
+    txt.textContent = tr(t || "Створюю…");
+  };
+  const mode = req.quality || "studio";
+  prepOpen({ name: req.title || "", eta: !song && url === "/api/arrange/generate" ? (UIP.hmTime || {})[mode] || 0 : 0, stages: song ? PREP_STAGES.map((x) => x[0] === "compose" ? [x[0], x[1], 300] : x) : PREP_STAGES,
+    stop: () => { if (HMJ.job && HMJ.job !== "song") api.post(`/api/process/${HMJ.job}/cancel`, {}).catch(() => {}); } });
   HMJ.stop = false;
   show(0.02, "Створюю композицію…");
   $$("[data-k='inst-go'],[data-k='surprise']").forEach((b) => b.disabled = true);
@@ -331,22 +340,30 @@ async function homeRunArrange(req, url = "/api/arrange/generate") {
       for (;;) {
         await new Promise((x) => setTimeout(x, 300));
         j = await api.get(`/api/process/${r.job}`);
-        show(0.45 * (j.progress || 0), j.stage);
+        show(j.progress || 0, j.stage);
         if (j.status === "done") break;
         if (j.status === "cancelled") { toast(tr("Створення скасовано.")); return; }
         if (j.status === "error") throw new Error(j.error || tr("Не вдалося."));
       }
       p = j.result.projects[0];
     }
-    const prev = HMJ.last;
-    HMJ.last = { req, pid: p.pid, title: p.title, info: p, prev: prev && prev.req === req ? prev.pid : null };
-    if (typeof ARP !== "undefined") ARP.vox = !!(req.vox || (!req.pid && (UIP.hmInst || {}).vox));
-    await arrOpen(p.pid, null, null);
-    const miss = (p.fallbacks || []).filter((x) => /не завантажено|не вдалося підготувати/.test(x));
-    if (miss.length) toast(miss.map(tr).join(" "), true);
-    if (typeof postCreateBar === "function") postCreateBar();
+    const finish = async () => {
+      const prev = HMJ.last;
+      HMJ.last = { req, pid: p.pid, title: p.title, info: p, prev: prev && prev.req === req ? prev.pid : null };
+      ARP.vox = !!(req.vox || (!req.pid && (UIP.hmInst || {}).vox));
+      await arrOpen(p.pid, null, null, p.title);
+      const miss = (p.fallbacks || []).filter((x) => /не завантажено|не вдалося підготувати/.test(x));
+      if (miss.length) toast(miss.map(tr).join(" "), true);
+      if (typeof postCreateBar === "function") postCreateBar();
+    };
+    if (PREP.folded && S.view === "project") {
+      prepClose(true);
+      toast(`${tr("Нова композиція готова")}: ${p.title || ""}`, false, [tr("Відкрити"), () => finish().catch((e) => toast(e.message, true))]);
+      return;
+    }
+    await finish();
     if (!song && url === "/api/arrange/generate") {
-      const k = req.quality || "studio", sec = (performance.now() - t0) / 1000, was = (UIP.hmTime || {})[k];
+      const k = mode, sec = (performance.now() - t0) / 1000, was = (UIP.hmTime || {})[k];
       UIP.hmTime = { ...(UIP.hmTime || {}), [k]: Math.round(was ? 0.5 * was + 0.5 * sec : sec) };
       saveUI();
     }
@@ -354,6 +371,7 @@ async function homeRunArrange(req, url = "/api/arrange/generate") {
     toast(e.message, true);
   } finally {
     HMJ.job = null;
+    prepClose(true);
     if (box) box.hidden = true;
     const md = $("#hm-modes");
     if (md) md.innerHTML = homeModesHtml();

@@ -13,6 +13,7 @@ from . import contracts as K
 PRESETS_FILE = Path(__file__).with_name("ui_presets.json")
 PLAIN_KITS = {"808", "acoustic"}
 SR = 22050
+QUICK_SR = 12000
 WEIGHTS = {"clarity": 0.3, "low_end": 0.2, "tilt": 0.15, "contrast": 0.25, "headroom": 0.1}
 TILT_TARGET = -4.5
 
@@ -189,7 +190,7 @@ def _cut(plan: dict, span: tuple[float, float] | None) -> None:
         t["notes"] = [n for n in t["notes"] if a <= n[0] < b]
 
 
-def score_spec(spec: dict, work_dir: Path | None = None, cancel=None, timeout: float = 120.0, short: bool = True) -> dict | None:
+def score_spec(spec: dict, work_dir: Path | None = None, cancel=None, timeout: float = 120.0, short: bool = False, sr: int = SR) -> dict | None:
     from .. import native_render as NR
     import soundfile as sf
 
@@ -198,10 +199,10 @@ def score_spec(spec: dict, work_dir: Path | None = None, cancel=None, timeout: f
     with tempfile.TemporaryDirectory(prefix="inkbeat_ascore_") as tmp:
         tmp = Path(tmp)
         wd = work_dir or tmp
-        plan, _ = plan_from_spec(spec, wd)
+        plan, _ = plan_from_spec(spec, wd, sr)
         cut = excerpt(spec) if short else None
         _cut(plan, cut)
-        rep = NR.render(plan, wd, tmp / "mix.wav", sr=SR, stems_dir=tmp / "stems", timeout=timeout, cancel=cancel)
+        rep = NR.render(plan, wd, tmp / "mix.wav", sr=sr, stems_dir=tmp / "stems", timeout=timeout, cancel=cancel)
         if not rep.get("ok", True) and rep.get("error"):
             return None
         mix, sr = sf.read(str(tmp / "mix.wav"), dtype="float32", always_2d=True)

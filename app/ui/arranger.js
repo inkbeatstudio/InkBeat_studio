@@ -203,45 +203,34 @@ async function arrGo(st, m, surprise = false) {
   }
 }
 
-const ARP = { busy: false, play: false, heavy: false, vox: false };
-function arrPrepBar(f, text) {
-  let el = $("#arp-bar");
-  if (f !== null && typeof HMJ !== "undefined" && HMJ.job) f = 0.45 + 0.55 * f;
-  if (f === null) { if (el) el.remove(); return; }
-  if (!el) {
-    el = document.createElement("div");
-    el.id = "arp-bar";
-    el.className = "pc-bar arp-bar";
-    el.innerHTML = `<b></b><div class="hm-bar"><i></i></div><span class="small muted"></span>`;
-    document.body.appendChild(el);
-  }
-  el.querySelector("b").textContent = tr("Доводжу звучання");
-  el.querySelector("i").style.width = Math.round(Math.max(0.03, Math.min(1, f)) * 100) + "%";
-  el.querySelector("span").textContent = tr(text || "") + " " + Math.round(f * 100) + "%";
-}
-async function arrOpen(pid, m, st) {
+const ARP = { busy: false, heavy: false, vox: false };
+async function arrOpen(pid, m, st, name) {
   if (m) m.hidden = true;
-  await openProject(pid);
-  const voc = st && st.arr && st.arr.vocal;
+  const own = !PREP.on || PREP.folded;
+  if (own) prepOpen({ name: name || "", stages: PREP_STAGES.slice(1) });
   ARP.busy = true;
-  ARP.play = false;
+  const voc = st && st.arr && st.arr.vocal;
   try {
-    arrPrepBar(0.02, "Завантажую звуки інструментів…");
-    await loadInstrumentBuffers().catch((e) => console.warn(e));
-    arrPrepBar(0.2, "Вирівнюю гучність партій…");
-    await arrAutoGain().catch((e) => console.warn(e));
+    prepStep("sounds", 0, "Відкриваю проєкт…");
+    await openProject(pid);
+    prepName((S.B && S.B.project.title) || name);
+    await loadInstrumentBuffers(null, (a, b) => prepStep("sounds", b ? 0.1 + 0.9 * a / b : 1, "Завантажую звуки інструментів…")).catch((e) => console.warn(e));
+    prepStep("level", 0, "Слухаю кожну партію окремо…");
+    await arrAutoGain(false, (f, t) => prepStep("level", f, t)).catch((e) => console.warn(e));
     if (ARP.vox) { arrVocalSpace(); ARP.vox = false; }
-    if (typeof docAfterCreate === "function") await docAfterCreate((f, t) => arrPrepBar(0.4 + 0.5 * f, t));
-    if (ARP.heavy) {
-      arrPrepBar(0.92, "Заморожую синтезатори в готовий звук, щоб відтворення не переривалося…");
-      await arrLighten((f) => arrPrepBar(0.92 + 0.07 * f, "Заморожую синтезатори в готовий звук, щоб відтворення не переривалося…")).catch((e) => console.warn(e));
-    }
+    prepStep("polish", 0, "Аналізую мікс…");
+    if (typeof docAfterCreate === "function") await docAfterCreate((f, t) => prepStep("polish", f, t));
+    prepStep("ready", 0, "Готую звук до відтворення…");
+    if (ARP.heavy) await arrLighten((f) => prepStep("ready", 0.8 * f, "Готую синтезатори, щоб відтворення не переривалося…")).catch((e) => console.warn(e));
+    prepStep("ready", 0.85, "Зберігаю проєкт…");
+    if (typeof flushMix === "function") await flushMix().catch((e) => console.warn(e));
+    prepStep("ready", 1, "Готово");
   } finally {
     ARP.heavy = false;
     ARP.busy = false;
-    arrPrepBar(null);
+    if (S.pid === pid) { S.playBeat = 0; draw(); updatePos(); }
+    prepClose();
   }
-  if (ARP.play) { ARP.play = false; seek(0); play(); }
   if (voc) openArrVocal({ prompt: st.prompt, lang: st.lang });
 }
 
@@ -557,6 +546,7 @@ async function arrLighten(prog) {
   const list = tracksAll().filter((t) => { const m = mt(t.id); return m && !m.mute && m.inst && m.inst.type === "synth" && !(S.frozen && S.frozen[t.id]); });
   if (!list.length) return toast(tr("Синтезаторних партій, які варто заморозити, немає."));
   for (let i = 0; i < list.length; i++) { if (prog) prog(i / list.length, list[i].name); await freezeTrack(list[i], !!prog); }
+  if (ARP.busy) return;
   toast(`${tr("Заморожено партій")}: ${list.length}. ${tr("Щоб змінити звук партії — меню ⋯ доріжки → «Розморозити».")}`);
 }
 
@@ -641,7 +631,7 @@ async function openArrVocal(o = {}) {
   };
 }
 
-async function arrAutoGain(force) {
+async function arrAutoGain(force, prog) {
   if (!S.mix || !S.mix.arr || (S.mix.arr.balanced && !force)) return;
   if (arrHydrate(S.mix)) saveMix();
   const gens = (S.mix.gens || []).filter((g) => g.arr);
@@ -649,10 +639,11 @@ async function arrAutoGain(force) {
   const secs = (S.B.sections || []).slice();
   const hot = secs.slice().sort((a, b) => (b.energy || 0) - (a.energy || 0))[0];
   const from = hot ? hot.start : 0, to = Math.min(hot ? hot.end : 16, from + 8 * S.B.timing.bpb);
-  const quiet = typeof HMJ !== "undefined" && !!HMJ.job;
+  const quiet = ARP.busy;
   if (!quiet) toast(tr("Вирівнюю гучність партій за вимірюванням…"));
   const meas = {}, spec = {}, vol0 = {}, peak = {};
-  const bufs = await Promise.all(gens.map((g) => renderMixQuick([], from, to, (t) => t.id === g.id)));
+  let heard = 0;
+  const bufs = await Promise.all(gens.map((g) => renderMixQuick([], from, to, (t) => t.id === g.id).then((x) => { heard++; if (prog) prog(0.6 * heard / gens.length, `${tr("Прослухано партій")}: ${heard} ${tr("з")} ${gens.length}`); return x; })));
   for (const [k, g] of gens.entries()) {
     const buf = bufs[k];
     const l = lufsOf(buf);
@@ -682,6 +673,7 @@ async function arrAutoGain(force) {
   const top = Math.max(...Object.values(vols));
   const shift = top > 6 ? top - 6 : 0;
   for (const id in vols) mt(id).vol = Math.max(-30, Math.min(6, +(vols[id] - shift).toFixed(1)));
+  if (prog) prog(0.65, "Зводжу партії разом…");
   const tq = performance.now();
   const all = await renderMixQuick([], from, to);
   const load = (performance.now() - tq) / 1000 / Math.max(0.5, (to - from) * period());
@@ -692,6 +684,7 @@ async function arrAutoGain(force) {
   applyGains();
   if (typeof renderHeads === "function") renderHeads();
   let mref = null;
+  if (prog) prog(0.8, "Підганяю тембр і гучність під жанр…");
   try { mref = await arrMixRef(); } catch (e) { console.warn(e); }
   if (!quiet) toast(tr("Гучність партій вирівняно: кожну партію виміряно окремо й зведено за жанровим балансом.") + (mref ? ` ${tr("Тембр і гучність підігнано під жанр")}: ${mref.lufs.toFixed(1)} LUFS.` : ""));
   const synths = tracksAll().filter((t) => mt(t.id) && mt(t.id).inst && mt(t.id).inst.type === "synth").length;

@@ -95,7 +95,7 @@ async function sbGo(m, req) {
     const p = j.result.projects[0];
     st.textContent = "";
     m.hidden = true;
-    await openProject(p.pid);
+    await arrOpen(p.pid, null, null, p.title);
     toast(`${tr("Пісню створено")}: ${p.syllables} ${tr("складів розкладено по нотах доріжки «Вокальна мелодія»")}.`);
   } catch (e) {
     st.textContent = "";

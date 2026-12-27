@@ -37,7 +37,24 @@ def status() -> dict:
     return {"available": bool(b), "supported": sorted(SUPPORTED), "fx": sorted(SUPPORTED_FX)}
 
 
+_FOUND: dict = {}
+_FOUND_TTL = 20.0
+
+
 def _resolve_sample(spec: str, project_dir: Path) -> str:
+    key, now = (spec, str(project_dir)), time.monotonic()
+    hit = _FOUND.get(key)
+    if hit and now - hit[1] < _FOUND_TTL:
+        return hit[0]
+    path = _find_sample(spec, project_dir)
+    if len(_FOUND) > 20000:
+        _FOUND.clear()
+    if path:
+        _FOUND[key] = (path, now)
+    return path
+
+
+def _find_sample(spec: str, project_dir: Path) -> str:
     f = None
     if spec.startswith("sb:"):
         from . import soundbank as SBK
@@ -179,7 +196,10 @@ def _wait(proc, t0, cancel, timeout):
                 raise InterruptedError("cancelled")
             if time.perf_counter() - t0 > timeout:
                 raise TimeoutError("native render timed out")
-            time.sleep(0.02)
+            try:
+                proc.wait(timeout=0.05)
+            except subprocess.TimeoutExpired:
+                pass
     finally:
         if proc.poll() is None:
             proc.kill()

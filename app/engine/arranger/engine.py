@@ -474,7 +474,7 @@ def generate_best(req: dict, pool: list | None = None, candidates: int | None = 
 
         def one(sp):
             try:
-                r = AS.score_spec(sp, cancel=stop, short=quality != "ultimate")
+                r = AS.score_spec(sp, cancel=stop, sr=AS.SR if quality == "ultimate" else AS.QUICK_SR)
             except Exception:
                 r = None
             with lock:

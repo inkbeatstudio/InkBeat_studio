@@ -437,7 +437,7 @@ async function docRun(opts = {}) {
       it.before = s.item.better === "up" ? -sc(mx, tr0) : sc(mx, tr0);
       if (fix) {
         const snap = JSON.stringify(S.mix), dev0 = arrCurveDev(target, mx.curve);
-        prog(0.4 + 0.45 * (steps.indexOf(s) / steps.length), it.title);
+        prog(0.4 + 0.45 * (steps.indexOf(s) / steps.length), `${tr("Виправляю")}: ${it.title.charAt(0).toLowerCase()}${it.title.slice(1)}`);
         s.apply();
         _arrCache.clear(); _tracksKey = "";
         const mx2 = await docMix(from, to), tr2 = s.item.tracks ? await docTracks(from, to) : tr0;
@@ -603,7 +603,7 @@ async function docAfterCreate(progress) {
     if (!r) return;
     r.pid = S.pid;
     const n = r.items.filter((x) => x.status === "fixed").length;
-    if (typeof HMJ !== "undefined" && HMJ.job) return;
+    if (ARP.busy) return;
     toast(n ? `${tr("Перевірка звучання: виправлено")} ${n} ${tr("з")} ${r.items.length}. ${tr("Подробиці — «Інструменти» → «Прослухати й покращити…».")}` : tr("Перевірка звучання: проблем, які варто виправляти, не знайдено."));
   } catch (e) { console.warn(e); }
 }

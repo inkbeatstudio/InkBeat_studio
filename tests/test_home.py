@@ -194,3 +194,32 @@ def test_short_menus_keep_every_tool():
         for name in re.findall(r'"([^"]+)"', block):
             assert name.rstrip(":") in js or all(x in js for x in name.split(": ", 1)), name
 
+
+def test_prep_screen_covers_processing():
+    idx = (UI / "index.html").read_text(encoding="utf-8")
+    prep = (UI / "prep.js").read_text(encoding="utf-8")
+    arr = (UI / "arranger.js").read_text(encoding="utf-8")
+    ed = (UI / "editor.js").read_text(encoding="utf-8")
+    assert idx.index("/ui/arranger.js") < idx.index("/ui/prep.js") < idx.index("/ui/home.js")
+    stages = re.findall(r'^  \["(\w+)", "', prep, re.M)
+    assert stages == ["compose", "sounds", "level", "polish", "ready"]
+    body = arr[arr.index("async function arrOpen"):arr.index("const ARG_REF")]
+    at = [body.index(f'prepStep("{x}"') for x in stages[1:]]
+    assert at == sorted(at) and body.index("prepClose()") > body.index("flushMix()")
+    play = ed[ed.index("function play() {"):]
+    assert play.index("PREP.on") < play.index("ensureCtx()")
+    assert "await arrOpen(p.pid" in (UI / "songbuilder.js").read_text(encoding="utf-8")
+    css = (UI / "style.css").read_text(encoding="utf-8")
+    assert ".prep { position: fixed; inset: 0;" in css
+
+
+def test_sample_lookup_is_cached_but_never_caches_a_miss(tmp_path):
+    from app.engine import native_render as NR
+
+    NR._FOUND.clear()
+    d = tmp_path / "samples"
+    d.mkdir()
+    assert NR._resolve_sample("a.wav", tmp_path) == ""
+    (d / "a.wav").write_bytes(b"x")
+    assert NR._resolve_sample("a.wav", tmp_path).endswith("a.wav")
+    assert len(NR._FOUND) == 1
