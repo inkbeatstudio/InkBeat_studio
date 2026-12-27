@@ -15,13 +15,20 @@ def test_learned_beats_keep_the_character_of_the_genre():
     from app.engine.arranger import grooves as GR
 
     fam = GR._loops()
-    assert {"trap", "house", "techno", "synthwave"} <= set(fam) and all(len(v) >= 40 for v in fam.values())
+    assert {"trap", "house", "techno", "synthwave"} <= set(fam) and all(len(fam[g]) >= 40 for g in ("trap", "house", "techno", "synthwave"))
     on = lambda p, *ls: {h[0] for ln in ls for h in p["lanes"].get(ln, [])}
     for p in fam["trap"]:
         assert 0 in on(p, "k") and {8, 24} <= on(p, "s", "c") and not on(p, "s", "c") & {4, 12, 20, 28}
     for g in ("house", "techno"):
         for p in fam[g]:
             assert {0, 4, 8, 12, 16, 20, 24, 28} <= on(p, "k") and len(on(p, "k")) <= 10
+    back = {4, 12, 20, 28}
+    for g in ("breaks", "garage", "phonk", "boombap", "lofi", "pop"):
+        assert len(fam[g]) >= 40 and all(back <= on(p, "s", "c") and 0 in on(p, "k") for p in fam[g]), g
+    for p in fam["halftime"]:
+        assert {8, 24} <= on(p, "s") and not on(p, "s") & {0, 16}
+    for p in fam["dembow"]:
+        assert len({x % 16 for x in on(p, "s")} & {3, 6, 11, 14}) >= 3 and not on(p, "s") & back
 
 
 def test_808_follows_the_learned_kick():

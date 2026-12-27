@@ -717,6 +717,7 @@ function openArrRegen(opts = {}) {
     const sec = $("#arr-scope", m).value || null;
     const roles = ids.map((id) => gens.find((g) => g.id === id).arr.role);
     const dg = (S.mix.gens || []).find((g) => g.arr && g.arr.role === "drums");
+    if (dg) arrFold(dg);
     const kicks = dg ? dg.notes.filter((n) => n[2] === 35 || n[2] === 36).map((n) => n[0]) : null;
     const r = await api.post(`/api/project/${S.pid}/arrange/regen`, { roles, kicks, sections: sec ? [sec] : null, seed: Math.floor(Math.random() * 2e9) + 1, complexity: +$("#arr-cx", m).value }).catch((e) => ({ error: e.message }));
     if (r.error) return toast(r.error, true);
@@ -725,6 +726,13 @@ function openArrRegen(opts = {}) {
   };
 }
 
+function arrFold(g) {
+  const m = mt(g.id);
+  if (!m || !m.notes) return;
+  g.notes = Plugins.clone(m.notes);
+  m.notes = null;
+  g.rev = (g.rev || 0) + 1;
+}
 function arrApply(r, ids, gens) {
   pushUndo("переписування партій");
   const pad = S.B.timing.pad / S.B.timing.period;
@@ -733,6 +741,7 @@ function arrApply(r, ids, gens) {
   for (const p of r.parts) {
     const g = gens.find((x) => x.arr.role === p.role && ids.includes(x.id));
     if (!g || g.arr.locked) continue;
+    arrFold(g);
     g.notes = g.notes.filter((x) => !inR(x[0])).concat(p.notes.map((x) => [+(x[0] + pad).toFixed(5), x[1], x[2], x[3]])).sort((a, b) => a[0] - b[0] || a[2] - b[2]);
     g.rev = (g.rev || 0) + 1;
     n++;

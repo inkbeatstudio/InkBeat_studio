@@ -51,8 +51,13 @@ STYLE_GB = {"pop": "pop", "house": "house", "techno": "techno", "trap": "trap", 
 HUMAN = {"rock": ("rock",), "hardrock": ("rock", "halftime"), "indierock": ("indie", "rock"), "punk": ("punk",), "ballad": ("pop", "soul"),
          "folk": ("country", "pop"), "boombap": ("hiphop",), "lofi": ("hiphop",), "rnb": ("soul", "hiphop"), "breaks": ("funk",), "chill": ("pop", "soul")}
 HUMAN_HALF = {"pop": ("pop", "funk"), "dnb": ("break",), "metal": ("metal",)}
-LOOPS = {"trap": "trap", "trap_slow": "trap_slow", "house": "house", "techhouse": "house", "techno": "techno", "synthwave": "synthwave"}
+LOOPS = {"trap": ("trap",), "trap_slow": ("trap_slow",), "house": ("house", "edm", "trance"), "techhouse": ("house",), "techno": ("techno",), "synthwave": ("synthwave",),
+         "dnb": ("dnb",), "halftime": ("halftime",), "breaks": ("breaks",), "garage": ("garage", "breaks"), "dembow": ("dembow",), "afro": ("afro",), "drill": ("drill",),
+         "phonk": ("phonk",), "boombap": ("boombap", "lofi"), "lofi": ("lofi",), "chill": ("lofi",), "pop": ("pop",),
+         "afrohouse": ("house",), "cine": ("cine",)}
+LOOP_FIRST = {"breaks": 0.6, "boombap": 0.5, "lofi": 0.6, "chill": 0.4}
 LOOP_SHARE = 0.75
+SHARE = {"cine": 0.45, "drill": 0.55}
 HUMAN_SOFT = {"h": [], "y": [], "r": []}
 
 
@@ -122,14 +127,27 @@ def _loops() -> dict:
     return _CACHE["loops"]
 
 
+def _layer(style: str) -> list:
+    from .. import genrebank
+
+    if style not in ("phonk", "afro", "dembow"):
+        return []
+    g = next((x for x in genrebank.GENRES if x["id"] == STYLE_GB[style]), None)
+    return [p["p"].split("|") for p in (g or {}).get("pats") or [] if p.get("p")]
+
+
 def loop_pats(style: str, bpm: float, num: int, seed: int | None) -> list:
     import random
 
-    cand = _loops().get(LOOPS.get(style, ""), [])
-    if len(cand) < 12 or num != 4 or not bpm or seed is None or random.Random(f"{seed}:loops").random() > LOOP_SHARE:
+    cand = [w for f in LOOPS.get(style, ()) for w in _loops().get(f, [])]
+    if len(cand) < 7 or num != 4 or not bpm or seed is None or random.Random(f"{seed}:loops").random() > SHARE.get(style, LOOP_SHARE):
         return []
     pats = _as_pats(cand, bpm)
     extra = (OWN.get(style) or {}).get("extra") or {}
+    layer = _layer(style)
+    for k, p in enumerate(pats):
+        if layer and "p" not in p:
+            p["p"] = list(layer[k % len(layer)])
     for p in pats:
         for lane, v in extra.items():
             p[lane] = v.split("|")
@@ -150,7 +168,10 @@ def human_pats(style: str, bpm: float, num: int = 4, seed: int | None = None) ->
 def lanes(style: str, bpm: float | None = None, num: int = 4, seed: int | None = None) -> dict:
     from .. import genrebank
 
-    hp = human_pats(style, bpm or 0, num, seed)
+    import random
+
+    first = LOOP_FIRST.get(style, 0) > random.Random(f"{seed}:first").random() if seed is not None else False
+    hp = [] if first and loop_pats(style, bpm or 0, num, seed) else human_pats(style, bpm or 0, num, seed)
     if hp:
         own = OWN.get(style) or {}
         return {"pats": hp, "perc": own.get("perc", "tamb"), "perc_note": PERC.get(own.get("perc", "tamb"), 54), "soft": HUMAN_SOFT, "human": True}

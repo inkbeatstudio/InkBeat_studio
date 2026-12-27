@@ -2707,14 +2707,55 @@ def arrange_regen(pid):
         kicks = [round(float(x) * AK.beat_ticks(spec)) for x in data["kicks"][:20000] if isinstance(x, (int, float))]
     elif drums and "drums" not in roles:
         kicks = [round(float(n[0]) * AK.beat_ticks(spec)) for n in drums.get("notes") or [] if len(n) >= 3 and int(n[2]) in (35, 36)]
+    tries = max(1, min(12, int(data.get("tries") or 1)))
+    avoid = [x for x in data.get("avoid") or [] if isinstance(x, list)][:8]
     try:
-        parts = AE.compose(spec, roles=roles, section_ids=secs, seed=seed, kicks=kicks)
+        if tries > 1:
+            from .engine.arranger import variants as AV
+
+            parts = AV.best(spec, roles, secs, seed or int(time.time()), kicks, tries, avoid)
+        else:
+            parts = AE.compose(spec, roles=roles, section_ids=secs, seed=seed, kicks=kicks)
     except Exception as e:
         return jsonify({"error": f"Не вдалося перегенерувати: {e}"}), 400
     ppq = AK.beat_ticks(spec)
     ranges = [[s["start_tick"] / ppq, s["end_tick"] / ppq] for s in spec["sections"] if not secs or s["id"] in secs]
     return jsonify({"parts": [{"role": p["role"], "notes": [[round(n[0] / ppq, 5), round(n[1] / ppq, 5), n[2], n[3]] for n in p["notes"]]} for p in parts],
                     "ranges": ranges})
+
+
+@app.post("/api/project/<pid>/arrange/command")
+def arrange_command(pid):
+    from .engine.arranger import command as CMD
+
+    _pdir(pid)
+    data = request.get_json(force=True, silent=True) or {}
+    tracks = [t for t in data.get("tracks") or [] if isinstance(t, dict) and t.get("id")][:200]
+    secs = [s for s in data.get("sections") or [] if isinstance(s, dict) and isinstance(s.get("i"), int)][:200]
+    scope = [i for i in data.get("scope") or [] if isinstance(i, int)] or None
+    return jsonify(CMD.parse(str(data.get("text") or ""), tracks, secs, scope))
+
+
+@app.post("/api/project/<pid>/arrange/voice")
+def arrange_voice(pid):
+    from .engine.arranger import adapter as AD, profiles as APR, variants as AV
+
+    d = _pdir(pid)
+    data = request.get_json(force=True, silent=True) or {}
+    role = str(data.get("role") or "lead")
+    ref = AV.voice_ref(str(data.get("voice") or ""), str(data.get("genre") or ""), int(data.get("seed") or 0))
+    if ref is None:
+        return jsonify({"error": "Такого інструмента немає. Виберіть його в «Браузері звуків»."}), 400
+
+    def run(progress):
+        reasons = AD.ensure_sounds({"sound": "best", "tracks": [{"role": role, "instrument_ref": ref}]}, lambda f, m=None: progress(0.9 * f, m or "Готую інструмент…"))
+        inst, program = AD.resolve_instrument(d, ref, role, reasons)
+        if inst.get("type") == "synth" and not inst.get("params"):
+            inst = dict(inst)
+        progress(1.0, "Готово")
+        return {"inst": inst, "program": program, "name": inst.get("name") or inst.get("preset") or "", "fallbacks": reasons}
+
+    return _bg(run)
 
 
 @app.post("/api/project/<pid>/arrange/add")

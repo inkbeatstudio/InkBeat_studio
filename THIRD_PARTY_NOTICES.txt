@@ -528,6 +528,10 @@ HH-TRP, https://zenodo.org/records/15734094
 EDM-HSE, https://zenodo.org/records/13769544
 EDM-TECH, https://zenodo.org/records/17584890
 RTRO-DRM, https://zenodo.org/records/8327650
+EDM-TR8, https://zenodo.org/records/13257814
+Lo-Fi Drums Dataset, https://zenodo.org/records/15493892
+POP-ROK, https://zenodo.org/records/14038284
+WRLD-LP, https://zenodo.org/records/8388266
 Used in app/engine/data/loop_grooves.json: hit positions and velocities detected in part of the drum loops, cut into two-bar windows and filtered. No audio is included.
 
 NRG-CP, https://zenodo.org/records/15304989
@@ -535,6 +539,74 @@ Used in app/engine/data/edm_model.json: two-bar rhythms of chords and bass, grou
 
 SYN-SE1, https://zenodo.org/records/13993751
 Used in app/content/analog: recordings of five presets of a Studio Electronics SE-1 synthesizer. Changes: every second note kept, converted to mono, trimmed, levelled and saved as FLAC.
+
+--------------------------------------------------------------------------------
+Freesound Loop Dataset (António Ramires et al.), https://zenodo.org/records/3967852
+Metadata: CC BY 4.0. Loops: CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) and CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/)
+
+Used in app/engine/data/loop_grooves.json: hit positions and velocities detected in the drum loops listed below, cut into two-bar windows and filtered. No audio is included.
+Authors and Freesound sound numbers (https://freesound.org/s/<number>/):
+.Andre_Onate (CC0 1.0): 271016
+24thelement (CC BY 3.0): 328288
+afleetingspeck (CC0 1.0): 166029, 171443
+aji_ (CC BY 3.0): 56750
+alphasnk (CC BY 3.0): 175551
+BrokenLadder (CC0 1.0): 259708
+Bronxio (CC0 1.0): 238884, 239563, 242963
+Chameon (CC0 1.0): 398098
+chiptraxxx (CC0 1.0): 431195
+deleted_user_2627647 (CC BY 3.0): 151259
+deleted_user_38815 (CC BY 3.0): 52892
+digitalvalues (CC BY 3.0): 149212
+DirtyJewbs (CC BY 3.0): 152947
+Disquantic (CC BY 3.0): 474880
+djduppy (CC BY 3.0): 23557, 23558, 23559, 23565
+DjDust (CC BY 3.0): 133437
+druidbloke (CC BY 3.0): 248297, 248299, 319308
+druidbloke (CC0 1.0): 256901
+eardeer (CC BY 3.0): 425232, 425234
+edemson86 (CC0 1.0): 330873
+ErrorCell (CC0 1.0): 21131
+esistnichtsoernst (CC0 1.0): 405127
+exotonestudio (CC0 1.0): 416990
+freestylednb (CC BY 3.0): 151350
+Goup_1 (CC BY 3.0): 198576
+Hugofski (CC0 1.0): 236003
+inlinebeats (CC0 1.0): 458035
+Insidebeat (CC0 1.0): 244338, 244339, 245098, 245099, 245110
+jaffa1970 (CC0 1.0): 188784
+johnnypanic (CC BY 3.0): 143638, 143639, 143640, 143641
+Jovica (CC BY 3.0): 5094, 5098, 31744
+Komit. (CC0 1.0): 402293
+levite_sound (CC BY 3.0): 155725
+LoopPacks (CC BY 3.0): 200852
+LS (CC BY 3.0): 12051
+Matematik_production (CC0 1.0): 474378
+mikobuntu (CC BY 3.0): 107051, 107053
+mikobuntu (CC0 1.0): 423986
+MustardPlug (CC0 1.0): 395060, 395063
+NenadSimic (CC BY 3.0): 137031
+nikolat (CC BY 3.0): 22129
+Ongitak (CC BY 3.0): 115802
+Paradox39 (CC0 1.0): 345566
+ramjac (CC BY 3.0): 18432, 18435, 18436
+Scydan (CC0 1.0): 385676
+Sebeat (CC0 1.0): 353608
+shitefromaheight (CC0 1.0): 128253
+Skailor978 (CC0 1.0): 262487
+Snapper4298 (CC0 1.0): 158441, 173020, 173021, 188720
+Snapper4298 (CC BY 3.0): 177006
+Souchi66 (CC BY 3.0): 241958
+spinozz (CC0 1.0): 353577
+suonho (CC BY 3.0): 59254
+Teacoma (CC0 1.0): 417774
+usinggarageband (CC BY 3.0): 152649, 152650
+VEXST (CC BY 3.0): 24932
+Vicces1212 (CC BY 3.0): 86757
+Vinnie_Palermo (CC0 1.0): 209347, 209349
+Xinematix (CC BY 3.0): 261328, 261422, 261423, 261424, 346218, 346219, 434115, 434116, 434117, 434118, 434122, 493723, 493724, 493725, 493726
+Xinematix (CC0 1.0): 491277
+YSJ_Sounds (CC0 1.0): 171604
 
 --------------------------------------------------------------------------------
 Data behind app/engine/data/genre_model.json
