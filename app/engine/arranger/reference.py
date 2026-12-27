@@ -85,6 +85,93 @@ def _beat(notes: list, sections: list, bpb: int, unit: int = 2) -> list:
     return out
 
 
+LEAD_LEAST = 0.9
+LEAD_KINDS = {"vocals": 0.5, "synth": 0.15, "woodwinds": 0.2, "brass": 0.15, "guitar": 0.1, "strings": 0.05, "piano": 0.05, "other": 0.1}
+
+
+def _skyline(notes: list, top: bool) -> list:
+    out: list = []
+    for n in sorted(notes, key=lambda x: (round(x[0] * 8), -x[2] if top else x[2])):
+        if out and n[0] - out[-1][0] < 0.12:
+            continue
+        if out and out[-1][0] + out[-1][1] > n[0]:
+            out[-1][1] = n[0] - out[-1][0]
+        out.append([float(n[0]), float(n[1]), int(n[2]), int(n[3])])
+    return [n for n in out if n[1] >= 0.1]
+
+
+def exact_lines(tracks: list, start: float, end: float) -> dict:
+    best, bass = None, []
+    for t in tracks:
+        ns = [n for n in t["notes"] if start - 0.06 <= n[0] < end and int(n[3]) >= 20]
+        if t.get("is_drums") or t.get("virtual") or t.get("drum_part") or len(ns) < 12:
+            continue
+        if t["kind"] == "bass" and t.get("enabled", True):
+            bass += ns
+            continue
+        if t["kind"] not in LEAD_KINDS:
+            continue
+        line = _skyline(ns, True)
+        if len(line) < 12:
+            continue
+        mid = sorted(n[2] for n in line)[len(line) // 2]
+        cover = len({int(n[0] // 4) for n in line}) / max(1.0, (end - start) / 4)
+        mono = len(line) / len(ns)
+        fit = 1.0 if 55 <= mid <= 86 else 0.4
+        sc = (LEAD_KINDS[t["kind"]] + 0.45 * mono + 0.35 * min(1.0, cover * 1.4) + 0.2 * min(1.0, len({n[2] for n in line}) / 6)) * fit
+        if best is None or sc > best[0]:
+            best = (sc, line, t["kind"])
+    if best and best[0] < LEAD_LEAST:
+        best = None
+    cut = lambda ns: [[round(max(0.0, a - start), 4), round(d, 4), p, v] for a, d, p, v in ns]
+    return {"lead": cut(best[1]) if best else [], "lead_kind": best[2] if best else None, "bass": cut(_skyline(bass, False)) if bass else []}
+
+
+def _apply_exact(spec: dict, lines: dict) -> dict:
+    from .engine import LEAD_RANGE, shifted_chords
+    from . import profiles as PR
+
+    ppq = K.beat_ticks(spec)
+    grid = ppq // 4
+    bars = max(1, spec["total_ticks"] // K.bar_ticks(spec))
+    by = {t["role"]: t for t in spec["tracks"]}
+    chords = shifted_chords(spec)
+    used = {}
+    for role in ("lead", "bass"):
+        t, src = by.get(role), lines.get(role) or []
+        if t is None or len({int(n[0] // spec["meter"]["numerator"]) for n in src}) < max(3, 0.15 * bars):
+            continue
+        lo, hi = LEAD_RANGE.get(PR.get(spec["genre"])["lead"], (60, 79)) if role == "lead" else (28, 52)
+        ps = sorted(n[2] for n in src)
+        move = 12 * round(((lo + hi) / 2 - ps[len(ps) // 2]) / 12)
+        rows: list = []
+        for a, d, p, v in src:
+            x = int(round(a * ppq))
+            q = int(round(x / grid)) * grid
+            x = q + int(round((x - q) * 0.25))
+            if x >= spec["total_ticks"] or x < 0:
+                continue
+            p = p + move
+            while p > hi + 5:
+                p -= 12
+            while p < lo - 5:
+                p += 12
+            n = max(grid // 2, int(round(d * ppq)))
+            c = next((c for c in chords if c["start_tick"] <= x < c["end_tick"]), None)
+            if role == "bass" and c and n < grid and p % 12 not in T.chord_pcs(c["root"], c["quality"]):
+                continue
+            if rows and x - rows[-1][0] < grid // 2:
+                continue
+            if rows and rows[-1][0] + rows[-1][1] > x:
+                rows[-1][1] = x - rows[-1][0]
+            rows.append([x, min(n, spec["total_ticks"] - x), p, max(50, min(120, v))])
+        if len(rows) < 12:
+            continue
+        t["notes"] = [{"id": f"{t['id']}_{i}", "start_tick": n[0], "duration_tick": max(1, n[1]), "pitch": n[2], "velocity": n[3]} for i, n in enumerate(rows)]
+        used[role] = len(rows)
+    return used
+
+
 def _edges(sections: list) -> None:
     if len(sections) < 3:
         return
@@ -221,7 +308,7 @@ def analyse(pid: str) -> dict:
     return {"pid": pid, "title": p.get("title") or pid, "bpm": round(float(tm["bpm"]), 2), "bpb": bpb,
             "key": {"tonic": int(key["tonic"]) % 12, "mode": key["mode"] if key["mode"] in ("major", "minor") else "minor"},
             "sections": [{k: s[k] for k in ("kind", "bars", "energy", "roles")} for s in sections], "roles": known,
-            "kinds": dict(kinds), "drums": pats, "beat": beat, "bass": bass, "groove": groove, "levels": levels, "chords": chords, "seconds": round(sum(s["bars"] for s in sections) * bpb * per, 1)}
+            "kinds": dict(kinds), "drums": pats, "beat": beat, "bass": bass, "groove": groove, "levels": levels, "chords": chords, "lines": exact_lines(b["tracks"], s0, float(secs_b[-1]["end"])), "seconds": round(sum(s["bars"] for s in sections) * bpb * per, 1)}
 
 
 def _feel(ref: dict) -> dict:
@@ -271,7 +358,7 @@ def guess_genres(ref: dict, top: int = 5) -> list[str]:
 
 
 def request(ref: dict, genre: str | None = None, seed: int | None = None, keep_chords: bool = True, keep_drums: bool = True,
-            keep_tempo: bool = True, keep_key: bool = True, melody: bool = True, quality: str = "studio", keep_bass: bool = True, keep_feel: bool = True) -> dict:
+            keep_tempo: bool = True, keep_key: bool = True, melody: bool = True, quality: str = "studio", keep_bass: bool = True, keep_feel: bool = True, exact: bool = False) -> dict:
     prof_id = genre if genre in PR.PROFILES else guess_genres(ref, 1)[0]
     bpb = int(ref["bpb"]) if int(ref["bpb"]) in K.METERS else 4
     bpm = float(ref["bpm"])
@@ -308,6 +395,8 @@ def request(ref: dict, genre: str | None = None, seed: int | None = None, keep_c
                         "chords": chords, "melody": bool(melody),
                         "bass": (ref.get("bass") if f == 1 else None) if keep_bass else None, "groove": (ref.get("groove") if f == 1 else None) if keep_feel else None,
                         "levels": ref.get("levels") if keep_feel else None}
+    if exact:
+        req["reference"]["lines"] = {r: [[n[0] * f, n[1] * f, n[2], n[3]] for n in (ref.get("lines") or {}).get(r) or []] for r in ("lead", "bass")}
     return req
 
 
@@ -449,6 +538,8 @@ def apply(spec: dict, rf: dict) -> None:
             _apply_bass(spec, rf["bass"], bar, ppq // 4)
         if rf.get("groove"):
             _apply_groove(spec, rf["groove"], bar, ppq // 4)
+    if rf.get("lines"):
+        spec["exact"] = _apply_exact(spec, rf["lines"])
 
 
 def _apply_parts(spec: dict, rf: dict) -> None:

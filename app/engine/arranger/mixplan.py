@@ -28,6 +28,9 @@ def room_send(role: str, arch: str) -> float:
 TARGET_DB = {"drums": 0.0, "bass": -1.5, "chords": -7.0, "pad": -11.0, "lead": -4.0, "arp": -10.0, "counter": -10.0, "perc": -11.0, "fx": -12.0}
 
 
+DULL = (0, 4, 26, 42, 60)
+
+
 def chain(role: str, arch: str, inst: dict) -> list:
     acoustic = inst.get("engine") in ("gm", "gmkit")
     if role == "drums":
@@ -51,9 +54,9 @@ def chain(role: str, arch: str, inst: dict) -> list:
     if role == "pad":
         return [["eq", "Прибрати каламуть"], ["chorus", "Широкий пад"], ["stereo", "Широко"]] + ([["duck", "EDM-помпа" if arch in ("house", "trance", "dubstep") else "Пади: дихання", "@drums"]] if arch in PUMP else [])
     if role == "arp":
-        return [["filter", "Тонкий (HP)"], ["stereo", "Широко"]]
+        return [["filter", "Тонкий (HP)", {"cutoff": 240}], ["stereo", "Широко"]]
     if role == "lead":
-        return [["eq", "Яскравіше"]] + ([["chorus", "Легкий"]] if not acoustic else [])
+        return [["eq", "Яскравіше" if inst.get("program") in DULL else "Прибрати каламуть"]] + ([["chorus", "Легкий"]] if not acoustic else [])
     if role == "counter":
         return [["eq", "Прибрати каламуть"]]
     return []

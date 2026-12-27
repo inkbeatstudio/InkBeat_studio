@@ -6,6 +6,40 @@ function coaTracks() {
 function coaPayload() {
   return coaTracks().map((t) => ({ id: t.id, program: t.program || 0, drums: !!t.is_drums, notes: trackNotes(t).map((n) => [+n[0].toFixed(5), +n[1].toFixed(5), n[2], n[3] || 90]) }));
 }
+const COA_VOICES = [["", "Авто"], ["flute", "Флейта"], ["violin", "Скрипка"], ["cello", "Віолончель"], ["sax", "Саксофон"], ["piano", "Фортепіано"], ["guitar", "Гітара"], ["vox", "Вокальний синт"], ["synth", "Синтезатор"], ["bells", "Дзвіночки"]];
+const COA_WHO = [["", "Програма"], ["best", "Краще з двох"], ["module", "Нотний модуль"]];
+function coaVoiceSelect(id, cur) {
+  return `<label data-hint="${escapeHtml(tr("Який інструмент веде головну мелодію. «Авто» вибирає за жанром. Змінити інструмент можна й потім, у готовому проєкті"))}">${escapeHtml(tr("Голос мелодії"))}<select id="${id}">${COA_VOICES.map(([k, n]) => `<option value="${k}" ${(cur || "") === k ? "selected" : ""}>${escapeHtml(tr(n))}</option>`).join("")}</select></label>`;
+}
+function coaWhoSelect(id, cur) {
+  return `<label data-hint="${escapeHtml(tr("Хто складає мелодію, бас і підголосок. «Програма» — швидко, за вивченим на піснях. «Нотний модуль» — модуль «Співавтор» пише ноти, а програма сама ставить форму, акорди, ударні, інструменти й мікс; це довше на кілька хвилин. «Краще з двох» — порівнює обидва варіанти кожної частини й лишає кращий"))}">${escapeHtml(tr("Хто пише мелодію й бас"))}<select id="${id}">${COA_WHO.map(([k, n]) => `<option value="${k}" ${(cur || "") === k ? "selected" : ""}>${escapeHtml(tr(n))}</option>`).join("")}</select></label>`;
+}
+async function coaEnsure() {
+  const x = await coaReady();
+  if (!x || x.ready) return true;
+  const gb = ((x.size || 7.2e8) / 1e9).toFixed(1).replace(".", ",");
+  const m = careModalBox("coa-need", tr("Нотний модуль"), `<p>${escapeHtml(tr("Щоб ноти писав модуль, його треба один раз завантажити"))} (≈ ${gb} ${escapeHtml(tr("ГБ"))}). ${escapeHtml(tr("Він безкоштовний і після встановлення працює без інтернету на процесорі."))}</p><div class="small" id="coa-need-st"></div>
+    <div class="row-end"><button class="btn primary" id="coa-need-go">${escapeHtml(tr("Встановити"))}</button></div>`);
+  const st = $("#coa-need-st", m), go = $("#coa-need-go", m);
+  const watch = async () => {
+    go.disabled = true;
+    for (;;) {
+      const y = await coaReady();
+      if (y && y.ready) { st.textContent = tr("Готово. Натисніть «Створити» ще раз."); return; }
+      if (y && y.error && !y.running) { st.textContent = y.error; go.disabled = false; return; }
+      st.textContent = `${tr("Встановлюю модуль «Співавтор»")}: ${Math.round(((y && y.progress) || 0) * 100)}%`;
+      if (m.hidden || !m.isConnected) return;
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+  };
+  go.onclick = async () => {
+    const r = await api.post("/api/modules/extra/coauthor/install", {}).catch((e) => ({ error: e.message }));
+    if (r.error) return toast(r.error, true);
+    watch();
+  };
+  if (x.running) watch();
+  return false;
+}
 async function coaReady() {
   const st = await api.get("/api/modules/extra").catch(() => null);
   return st && st.models && st.models.coauthor ? st.models.coauthor : null;

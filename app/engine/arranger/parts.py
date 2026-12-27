@@ -380,6 +380,8 @@ def bass(C: Ctx, s: dict, style: str) -> list:
 
 
 BELLS_FULL = [(0, 3, 6, 8, 11, 14), (0, 4, 6, 10, 12, 14), (0, 3, 6, 10, 13), (0, 2, 6, 8, 12, 15)]
+HOLD_FULL = [((0, 16),), ((0, 10), (10, 6)), ((0, 6), (6, 10)), ((0, 11), (11, 5))]
+HOLD_SOFT = [((0, 16),), ((0, 16),), ((0, 12), (12, 4))]
 BELLS_SOFT = [(0, 6, 8, 14), (0, 6, 12), (0, 4, 10), (0, 8, 11)]
 WALKS = [(0, 1, 2, 3, 2, 1), (0, 2, 1, 2, 3, 2), (3, 2, 1, 0, 1, 2), (0, 2, 3, 1, 2, 0)]
 STRUMS = [[(0, "D"), (2, "D"), (3, "U"), (5, "U"), (6, "D"), (7, "U")], [(0, "D"), (2, "D"), (3, "U"), (4, "D"), (5, "U"), (7, "U")],
@@ -478,6 +480,8 @@ def chords_strum(C: Ctx, s: dict, style: str) -> list | None:
 
 
 def chords(C: Ctx, s: dict, style: str, voicing_lo: int = 53, voicing_hi: int = 77) -> list:
+    if style == "bells_sparse" and random.Random(f"{C.spec['seed']}:keys").random() < 0.6:
+        style, voicing_lo, voicing_hi = "keys_hold", 50, 72
     if style in GM.STRUM:
         got = chords_strum(C, s, style)
         if got:
@@ -563,7 +567,15 @@ def chords(C: Ctx, s: dict, style: str, voicing_lo: int = 53, voicing_hi: int = 
             cell = sets[(C.spec["seed"] + (1 if b % 4 == 3 else 0)) % len(sets)]
             walk = WALKS[(C.spec["seed"] // 7 + (b // 2) % 2) % len(WALKS)]
             for i, st in enumerate(cell):
-                _n(out, t0 + st * st16, st16 * 3, arp[walk[i % len(walk)] % len(arp)] + 12, 80 if st == 0 else 72 if st % 4 == 0 else 64)
+                _n(out, t0 + st * st16, st16 * 4, arp[walk[i % len(walk)] % len(arp)], 80 if st == 0 else 72 if st % 4 == 0 else 64)
+            continue
+        if style == "keys_hold":
+            cell = HOLD_FULL if e > 0.6 else HOLD_SOFT
+            cell = cell[(C.spec["seed"] // 3 + (1 if b % 4 == 3 else 0)) % len(cell)]
+            _n(out, t0, C.bar - 30, lowroot, 72)
+            for st, ln in cell:
+                for j, p in enumerate(vo):
+                    _n(out, t0 + st * st16 + j * 8, ln * st16 - 15, p, 80 if st == 0 else 68)
             continue
         if style in ("rhodes", "rhodes_house", "piano_house"):
             hits = [(0, 7), (7, 3), (10, 6)] if style == "rhodes" else [(0, 2), (3, 2), (6, 2), (10, 2), (12, 3)] if style == "piano_house" else [(0, 3), (6, 2), (10, 4)]
@@ -637,11 +649,14 @@ def arp(C: Ctx, s: dict, style: str) -> list:
     if style == "none":
         return out
     e = s["energy"]
+    calm = random.Random(f"{C.spec['seed']}:arp").random()
+    if style == "pluck16" and (calm < 0.2 or e < 0.75 and calm > 0.7):
+        return out
     st16 = C.s16
-    rate = 2 if style in ("ostinato",) or e < 0.5 else 1
+    rate = 2 if style in ("ostinato",) or e < 0.5 or style == "pluck16" and calm < 0.45 else 1
     for b, t0 in C.sec_bars(s):
         c = C.chord(t0)
-        vo = sorted(T.voice(c["root"], c["quality"], None, 60, 84, 3))
+        vo = sorted(T.voice(c["root"], c["quality"], None, 53, 72, 3))
         if style in ("trance", "pluck16"):
             seq = vo + [vo[0] + 12] + list(reversed(vo[1:]))
         elif style in ("hypno", "melodic_seq"):

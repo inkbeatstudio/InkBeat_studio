@@ -14,8 +14,9 @@ from . import prompt as PP
 from . import theory as T
 from .grooves import lanes, mutate
 
-LEAD_RANGE = {"trap": (72, 89), "ballad": (62, 81), "theme": (53, 74), "oriental": (64, 84), "phonk": (72, 88), "rock": (59, 81), "soul": (62, 81),
-              "folk": (64, 86), "latin": (64, 86), "hypno": (60, 79), "anthem": (65, 86), "hook": (63, 84), "pop": (62, 81)}
+LEAD_RANGE = {"trap": (58, 77), "ballad": (59, 78), "theme": (53, 74), "oriental": (59, 79), "phonk": (58, 77), "rock": (58, 79), "soul": (58, 77),
+              "folk": (60, 79), "latin": (60, 79), "hypno": (57, 76), "anthem": (62, 81), "hook": (60, 79), "pop": (60, 79)}
+LIFT_TOP = 84
 
 
 def _clamp(x, lo, hi):
@@ -313,10 +314,10 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
             notes["arp"] += PT.follow_chords(C, s, PT.arp(C, s, prof["arp"]))
         lead_here = []
         if "lead" in here and ("lead" in want or "counter" in want):
-            reg = 12 if s["kind"] in ("chorus", "drop") and s.get("index", 1) >= 3 and hi + 12 <= 96 and prof["lead"] not in ("theme",) else 0
+            reg = 12 if s["kind"] in ("chorus", "drop") and s.get("index", 1) >= 3 and prof["lead"] not in ("theme",) else 0
             lead_here = PT.melody(C, s, prof["lead"], lo, hi, memory, 0)
-            if reg and lead_here:
-                lead_here = [[a, b, p + 12 if p + 12 <= hi + 7 else p, v] for a, b, p, v in lead_here]
+            if reg and lead_here and max(n[2] for n in lead_here) + 12 <= LIFT_TOP:
+                lead_here = [[a, b, p + 12, v] for a, b, p, v in lead_here]
             if "lead" in want:
                 notes["lead"] += lead_here
         if "counter" in here and "counter" in want:
@@ -515,6 +516,13 @@ def _voice_id(ref: dict) -> tuple:
     return ref.get("engine"), ref.get("program"), ref.get("preset"), ref.get("kit"), tuple(ref.get("pack") or ())
 
 
+def _voice(prof: dict, voice: str, seed: int) -> dict:
+    bank = PR.VOICES[voice]
+    mine = {_voice_id(a) for a in (prof.get("alts") or {}).get("lead") or [prof["inst"]["lead"]]}
+    bank = [a for a in bank if _voice_id(a) in mine] or bank
+    return dict(bank[random.Random(f"{seed}:voice").randrange(len(bank))])
+
+
 def _pick_inst(prof: dict, role: str, seed: int) -> dict:
     import zlib
 
@@ -531,7 +539,9 @@ def _pick_inst(prof: dict, role: str, seed: int) -> dict:
 def generate(req: dict) -> dict:
     spec = plan(req)
     prof = PR.get(spec["genre"])
-    overrides = req.get("instruments") or {}
+    overrides = dict(req.get("instruments") or {})
+    if req.get("voice") in PR.VOICES:
+        overrides.setdefault("lead", _voice(prof, str(req["voice"]), spec["seed"]))
     if overrides.get("fx"):
         spec["fx_inst"] = overrides["fx"]
     parts = compose(spec)

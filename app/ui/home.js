@@ -133,6 +133,7 @@ function homeInstHtml() {
     <label>${escapeHtml(tr("Жанр"))}<select id="hm-genre"><option value="">${escapeHtml(tr("Будь-який"))}</option>${names.map((n) => `<option value="${escapeHtml(n)}" ${st.genre === n ? "selected" : ""}>${escapeHtml(tr(n))}</option>`).join("")}</select></label>
     <div class="hm-moods" role="radiogroup" aria-label="${escapeHtml(tr("Настрій"))}"><span class="muted small">${escapeHtml(tr("Настрій"))}</span>${HM_MOODS.map(([k, l]) => `<button class="chip ${(st.mood || "") === k ? "on" : ""}" data-mood="${k}" role="radio" aria-checked="${(st.mood || "") === k}">${escapeHtml(tr(l))}</button>`).join("")}</div>
     <label>${escapeHtml(tr("Тривалість"))}<select id="hm-dur">${HM_DUR.map(([v, l]) => `<option value="${v}" ${(st.dur || 120) === v ? "selected" : ""}>${escapeHtml(tr(l))}</option>`).join("")}</select></label>
+    ${typeof coaVoiceSelect === "function" ? coaVoiceSelect("hm-voice", st.voice) + coaWhoSelect("hm-who", st.who) : ""}
     <label class="chk hm-vox" data-hint="${escapeHtml(tr("Головну мелодію буде вимкнено (доріжка лишається, її можна ввімкнути), а акордам, падам і підголоскам прибрано трохи частот, на яких звучить голос. Так готовий мінус не заважатиме вокалу"))}"><input type="checkbox" id="hm-vox" ${st.vox ? "checked" : ""}> ${escapeHtml(tr("Мінус під вокал: звільнити місце для голосу"))}</label>
     <div class="hm-pro lvl-pro-block"><label>BPM<input type="number" id="hm-bpm" min="40" max="220" step="1" placeholder="${escapeHtml(tr("авто"))}" value="${st.bpm || ""}"></label><label>${escapeHtml(tr("Тональність"))}<select id="hm-key"><option value="">${escapeHtml(tr("авто"))}</option>${HM_KEYS.map((k) => `<option value="${k}" ${st.key === k ? "selected" : ""}>${k}</option>`).join("")}</select></label><label>Seed<input type="number" id="hm-seed" min="0" step="1" placeholder="${escapeHtml(tr("випадковий"))}" value="${st.seed != null && st.seed !== "" ? st.seed : ""}"></label></div>
     <div class="hm-inst-act"><button class="btn primary" data-k="inst-go">${escapeHtml(tr("Створити"))}</button><button class="btn ghost sm" data-k="inst-ref" data-hint="${escapeHtml(tr("Програма слухає готову пісню: темп, тональність, форму, акорди, ритм ударних і які інструменти де грають. Потім пише нову пісню за цим планом — усі ноти заново, мелодія своя"))}">${escapeHtml(tr("За зразком пісні…"))}</button><button class="btn ghost sm" data-k="inst-learn" data-hint="${escapeHtml(tr("Програма вивчає кілька пісень одного жанру: темп, форму, ритм ударних і басу, грув і баланс. Далі «Створити» в цьому жанрі пише нові пісні за вивченим"))}">${escapeHtml(tr("Навчити жанр…"))}</button><button class="btn ghost sm" data-k="inst-adv" data-hint="${escapeHtml(tr("Темп, тональність, розмір, партії, якість, кількість варіантів і звук"))}">${escapeHtml(tr("Розширені налаштування…"))}</button></div>
@@ -211,6 +212,7 @@ async function homeInstallSounds(need) {
 const HMJ = { job: null, stop: false, last: null };
 async function homeRunArrange(req, url = "/api/arrange/generate") {
   if (HMJ.job) return toast(tr("Композиція вже створюється."), true);
+  if (req.composer && typeof coaEnsure === "function" && !(await coaEnsure())) return;
   const box = $("#hm-run"), bar = box && box.querySelector(".hm-bar i"), txt = $("#hm-run-t");
   const show = (f, t) => { if (!box) return; box.hidden = false; bar.style.width = Math.round(Math.max(0.03, f) * 100) + "%"; txt.textContent = tr(t || "Створюю…"); };
   HMJ.stop = false;
@@ -248,6 +250,8 @@ async function homeRunArrange(req, url = "/api/arrange/generate") {
 function homeInstReq() {
   const st = UIP.hmInst || {};
   const req = { preset: st.genre || null, prompt: st.mood || "", seconds: st.dur || 120, quality: UIP.arrQuality || "studio", variants: 1, sound: "best", taste: true, history: true };
+  if (st.voice) req.voice = st.voice;
+  if (st.who) req.composer = st.who;
   if (homeLevel() === "pro") {
     if (+st.bpm >= 40 && +st.bpm <= 220) req.bpm = +st.bpm;
     if (st.key) req.key = st.key;
@@ -437,7 +441,7 @@ function homeBuild() {
   const inst = $("#hm-inst", sec);
   inst.addEventListener("change", () => {
     const prevGenre = (UIP.hmInst || {}).genre || "";
-    UIP.hmInst = { ...(UIP.hmInst || {}), genre: $("#hm-genre", sec).value, dur: +$("#hm-dur", sec).value, bpm: $("#hm-bpm", sec).value, key: $("#hm-key", sec).value, seed: $("#hm-seed", sec).value, vox: !!($("#hm-vox", sec) || {}).checked };
+    UIP.hmInst = { ...(UIP.hmInst || {}), genre: $("#hm-genre", sec).value, dur: +$("#hm-dur", sec).value, bpm: $("#hm-bpm", sec).value, key: $("#hm-key", sec).value, seed: $("#hm-seed", sec).value, vox: !!($("#hm-vox", sec) || {}).checked, voice: ($("#hm-voice", sec) || {}).value || "", who: ($("#hm-who", sec) || {}).value || "" };
     saveUI();
     if (prevGenre !== UIP.hmInst.genre) homeSoundsRefresh();
   });

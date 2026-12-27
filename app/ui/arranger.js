@@ -38,6 +38,7 @@ function arrPanelHtml(st) {
       <label data-hint="Наскільки щільно й гучно звучать кульмінації. Ліворуч — спокійніше, праворуч — потужніше">Енергія <input type="range" id="sga-energy" min="0.2" max="1" step="0.05" value="${a.energy ?? 0.75}"></label>
       <label data-hint="Скільки варіантів композиції скласти й порівняти перед вибором найкращого. Швидко — один варіант. Студія — 10, найкращі два ще й порівнюються за звучанням. Максимум — 24, за звучанням порівнюються три; це довше">Якість <select id="sga-quality"><option value="fast">${tr("Швидко")}</option><option value="studio" ${(a.quality || "studio") === "studio" ? "selected" : ""}>${tr("Студія")}</option><option value="ultimate" ${a.quality === "ultimate" ? "selected" : ""}>${tr("Максимум")}</option></select></label>
       <label data-hint="Створити кілька різних варіантів одразу — кожен окремим проєктом">Варіантів <select id="sga-var">${[1, 2, 3].map((n) => `<option value="${n}" ${(a.variants || 1) === n ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+      ${typeof coaVoiceSelect === "function" ? coaVoiceSelect("sga-voice", a.voice) + coaWhoSelect("sga-who", a.composer) : ""}
     </div>
     <details class="sga-more"><summary>Більше налаштувань</summary>
     <div class="sga-row">
@@ -63,12 +64,12 @@ function arrPanelHtml(st) {
 function arrRequest(st, m) {
   const a = st.arr || (st.arr = {});
   Object.assign(a, { meter: $("#sga-meter", m).value, energy: +$("#sga-energy", m).value, complexity: +$("#sga-complex", m).value, humanize: +$("#sga-human", m).value,
-    variants: +$("#sga-var", m).value, sound: $("#sga-sound", m).value, quality: $("#sga-quality", m).value, modulate: $("#sga-mod", m).value, history: $("#sga-hist", m).checked, taste: $("#sga-taste", m).checked, vocal: $("#sga-voc", m).checked, exclude: ARG.roles.map(([k]) => k).filter((k) => !$(`[data-arole="${k}"]`, m).classList.contains("on")) });
+    variants: +$("#sga-var", m).value, sound: $("#sga-sound", m).value, quality: $("#sga-quality", m).value, modulate: $("#sga-mod", m).value, voice: ($("#sga-voice", m) || {}).value || "", composer: ($("#sga-who", m) || {}).value || "", history: $("#sga-hist", m).checked, taste: $("#sga-taste", m).checked, vocal: $("#sga-voc", m).checked, exclude: ARG.roles.map(([k]) => k).filter((k) => !$(`[data-arole="${k}"]`, m).classList.contains("on")) });
   const preset = st.preset != null && typeof SG_PRESETS !== "undefined" ? SG_PRESETS[st.preset].n : null;
   const seedV = $("#sgg-seed", m).value;
   return { prompt: $("#sgg-prompt", m).value.trim(), preset, title: $("#sgg-title", m).value.trim(), bpm: +$("#sgg-bpm", m).value || null, key: $("#sgg-key", m).value || null,
     seconds: +$("#sgg-dur", m).value, meter: arrMeterVal(a.meter).split("/").map(Number), energy: a.energy, complexity: a.complexity, humanize: a.humanize, variants: a.variants, sound: a.sound, exclude: a.exclude,
-    quality: a.quality, modulate: a.modulate === "on" ? true : a.modulate === "off" ? false : null, history: a.history, taste: a.taste !== false, seed: seedV === "" ? null : +seedV, exact: seedV !== "" };
+    quality: a.quality, modulate: a.modulate === "on" ? true : a.modulate === "off" ? false : null, history: a.history, voice: a.voice || null, composer: a.composer || null, taste: a.taste !== false, seed: seedV === "" ? null : +seedV, exact: seedV !== "" };
 }
 
 function arrTasteStatus(m) {
@@ -167,6 +168,7 @@ async function arrGo(st, m, surprise = false) {
   if (surprise) req = { ...req, prompt: "", preset: null, title: req.title, bpm: null, key: null, meter: [4, 4], energy: null, complexity: null, exclude: [], surprise: true, seed: null, exact: false };
   else if (!req.prompt && req.preset == null) return toast("Опишіть стиль або виберіть готовий стиль, або натисніть «Здивуй мене».", true);
   if (!surprise && st.arrSeed && req.seed == null && !$("#sga-preview", m).hidden) { req.seed = st.arrSeed; req.exact = true; }
+  if (req.composer && typeof coaEnsure === "function" && !(await coaEnsure())) return;
   const res = $("#sgg-res", m);
   res.hidden = true;
   let jid = null, stop = false;

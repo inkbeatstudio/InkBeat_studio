@@ -730,7 +730,7 @@ async function openSongStudio(opts = {}) {
         ${r.orig_url ? `<div class="sg-orig"><span class="muted small">Той самий варіант з голосом, який створила програма:</span><audio controls src="${r.orig_url}"></audio></div>` : ""}
         ${r.enriched ? `<div class="sg-enr-res"><span class="muted small">Розгорнутий опис, за яким створено пісню${r.enriched.bpm ? ` · ${r.enriched.bpm} BPM` : ""}${r.enriched.key ? ` · ${escapeHtml(r.enriched.key)}` : ""}:</span><div class="small">${escapeHtml(r.enriched.prompt)}</div><button class="btn ghost sm" id="sgg-enr-use" data-hint="Записати цей опис у поле «Стиль і звучання», щоб доопрацювати або повторити">Підставити в поле</button></div>` : ""}
         <div id="sgm-bar" hidden></div>
-        <div class="row-end">${canMine ? `<button class="btn ghost sm" id="sgg-mine-go" data-hint="Перезаспівати вокал цієї пісні вашим голосом. Оригінал залишиться">Заспівати моїм голосом</button>` : ""}<button class="btn ghost sm" id="sgg-again" data-hint="Ті самі налаштування, інший варіант">Ще варіант</button><button class="btn ghost sm" id="sgg-keep" data-hint="Запам'ятати номер варіанта, щоб доопрацьовувати саме його">Залишити цей варіант</button><button class="btn primary sm" id="sgg-open" data-hint="Розкласти пісню на доріжки, ноти й акорди та відкрити як звичайний проєкт">Відкрити як проєкт</button><button class="btn sm" id="sgg-edit" data-hint="Розібрати результат і скласти за ним редагований проєкт: той самий темп, тональність, акорди, форма й ритм ударних, але кожна партія — MIDI-ноти з інструментами, які можна правити">Зробити редагований проєкт</button></div>`;
+        <div class="row-end">${canMine ? `<button class="btn ghost sm" id="sgg-mine-go" data-hint="Перезаспівати вокал цієї пісні вашим голосом. Оригінал залишиться">Заспівати моїм голосом</button>` : ""}<button class="btn ghost sm" id="sgg-again" data-hint="Ті самі налаштування, інший варіант">Ще варіант</button><button class="btn ghost sm" id="sgg-keep" data-hint="Запам'ятати номер варіанта, щоб доопрацьовувати саме його">Залишити цей варіант</button><button class="btn primary sm" id="sgg-open" data-hint="Розкласти пісню на доріжки, ноти й акорди та відкрити як звичайний проєкт">Відкрити як проєкт</button><button class="btn sm" id="sgg-edit" data-hint="Розібрати результат і скласти за ним редагований проєкт: той самий темп, тональність, акорди, форма й ритм ударних, але кожна партія — MIDI-ноти з інструментами, які можна правити. Мелодія й бас переносяться нота в ноту, наскільки їх удалося розпізнати">Зробити редагований проєкт</button></div>`;
       $("#sgg-again", m).onclick = () => { $("#sgg-seed", m).value = ""; $("#sgg-go", m).click(); };
       const eu = $("#sgg-enr-use", m);
       if (eu) eu.onclick = () => {
@@ -794,12 +794,13 @@ async function sgToProject(m, r) {
     const info = await api.get(`/api/arrange/reference/${encodeURIComponent(pid)}`);
     if (info.error) throw new Error(info.error);
     const genre = info.genres && info.genres[0] ? info.genres[0].id : null;
-    const res = await sgJob("/api/arrange/reference", { pid, genre, keep_tempo: true, keep_chords: true, keep_key: true, keep_drums: true, melody: true, quality: UIP.arrQuality || "studio" },
+    const res = await sgJob("/api/arrange/reference", { pid, genre, keep_tempo: true, keep_chords: true, keep_key: true, keep_drums: true, melody: true, exact: true, quality: UIP.arrQuality || "studio" },
       (f) => step(0.72 + 0.27 * f, f < 0.15 ? "Пишу партії за планом результату…" : "Збираю проєкт: інструменти, ефекти, мікс…"));
     sgBusy(m, null);
     bar.hidden = true;
     const p = res.projects[0];
-    toast(tr("Готово: редагований проєкт за звучанням результату. Розібраний результат збережено окремим проєктом."));
+    const ex = p.exact || {};
+    toast(tr(ex.lead && ex.bass ? "Готово: мелодію й бас перенесено нотами, решту партій складено за планом результату." : ex.lead ? "Готово: мелодію перенесено нотами. Бас розпізнати не вдалося, тому його складено заново." : ex.bass ? "Готово: бас перенесено нотами. Мелодію розпізнати не вдалося, тому її складено заново." : "Готово, але мелодію й бас розпізнати не вдалося: їх складено заново за планом результату."));
     await arrOpen(p.pid, m, null);
   } catch (e) { sgBusy(m, null); bar.hidden = true; toast(e.message, true); }
 }

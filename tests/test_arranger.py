@@ -122,6 +122,7 @@ for(const g of Object.values(Plugins.SYNTH_PRESETS))o.synth.push(...Object.keys(
     if out.returncode != 0:
         pytest.skip("node недоступний")
     have = json.loads(out.stdout)
+    more = (ROOT / "app/ui/sounds4.js").read_text(encoding="utf-8")
     mixing = (ROOT / "app" / "ui" / "mixing.js").read_text(encoding="utf-8")
     gs = {(x["program"], x["drums"]) for x in CT.builtin_list()}
     from app.engine.arranger import mixplan as MP
@@ -129,7 +130,7 @@ for(const g of Object.values(Plugins.SYNTH_PRESETS))o.synth.push(...Object.keys(
     for pid, prof in PR.PROFILES.items():
         for role, ref in prof["inst"].items():
             if ref["engine"] == "synth":
-                assert ref["preset"] in have["synth"], (pid, role, ref)
+                assert ref["preset"] in have["synth"] or f'"{ref["preset"]}":' in more, (pid, role, ref)
             elif ref["engine"] in ("gm", "gmkit"):
                 assert (ref["program"], ref["engine"] == "gmkit") in gs, (pid, role, ref)
             for fx in MP.chain(role, prof["arch"], ref):

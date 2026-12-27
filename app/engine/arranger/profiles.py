@@ -313,3 +313,29 @@ def has_genre(text: str | None) -> bool:
 
 def get(pid: str) -> dict:
     return copy.deepcopy(PROFILES.get(pid) or PROFILES["ua_pop"])
+
+
+FLUTE, VIOLIN, CELLO, SAX, HORN = gm(73, 0, "Flute"), gm(40, 0, "Violin"), gm(42, 0, "Cello"), gm(65, 0, "Alto Sax"), gm(60, 0, "French Horns")
+PIANO, CLEAN, NYLON, JAZZ = gm(0, 0, "Grand Piano"), gm(27, 0, "Clean Guitar"), gm(24, 0, "Nylon Guitar"), gm(26, 0, "Jazz Guitar")
+VOX, SYNC, SAW = syn("Вокальний синт"), syn("Синк-лід"), syn("Суперсо-лід")
+VOICES = {"flute": [FLUTE], "violin": [VIOLIN], "cello": [CELLO], "sax": [SAX], "piano": [PIANO], "guitar": [CLEAN, NYLON, JAZZ], "vox": [VOX],
+          "synth": [SYNC, SAW, syn("Синтвейв-лід"), syn("Квадрат-лід")], "bells": [syn("Дзвіночок (FM)"), gm(11, 0, "Vibraphone"), gm(12, 0, "Marimba"), syn("Плак")]}
+LEADS = {
+    "ua_pop": [CLEAN, PIANO, FLUTE, SAW, VOX, VIOLIN], "dance_pop": [CLEAN, SAW, VOX, SAX, FLUTE], "kpop": [SYNC, SAW, VOX], "ballad": [FLUTE, VIOLIN, CELLO, SAX],
+    "indie_folk": [FLUTE, VIOLIN, NYLON], "rnb": [FLUTE, JAZZ, SAX, VOX], "lofi": [JAZZ, SAX, FLUTE, PIANO, gm(11, 0, "Vibraphone")], "chillout": [FLUTE, SAX, NYLON],
+    "trap": [FLUTE, VOX, syn("Трап-флейта"), PIANO, VIOLIN, syn("Касетний хор")], "ua_rap": [FLUTE, PIANO, VIOLIN, VOX, NYLON], "drill": [PIANO, VIOLIN, syn("Дрилл-стрінги"), VOX],
+    "phonk": [syn("Фонк-лід"), syn("Фонк-ковбел"), VOX], "emorap": [CLEAN, VOX, FLUTE], "boombap": [gm(56, 0, "Trumpet"), SAX, FLUTE], "lounge_rap": [FLUTE, syn("Дудук (синт)"), NYLON],
+    "house": [VOX, SYNC, SAW], "techhouse": [SYNC, VOX], "ukgarage": [VOX, SYNC, syn("Хаус-орган")], "deephouse": [FLUTE, SAX, VOX], "afrohouse": [gm(75, 0, "Pan Flute"), VOX, SAX, gm(108, 0, "Kalimba")],
+    "edm": [SYNC, SAW, VOX], "future_bass": [SAW, VOX], "melodic_bass": [SAW, VOX], "dnb": [SAW, VOX, SYNC], "liquid": [FLUTE, VOX, VIOLIN], "synthwave": [syn("Синтвейв-лід"), syn("Гувер"), SAX],
+    "reggaeton": [FLUTE, VOX, CLEAN, gm(56, 0, "Trumpet")], "afrobeats": [FLUTE, SAX, CLEAN, gm(12, 0, "Marimba")],
+}
+for _g, _v in LEADS.items():
+    if _g in PROFILES:
+        PROFILES[_g]["alts"] = {**(PROFILES[_g].get("alts") or {}), "lead": copy.deepcopy(_v)}
+        PROFILES[_g]["inst"]["lead"] = copy.deepcopy(_v[0])
+for _p in PROFILES.values():
+    if _p["inst"]["arp"].get("preset") in ("Плак", "Фьюче-плак") and _p["arch"] in ("house", "dnb", "dubstep", "pop"):
+        _p["alts"] = {**(_p.get("alts") or {}), "arp": [_p["inst"]["arp"], syn("Полісинт 80-х"), syn("Теплі клавіші"), gm(24, 0, "Nylon Guitar") if _p["arch"] == "pop" else syn("Синтвейв-лід")]}
+for _g, _v in {"ethno": [gm(46, 0, "Harp"), gm(24, 0, "Nylon Guitar"), syn("Аналогові струнні")], "dance_pop": [syn("Акорд-стаб"), gm(0, 0, "Grand Piano"), syn("Полісинт 80-х")],
+               "afrohouse": [gm(12, 0, "Marimba"), gm(4, 0, "Tine Electric Piano"), syn("Хаус-орган")]}.items():
+    PROFILES[_g]["alts"]["chords"] = _v

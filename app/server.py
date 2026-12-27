@@ -2099,7 +2099,7 @@ def arrange_sound_needs():
 
 
 def _arr_req(data: dict) -> dict:
-    keys = ("prompt", "preset", "title", "bpm", "key", "meter", "seconds", "energy", "complexity", "humanize", "seed", "exclude", "pump", "sound", "surprise", "quality", "form_variant", "modulate", "postchorus", "taste")
+    keys = ("prompt", "preset", "title", "bpm", "key", "meter", "seconds", "energy", "complexity", "humanize", "seed", "exclude", "pump", "sound", "surprise", "quality", "form_variant", "modulate", "postchorus", "taste", "voice")
     req = {k: data.get(k) for k in keys if data.get(k) not in (None, "")}
     if "taste" in req:
         req["taste"] = bool(req["taste"])
@@ -2158,6 +2158,14 @@ def arrange_generate():
         return jsonify({"error": str(e)}), 400
     req["seed"] = first["seed"]
     exact = bool(data.get("exact"))
+    composer = str(data.get("composer") or "")
+    module = None
+    if composer in ("module", "best"):
+        from .engine import extra_models as XM
+
+        module = XM.path("coauthor")
+        if module is None:
+            return jsonify({"error": "Потрібен модуль «Співавтор: дописати ноти». Встановіть його в Налаштування → Додаткові модулі."}), 400
     use_hist = data.get("history", True) is not False
 
     def run(progress):
@@ -2180,6 +2188,12 @@ def arrange_generate():
                 k = cand or AR.engine.CANDIDATES.get(str(req.get("quality") or "studio"), 4)
                 progress(base + 0.02 / n, pre + (f"Складаю й порівнюю {k} варіанти композиції…" if k > 1 else "Складаю форму, гармонію й партії…"))
                 spec = AR.generate_best(r, pool + sigs, cand, progress=lambda f, m, b=base, p=pre: progress(b + (0.02 + 0.12 * f) / n, p + m))
+                if module is not None:
+                    from .engine.arranger import cowrite as CW
+
+                    say = lambda f, b=base, p=pre: progress(b + (0.02 + 0.13 * f) / n, p + "Модуль пише мелодію й бас, програма розставляє партії…")
+                    say(0.0)
+                    spec["cowrite"] = CW.write(spec, module, say, better=composer == "best")
                 sigs.append(spec["signature"])
                 progress(base + 0.15 / n, pre + "Партії готові, перевіряю ноти…")
                 if data.get("auto_balance") is False:
@@ -2191,7 +2205,7 @@ def arrange_generate():
                 res = AD.commit(spec, lambda f, m=None: progress(base + (0.25 + 0.75 * f) / n, pre + (m or "")))
                 sel = spec.get("selection") or {}
                 res.update(title=spec["title"], seed=spec["seed"], genre=spec["genre_name"], bpm=spec["bpm"], key=spec["key"]["name"], seconds=spec["actual_seconds"],
-                           candidates=len(sel.get("candidates") or []), hook=sel.get("hook"), novelty=sel.get("novelty"), heard=len(sel.get("audio") or []))
+                           candidates=len(sel.get("candidates") or []), hook=sel.get("hook"), novelty=sel.get("novelty"), heard=len(sel.get("audio") or []), cowrite=(spec.get("cowrite") or {}).get("parts"))
                 out.append(res)
             if use_hist:
                 NV.remember(sigs)
@@ -2251,7 +2265,10 @@ def arrange_reference():
         try:
             progress(0.02, "Слухаю пісню-зразок: темп, форма, акорди, ударні…")
             ref = REF.analyse(pid)
-            req = REF.request(ref, data.get("genre") or None, data.get("seed"), quality=str(data.get("quality") or "studio"), **flags)
+            req = REF.request(ref, data.get("genre") or None, data.get("seed"), quality=str(data.get("quality") or "studio"), exact=bool(data.get("exact")), **flags)
+            req["quality"] = "fast" if data.get("exact") else req["quality"]
+            if data.get("voice"):
+                req["voice"] = str(data["voice"])[:20]
             req["reference"]["title"] = ref["title"]
             AR.plan(req)
             pool = NV.load()
@@ -2264,7 +2281,7 @@ def arrange_reference():
                     spec["provenance"]["fallbacks"] = list(spec["provenance"].get("fallbacks") or []) + got
             res = AD.commit(spec, lambda f, m=None: progress(0.25 + 0.75 * f, m or ""))
             NV.remember([spec["signature"]])
-            res.update(title=spec["title"], seed=spec["seed"], genre=spec["genre_name"], bpm=spec["bpm"], key=spec["key"]["name"], seconds=spec["actual_seconds"])
+            res.update(title=spec["title"], seed=spec["seed"], genre=spec["genre_name"], bpm=spec["bpm"], key=spec["key"]["name"], seconds=spec["actual_seconds"], exact=spec.get("exact"))
             progress(1.0, "Готово")
             return {"projects": [res]}
         finally:
