@@ -596,7 +596,7 @@ def test_api_generate_quality_and_history(monkeypatch, tmp_path):
     assert res["status"] == "done" and res["result"]["projects"][0]["candidates"] == 1
     job = c.post("/api/arrange/generate", json={"surprise": True, "seconds": 30, "quality": "studio"}, headers=OWN).get_json()["job"]
     res = _wait(c, job)
-    assert res["status"] == "done" and res["result"]["projects"][0]["candidates"] == 4
+    assert res["status"] == "done" and res["result"]["projects"][0]["candidates"] == 10
     assert len(NV.load()) == 2
     assert c.post("/api/arrange/history/clear", headers=OWN).get_json()["removed"] == 2
 

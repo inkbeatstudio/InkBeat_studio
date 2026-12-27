@@ -5,6 +5,7 @@ import time
 
 from . import contracts as K
 from . import form as F
+from . import genremodel as GM
 from . import harmony as H
 from . import mixplan as MP
 from . import parts as PT
@@ -90,6 +91,7 @@ def plan(req: dict) -> dict:
     fk = prof.get("form", "song")
     variants = PR.FORM_VARIANTS.get(fk) or [PR.FORMS.get(fk) or PR.FORMS["song"]]
     want = req.get("form_variant")
+    free = want is None and req.get("postchorus") is None and not r["parsed"].get("hook_first") and not r["parsed"].get("drops")
     if want is None and r["parsed"].get("hook_first") and fk in PR.HOOK_FIRST:
         want = PR.HOOK_FIRST[fk]
     if want is None:
@@ -115,6 +117,9 @@ def plan(req: dict) -> dict:
         secs[-1]["bars"] += bars - (secs[-1]["start_bar"] + secs[-1]["bars"])
     else:
         secs = F.plan_form(prof.get("form", "song"), bars, r["energy"], custom)
+    learned = GM.form(r["profile_id"], bars, r["energy"], r["seed"]) if free and bpb == 4 and den == 4 else None
+    if learned:
+        secs, want = F.exact_form(learned), -2
     if isinstance(req.get("sections_exact"), list) and req["sections_exact"]:
         secs = F.exact_form(req["sections_exact"][:40])
         bars = sum(x["bars"] for x in secs)
@@ -129,7 +134,7 @@ def plan(req: dict) -> dict:
         locked = REF.locked_chords(rf, bpb, ppq, bars)
         for c in locked or []:
             c["section"] = next((x["id"] for x in secs if x["start_bar"] * bar <= c["start_tick"] < (x["start_bar"] + x["bars"]) * bar), secs[-1]["id"])
-    chords = H.build_chords(secs, prof, r["tonic"], r["mode"], bpb, ppq, rng, locked)
+    chords = H.build_chords(secs, prof, r["tonic"], r["mode"], bpb, ppq, rng, locked, r["profile_id"], r["seed"], r["bpm"])
     total = bars * bar
     spec = {"schema_version": K.SCHEMA_VERSION, "engine": K.ENGINE_VERSION, "title": r["title"], "seed": r["seed"], "prompt": r["prompt"],
             "genre": r["profile_id"], "genre_name": prof["name"], "arch": prof["arch"], "form_variant": want, "bpm": r["bpm"], "meter": {"numerator": bpb, "denominator": 4},
@@ -301,11 +306,11 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
         if "bass" in here and "bass" in want:
             notes["bass"] += PT.bass(C, s, prof["bass"])
         if "chords" in here and "chords" in want:
-            notes["chords"] += PT.chords(C, s, prof["chords"])
+            notes["chords"] += PT.follow_chords(C, s, PT.chords(C, s, prof["chords"]))
         if "pad" in here and "pad" in want:
             notes["pad"] += PT.pad(C, s)
         if "arp" in here and "arp" in want:
-            notes["arp"] += PT.arp(C, s, prof["arp"])
+            notes["arp"] += PT.follow_chords(C, s, PT.arp(C, s, prof["arp"]))
         lead_here = []
         if "lead" in here and ("lead" in want or "counter" in want):
             reg = 12 if s["kind"] in ("chorus", "drop") and s.get("index", 1) >= 3 and hi + 12 <= 96 and prof["lead"] not in ("theme",) else 0
@@ -418,7 +423,7 @@ def _clean(ns: list, role: str, total: int, ppq: int) -> list:
     return [[int(a), int(b), int(c), int(d)] for a, b, c, d in ns]
 
 
-CANDIDATES = {"fast": 1, "studio": 4, "ultimate": 10}
+CANDIDATES = {"fast": 1, "studio": 10, "ultimate": 24}
 AUDIO_TOP = {"fast": 0, "studio": 2, "ultimate": 3}
 AUDIO_WEIGHT = 0.5
 AUDIO_WORKERS = 3
@@ -429,7 +434,7 @@ def generate_best(req: dict, pool: list | None = None, candidates: int | None = 
     from . import taste as TS
 
     quality = str(req.get("quality") or "studio")
-    n = max(1, min(16, int(candidates or CANDIDATES.get(quality, 4))))
+    n = max(1, min(32, int(candidates or CANDIDATES.get(quality, 4))))
     base = plan(req)["seed"]
     tried, all_ = [], []
     prof = TS.load() if req.get("taste", True) else None

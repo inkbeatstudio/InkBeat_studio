@@ -127,22 +127,32 @@ def hook_score(spec: dict) -> float:
     return round(0.2 * s_range + 0.2 * s_steps + 0.12 * s_leaps + 0.1 * s_rep + 0.25 * s_recur + 0.13 * s_peak, 4)
 
 
+def bar_len(spec: dict) -> int:
+    return spec["meter"]["numerator"] * spec["ppq"] * 4 // spec["meter"]["denominator"]
+
+
 def natural_score(spec: dict) -> float:
+    from . import genremodel as GM
     from . import popmodel as PM
 
     sc = (0, 2, 3, 5, 7, 8, 10) if spec["key"]["mode"] == "minor" else (0, 2, 4, 5, 7, 9, 11)
     mod = spec.get("modulation") or {}
-    vals = []
+    vals, tab = [], GM.melody_table(spec["genre"])
+    bar = bar_len(spec)
     for s in spec["sections"]:
         if s["kind"] not in ("verse", "chorus", "drop"):
             continue
         up = mod.get("semitones", 0) if mod and s["start_tick"] >= mod["start_tick"] else 0
-        deg = []
+        deg, bars = [], {}
         for n in _lead_mono(spec, s["start_tick"], s["end_tick"]):
+            b, q = divmod(n["start_tick"] - s["start_tick"], bar)
+            bars.setdefault(b, []).append(round(q * 4 / spec["ppq"]))
             o, r = divmod(n["pitch"] - spec["key"]["tonic"] - up, 12)
             deg.append(o * 7 + min(range(7), key=lambda i: abs(sc[i] - r)))
         if len(deg) > 6:
-            vals.append(PM.naturalness([b - a for a, b in zip(deg, deg[1:])]))
+            vals.append(PM.naturalness([b - a for a, b in zip(deg, deg[1:])], tab))
+        if len(bars) > 3 and spec["meter"]["numerator"] == 4 and spec["meter"]["denominator"] == 4:
+            vals.append(PM.rhythm_naturalness(list(bars.values()), tab))
     return round(sum(vals) / len(vals), 4) if vals else 0.5
 
 
@@ -154,5 +164,5 @@ def score(spec: dict, pool: list) -> dict:
     en = [s["energy"] for s in spec["sections"]]
     contour = min(1.0, (max(en) - min(en)) / 0.6)
     natural = natural_score(spec)
-    total = 0.4 * hook + 0.15 * natural + 0.15 * contour + 0.3 * (1.0 - max(0.0, near - 0.35) / 0.65) - 0.3 * issues
+    total = 0.25 * hook + 0.3 * natural + 0.15 * contour + 0.3 * (1.0 - max(0.0, near - 0.35) / 0.65) - 0.3 * issues
     return {"total": round(total, 4), "hook": hook, "novelty": round(1.0 - near, 4), "contour": round(contour, 3), "natural": natural, "issues": issues, "sig": sig}

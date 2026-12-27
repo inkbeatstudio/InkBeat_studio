@@ -50,10 +50,19 @@ STYLE_GB = {"pop": "pop", "house": "house", "techno": "techno", "trap": "trap", 
 
 HUMAN = {"rock": ("rock",), "hardrock": ("rock", "halftime"), "indierock": ("indie", "rock"), "punk": ("punk",), "ballad": ("pop", "soul"),
          "folk": ("country", "pop"), "boombap": ("hiphop",), "lofi": ("hiphop",), "rnb": ("soul", "hiphop"), "breaks": ("funk",), "chill": ("pop", "soul")}
-HUMAN_HALF = {"pop": ("pop", "funk")}
+HUMAN_HALF = {"pop": ("pop", "funk"), "dnb": ("break",), "metal": ("metal",)}
 LOOPS = {"trap": "trap", "trap_slow": "trap_slow", "house": "house", "techhouse": "house", "techno": "techno", "synthwave": "synthwave"}
 LOOP_SHARE = 0.75
 HUMAN_SOFT = {"h": [], "y": [], "r": []}
+
+
+def _breaks(lib: dict) -> list:
+    out = []
+    for w in lib.get("funk", []) + lib.get("soul", []):
+        k, s = {int(h[0]) for h in w["lanes"].get("k", [])}, {int(h[0]) for h in w["lanes"].get("s", []) if h[1] >= 60}
+        if 0 in k and {4, 12, 20} <= s and len(s) <= 9 and 3 <= len(k) <= 8 and not {4, 12} & k and any(x % 4 for x in k):
+            out.append({**w, "bpm": 172})
+    return out
 
 
 def _gmd() -> dict:
@@ -65,6 +74,9 @@ def _gmd() -> dict:
             _CACHE["gmd"] = json.loads((Path(__file__).resolve().parent.parent / "data" / "gmd_grooves.json").read_text(encoding="utf-8"))["families"]
         except Exception:
             _CACHE["gmd"] = {}
+        from . import genremodel as GM
+
+        _CACHE["gmd"] = {**_CACHE["gmd"], **{k: v for k, v in (GM.model().get("drums") or {}).items() if len(v) >= 12}, "break": _breaks(_CACHE["gmd"])}
     return _CACHE["gmd"]
 
 

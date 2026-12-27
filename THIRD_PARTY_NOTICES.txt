@@ -535,3 +535,28 @@ Used in app/engine/data/edm_model.json: two-bar rhythms of chords and bass, grou
 
 SYN-SE1, https://zenodo.org/records/13993751
 Used in app/content/analog: recordings of five presets of a Studio Electronics SE-1 synthesizer. Changes: every second note kept, converted to mono, trimmed, levelled and saved as FLAC.
+
+--------------------------------------------------------------------------------
+Data behind app/engine/data/genre_model.json
+InkBeat Studio ships only statistics and short two-bar patterns derived from the datasets below. No songs, melodies, lyrics, titles or recordings are included. Part of every dataset is kept aside for tools/genre_realism.py and is not used in the model.
+
+Harmonix Set
+Source: https://github.com/urinieto/harmonixset
+Copyright (c) 2019 Oriol Nieto. License: MIT
+Used for: order and length of song sections by genre.
+
+ChoCo: the Chord Corpus
+Source: https://github.com/smashub/choco
+License: Creative Commons Attribution 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
+Used for: four-bar chord progressions written as scale degrees and found in several songs, with their frequencies (Billboard, iReal Pro and Rock Corpus partitions). The partitions under a non-commercial license are not used.
+
+PDMX: A Large-Scale Public Domain MusicXML Dataset
+Source: https://zenodo.org/records/15571083
+License: Creative Commons Attribution 4.0 International (CC BY 4.0); the scores are marked by their uploaders as public domain or CC0, and files with a license conflict are not used.
+Used for: probabilities of melodic rhythms and steps by genre, two-bar bass patterns stored as intervals from the chord root, and two-bar metal drum patterns.
+
+GuitarSet
+Source: https://zenodo.org/records/3371780
+Q. Xi, R. Bittner, J. Pauwels, X. Ye, J. P. Bello, "GuitarSet: A Dataset for Guitar Transcription", ISMIR 2018
+License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+Used for: two-bar strumming and picking patterns (positions, stroke direction, number of strings, micro-timing). No pitches or audio are included.

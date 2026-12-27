@@ -5,6 +5,7 @@ import math
 import random
 
 from . import edmmodel as EM
+from . import genremodel as GM
 from . import popmodel as PM
 from . import theory as T
 from .grooves import NOTE, lanes
@@ -29,6 +30,8 @@ class Ctx:
         self.human = float(spec.get("humanize", 0.5))
         self.swing = 0.0 if spec.get("no_swing") else float(profile.get("swing") or 0.0)
         self.kicks: dict[int, list[int]] = {}
+        self.genre = str(spec.get("genre") or "")
+        self.mel = GM.melody_table(self.genre)
 
     def steps(self) -> int:
         return self.bpb * 4
@@ -236,9 +239,70 @@ BASS_PATS = {
 }
 
 
+def bass_learned(C: Ctx, s: dict, style: str) -> list | None:
+    if C.steps() != 16 or s["energy"] < 0.42:
+        return None
+    a = s["start_bar"]
+    hits = sorted({round((h - (a + i) * C.bar) / C.s16) + 16 * i for i in range(min(2, s["bars"])) for h in C.kicks.get(a + i) or []})
+    main = GM.bass_pattern(style, C.genre, hits, s["energy"], s["kind"], C.spec["seed"], False)
+    if not main:
+        return None
+    turn = GM.bass_pattern(style, C.genre, hits, s["energy"], s["kind"], C.spec["seed"], True)
+    out, low = [], 33
+    for b, t0 in C.sec_bars(s):
+        pat = turn if (b // 2) % 4 == 3 else main
+        half = [x for x in pat if x[0] // 16 == b % 2]
+        for i, (q, ln, iv, up) in enumerate(half):
+            st = q % 16
+            at = t0 + st * C.s16
+            c = C.chord(at)
+            r = low + (c["root"] - low) % 12
+            tones = T.chord_pcs(c["root"], c["quality"])
+            nxt = C.chord(t0 + C.bar)["root"]
+            p = r + iv
+            if iv in (3, 4) and len(tones) > 1:
+                p = r + (tones[1] - c["root"]) % 12
+            elif iv and p % 12 not in tones and p % 12 not in C.scale and not (i == len(half) - 1 and (p - nxt) % 12 in (1, 2, 10, 11)):
+                p = T.nearest(p, C.scale, 24, 60)
+            if st == 0 or at == c["start_tick"]:
+                p = r
+            p += 12 if up and p + 12 <= 55 else 0
+            end = half[i + 1][0] % 16 if i + 1 < len(half) else 16
+            v = 106 if st == 0 else 96 if st % 4 == 0 else 88 if st % 2 == 0 else 80
+            _n(out, at, max(1, min(ln, end - st)) * C.s16 - 12, p, int(v * (0.85 + 0.15 * s["energy"])))
+    return out
+
+
+def follow_chords(C: Ctx, s: dict, notes: list) -> list:
+    cuts = [(a, b) for a, b in zip(C.chords, C.chords[1:]) if b["start_tick"] % C.bar and s["start_tick"] <= b["start_tick"] < s["end_tick"]]
+    if not cuts:
+        return notes
+    out = []
+    for n in notes:
+        hit = next(((a, b) for a, b in cuts if n[0] < b["end_tick"] and n[0] + n[1] > b["start_tick"] + C.s16 // 2 and n[0] // C.bar == b["start_tick"] // C.bar), None)
+        if hit is None:
+            out.append(n)
+            continue
+        old, new = hit
+        tones = T.chord_pcs(new["root"], new["quality"])
+        p = n[2] if n[2] % 12 in tones else T.nearest(n[2] + 0.1, tones, max(0, n[2] - 6), min(127, n[2] + 6))
+        t1 = new["start_tick"]
+        if n[0] >= t1:
+            out.append([n[0], n[1], p, n[3]])
+            continue
+        out.append([n[0], max(30, t1 - n[0] - 12), n[2], n[3]])
+        if n[0] + n[1] - t1 >= C.s16:
+            out.append([t1, n[0] + n[1] - t1, p, max(1, n[3] - 4)])
+    return out
+
+
 def bass(C: Ctx, s: dict, style: str) -> list:
     if style in EM.BASS:
         got = bass_edm(C, s, style)
+        if got:
+            return got
+    if style in GM.BASS:
+        got = bass_learned(C, s, style)
         if got:
             return got
     out = []
@@ -383,7 +447,41 @@ def bass_edm(C: Ctx, s: dict, style: str) -> list | None:
     return out
 
 
+def chords_strum(C: Ctx, s: dict, style: str) -> list | None:
+    if C.steps() != 16:
+        return None
+    bpm = float(C.spec.get("bpm") or 100)
+    main = GM.strum_pattern(style, bpm, s["energy"], s["kind"], C.spec["seed"], False)
+    if not main:
+        return None
+    turn = GM.strum_pattern(style, bpm, s["energy"], s["kind"], C.spec["seed"], True)
+    out = []
+    for b, t0 in C.sec_bars(s):
+        for q, d, n, low, dirn, off, spread in turn if (b // 2) % 4 == 3 else main:
+            if q // 16 != b % 2:
+                continue
+            st = q % 16
+            at = t0 + int(round((st + off * (0.35 + 0.5 * C.human)) * C.s16))
+            at = max(t0, at)
+            c = C.chord(t0 + st * C.s16)
+            r = 40 + (c["root"] - 40) % 12
+            iv = T.QUALITY.get(c["quality"], T.QUALITY[""])
+            strings = [r, r + iv[2], r + 12, r + 12 + iv[1], r + 12 + (iv[3] if len(iv) > 3 and iv[3] < 12 else iv[2]), r + 24]
+            i0 = min(low, 6 - n)
+            grab = strings[i0:i0 + n]
+            order = grab if dirn > 0 else grab[::-1]
+            gap = C.ppq * bpm / 60 * spread / 1000 / max(1, len(order) - 1)
+            v = (94 if st == 0 else 86 if st % 8 == 0 else 80 if st % 4 == 0 else 72 if st % 2 == 0 else 64) + (0 if dirn > 0 else -6)
+            for k, p in enumerate(order):
+                _n(out, at + int(k * gap), min(d, 16 - st + 1) * C.s16 - 10, p, int((v - 2 * k) * (0.82 + 0.2 * s["energy"])))
+    return out
+
+
 def chords(C: Ctx, s: dict, style: str, voicing_lo: int = 53, voicing_hi: int = 77) -> list:
+    if style in GM.STRUM:
+        got = chords_strum(C, s, style)
+        if got:
+            return got
     if style in EM.CHORDS:
         got = chords_edm(C, s, style, voicing_lo, voicing_hi)
         if got:
@@ -521,12 +619,11 @@ def chords(C: Ctx, s: dict, style: str, voicing_lo: int = 53, voicing_hi: int = 
 def pad(C: Ctx, s: dict) -> list:
     out = []
     prev = None
-    last = None
-    for b, t0 in C.sec_bars(s):
-        c = C.chord(t0)
-        if last is c and b:
+    a, z = s["start_bar"] * C.bar, (s["start_bar"] + s["bars"]) * C.bar
+    for c in C.chords:
+        if c["end_tick"] <= a or c["start_tick"] >= z:
             continue
-        last = c
+        t0 = max(a, c["start_tick"])
         vo = T.voice(c["root"], c["quality"], prev, 48, 72, 4)
         prev = vo
         end = min(c["end_tick"], (s["start_bar"] + s["bars"]) * C.bar)
@@ -672,7 +769,7 @@ def _shape(C: Ctx, n: int, contour: int) -> list:
     if PM.model():
         prev = "s"
         for _ in range(1, n):
-            d = PM.next_step(C.rng, prev, cum, contour)
+            d = PM.next_step(C.rng, prev, cum, contour, C.mel)
             if not -4 <= cum + d <= 5:
                 d = -d if -4 <= cum - d <= 5 else 0
             cum, prev = cum + d, d
@@ -734,6 +831,12 @@ def _realize(C: Ctx, t0: int, rhythm, shape, anchor: int, lo: int, hi: int, ener
                 cands = keep or cands
             if cands:
                 p = min(cands, key=lambda q: abs(q - p))
+        if p % 12 not in tones:
+            alien = [q for q in (p - 1, p + 1) if q % 12 in tones and q % 12 not in C.scale and lo <= q <= hi]
+            if alien:
+                p = alien[0]
+            elif ln >= 3 and (p - 1) % 12 in tones:
+                p = p - 1 if (p - 1) % 12 in C.scale and p - 1 >= lo else p
         while p > hi and p - 12 >= lo:
             p -= 12
         while p < lo and p + 12 <= hi:
@@ -753,7 +856,7 @@ def melody_learned(C: Ctx, s: dict, style: str, lo: int, hi: int, memory: dict, 
     plan = memory.get(("learned", key))
     if plan is None:
         dens = "sparse" if key in ("intro", "breakdown", "outro") or e < 0.45 else "busy" if key in ("chorus", "drop", "postchorus") and e > 0.8 and C.complexity > 0.5 and style != "ballad" else "mid"
-        plan = PM.phrase_plan(random.Random(C.rng.getrandbits(31) ^ sum(ord(ch) * (i + 1) for i, ch in enumerate(key)) * 7919), dens)
+        plan = PM.phrase_plan(random.Random(C.rng.getrandbits(31) ^ sum(ord(ch) * (i + 1) for i, ch in enumerate(key)) * 7919), dens, C.mel)
         memory[("learned", key)] = plan
     anchor = T.nearest(center, [C.tonic, (C.tonic + 7) % 12, (C.tonic + (3 if C.mode == "minor" else 4)) % 12], lo, hi)
     pull = PM.chord_tone_pull()

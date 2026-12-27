@@ -1,11 +1,11 @@
 # Стан розробки
 
-Оновлено 25.12.2026. Цей файл описує поточний стан, а не історію: історія змін — `CHANGELOG.md`, повна директива власника — `docs/PRODUCT_VISION.md`.
+Оновлено 27.12.2026. Цей файл описує поточний стан, а не історію: історія змін — `CHANGELOG.md`, повна директива власника — `docs/PRODUCT_VISION.md`.
 
 ## Поточна версія
-- Гілка `main`, застосунок 4.1.2 (`app/engine/project.py`, `VERSION`), рушій аранжувань 2.1.0 (`app/engine/arranger/contracts.py`, `ENGINE_VERSION`).
+- Гілка `main`, застосунок 4.2.0 (`app/engine/project.py`, `VERSION`), рушій аранжувань 2.2.0 (`app/engine/arranger/contracts.py`, `ENGINE_VERSION`).
 - Зміна `VERSION` у `main` запускає збірку випуску (Release). Інші перевірки CI: tests (windows-latest, ubuntu-latest), native-win, Native core, windows-full.
-- Еталон заміру рушія: `docs/benchmark/arranger_2.1.0.json`; еталон розбору пісень: `docs/benchmark/analysis_stems_3.96.0.json`.
+- Еталон заміру рушія: `docs/benchmark/arranger_2.2.0.json`; еталон розбору пісень: `docs/benchmark/analysis_stems_3.96.0.json`.
 
 ## Середовище розробки
 - Робота ведеться прямо в клоні `/home/claude/inkbeat_studio` (`inkbeatstudio/InkBeat_studio`). Окремого робочого дерева й скрипта синхронізації більше немає.
@@ -39,6 +39,10 @@
 - Спектр усюди вимірюється як енергія третьоктавної смуги (`thirdOctave`, `arrBandPow`, `mixrefs.curve`): рожевий шум має давати рівну лінію (`tests/test_spectrum.py`). Цільові криві — `ARG_REF` в `arranger.js`.
 - Навчена модель: `app/engine/data/pop_model.json` (POP909, MIT), збирає `tools/build_pop_model.py <тека POP909>`, застосовує `app/engine/arranger/popmodel.py`. Кожна 9-та пісня відкладена для `tools/melody_realism.py`; результат — `docs/benchmark/melody_realism_2.0.0.json`. Після зміни мелодій міряти знову. Набір — поп.
 - Біти електроніки: `loop_grooves.json` збирає `tools/build_beat_model.py <wav> <мітки>` із частини петель WaivOps (розпізнавач `tools/loop_beats.py`; на 60 власних петлях F: бочка 0,89, хети 0,86, малий 0,83). Ритми акордів і басу: `edm_model.json`, `tools/build_edm_model.py <midi>`. Застосовують `grooves.loop_pats` і `edmmodel.py`, частка 75 %, решта — правила. Фонк, дрил, днб, дабстеп, реггетон, афробіти: біти досі за правилами.
+- Модель жанрів: `app/engine/data/genre_model.json` (форма, гармонія, мелодія, бас, гітара, метал) збирає `tools/build_genre_model.py --harmonix --choco --pdmx --guitarset [--test held.json]`, застосовує `app/engine/arranger/genremodel.py`; відповідність жанрів і частки — у таблицях на його початку. Кожна 7-ма пісня відкладена. `tools/genre_realism.py held.json [--root інша_копія]` міряє відстань до відкладених пісень (`docs/benchmark/genre_realism_*.json`). Частина відстані в акордах — навмисна: створені пісні частіше мінорні, ніж набори.
+- PDMX для навчання: з архіву `mid.tar.gz` беруться файли без конфлікту ліцензій із позначкою жанру; `index.json` зв'язує номер файлу з жанрами (`g`).
+- Акорд може змінюватися посеред такту: `parts.follow_chords` переводить туди акорди й арпеджіо, бас і мелодія читають акорд за часом.
+- Без навчених даних лишаються: біти фонку, дрилу, дабстепу, реггетону й афробітів; гармонія трапу, дрилу, техно; форма техно, трансу, днб і дабстепу.
 - Вбудований пакет `se1` (`app/content/analog`): клавіша на записах тримається близько 0,3 с, тому лише для коротких нот.
 - «Навчити жанр»: `app/engine/arranger/learn.py`, дані в `~/.inkbeat/learned.json`, від 3 пісень на жанр; `reference.py` застосовує ритм, грув і баланс. Перевірено на трьох власних рендерах, розібраних зі стемів; на справжніх піснях не перевірено.
 - Нативне ядро (`native/`) робить експорт, заморожування й доводку (`/native/quick`). Відтворення поки йде через браузерний рушій.

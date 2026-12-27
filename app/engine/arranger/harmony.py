@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import random
 
+from . import genremodel as GM
 from . import popmodel as PM
 from . import theory as T
 from .profiles import PROG
@@ -39,7 +40,7 @@ def vary(prog: list, mode: str, rng: random.Random) -> list:
     return out
 
 
-def choose_progressions(profile: dict, mode: str, rng: random.Random) -> dict:
+def choose_progressions(profile: dict, mode: str, rng: random.Random, learned: dict | None = None) -> dict:
     bank = [vary(p, mode, rng) for p in PROG[profile["prog"]["minor" if mode == "minor" else "major"]]]
     if profile["prog"]["minor" if mode == "minor" else "major"] in PM.LEARNED_PROGS and PM.model():
         for i in range(len(bank)):
@@ -52,6 +53,8 @@ def choose_progressions(profile: dict, mode: str, rng: random.Random) -> dict:
     hook = bank[order[1 % len(bank)]]
     alt = bank[order[2 % len(bank)]]
     br = bank[order[3 % len(bank)]] if len(bank) > 3 else list(reversed(alt))
+    if learned:
+        main, hook, alt, br = learned["main"], learned["hook"], learned["alt"], learned["bridge"]
     for kind, idx in SECTION_PROG.items():
         picks[kind] = [main, hook, alt, br][idx]
     if profile.get("form") in ("club", "bass"):
@@ -62,11 +65,14 @@ def choose_progressions(profile: dict, mode: str, rng: random.Random) -> dict:
     return picks
 
 
-def build_chords(sections: list[dict], profile: dict, tonic: int, mode: str, bpb: int, ppq: int, rng: random.Random, locked: list | None = None) -> list[dict]:
+def build_chords(sections: list[dict], profile: dict, tonic: int, mode: str, bpb: int, ppq: int, rng: random.Random, locked: list | None = None, genre: str = "", seed: int = 0, bpm: float = 0) -> list[dict]:
     if locked:
         return [dict(c) for c in locked]
-    picks = choose_progressions(profile, mode, rng)
+    learned = GM.progressions(genre, mode, seed, str(profile.get("bass")), bpb == 4) if genre else None
+    picks = choose_progressions(profile, mode, rng, learned)
     hr = max(1, int(profile.get("hr") or 1))
+    if learned and bpm < 150:
+        hr = 1
     bar = bpb * ppq
     out = []
     for s in sections:
@@ -79,12 +85,19 @@ def build_chords(sections: list[dict], profile: dict, tonic: int, mode: str, bpb
         i = 0
         while b < n:
             tok = prog[i % len(prog)]
-            root, kind = T.degree_chord(tonic, mode, tok)
+            pair = tok.split("/")
+            root, kind = T.degree_chord(tonic, mode, pair[0])
             ln = min(span, n - b)
             if s["kind"] in ("prechorus", "build") and b + ln >= n and ln >= 1 and mode == "minor" and profile.get("form") not in ("club", "bass"):
                 root, kind = T.degree_chord(tonic, mode, "V")
+                pair = pair[:1]
             st = (s["start_bar"] + b) * bar
-            out.append({"start_tick": st, "end_tick": st + ln * bar, "root": root, "quality": kind, "section": s["id"]})
+            end = st + ln * bar
+            if len(pair) > 1:
+                r2, k2 = T.degree_chord(tonic, mode, pair[1])
+                out.append({"start_tick": st, "end_tick": end - bar // 2, "root": root, "quality": kind, "section": s["id"]})
+                st, root, kind = end - bar // 2, r2, k2
+            out.append({"start_tick": st, "end_tick": end, "root": root, "quality": kind, "section": s["id"]})
             b += ln
             i += 1
     merged = []

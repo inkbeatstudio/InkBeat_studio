@@ -9,7 +9,7 @@ from . import theory as T
 
 FILE = Path(__file__).resolve().parent.parent / "data" / "pop_model.json"
 _CACHE: dict = {}
-RANGE = {"sparse": (2, 7), "mid": (3, 11), "busy": (6, 13)}
+RANGE = {"sparse": (1, 5), "mid": (2, 9), "busy": (4, 13)}
 LEARNED_PROGS = {"pop_minor", "pop_major", "ballad_minor", "ballad_major", "folk_minor", "folk_major", "rock_minor", "rock_major", "latin_minor", "edm_minor", "trance_minor"}
 STARTS = {"major": ("I", "vi", "IV"), "minor": ("i", "VI", "iv", "III")}
 MELODY = {"pop": 1.0, "ballad": 1.0, "soul": 1.0, "folk": 1.0, "rock": 1.0, "latin": 0.8, "anthem": 0.7, "hook": 0.5, "trap": 0.5}
@@ -50,8 +50,8 @@ def pick_progression(mode: str, rng: random.Random, seen: list) -> list | None:
     return list(rng.choices([p for _, p in pool], weights=[n ** 0.8 for n, _ in pool])[0]) if pool else None
 
 
-def rhythm(rng: random.Random, dens: str) -> list:
-    m = model()
+def rhythm(rng: random.Random, dens: str, m: dict | None = None) -> list:
+    m = m or model()
     lo, hi = RANGE[dens]
     draw = lambda row: int(rng.choices(list(row), weights=list(row.values()))[0])
     on = [0, 4, 8]
@@ -70,13 +70,13 @@ def rhythm(rng: random.Random, dens: str) -> list:
     return out
 
 
-def form(rng: random.Random) -> str:
-    f = model()["form"]
+def form(rng: random.Random, m: dict | None = None) -> str:
+    f = (m or {}).get("form") or model()["form"]
     return rng.choices(list(f), weights=list(f.values()))[0]
 
 
-def _step(rng: random.Random, prev, cum: float, lift: float) -> int:
-    t = model()["step"]
+def _step(rng: random.Random, prev, cum: float, lift: float, m: dict | None = None) -> int:
+    t = (m or model())["step"]
     row = t.get(str(prev)) or t["s"]
     ds = [int(d) for d in row]
     w = [row[str(d)] * math.exp(-((cum + d - lift) ** 2) / (2 * SPREAD ** 2)) for d in ds]
@@ -117,11 +117,11 @@ def bars_of(rng: random.Random, letters: str, rh: dict) -> list:
     return out
 
 
-def next_step(rng: random.Random, prev, cum: float, lean: float) -> int:
-    return _step(rng, prev, cum, lean)
+def next_step(rng: random.Random, prev, cum: float, lean: float, m: dict | None = None) -> int:
+    return _step(rng, prev, cum, lean, m)
 
 
-def contour(rng: random.Random, letters: str, bars: list, lift: list) -> list:
+def contour(rng: random.Random, letters: str, bars: list, lift: list, m: dict | None = None) -> list:
     out, cum, prev, inner = [], 0, "s", {}
     for i, ch in enumerate(letters):
         r = bars[i]
@@ -137,7 +137,7 @@ def contour(rng: random.Random, letters: str, bars: list, lift: list) -> list:
                 if abs(cum + d - lift[i]) > 7:
                     d = -d
             else:
-                d = _step(rng, prev, cum, lift[i])
+                d = _step(rng, prev, cum, lift[i], m)
             cum += d
             prev = max(-7, min(7, d))
             steps.append(d)
@@ -147,13 +147,13 @@ def contour(rng: random.Random, letters: str, bars: list, lift: list) -> list:
     return out
 
 
-def phrase_plan(rng: random.Random, dens: str) -> dict:
-    letters = form(rng)
+def phrase_plan(rng: random.Random, dens: str, m: dict | None = None) -> dict:
+    letters = form(rng, m)
     second = letters[:2] + "".join(rng.choice([c, "E"]) for c in letters[2:])
     rh = {}
     for c in "ABCDE":
         for _ in range(4):
-            rh[c] = rhythm(rng, dens)
+            rh[c] = rhythm(rng, dens, m)
             if all(rh[c] != v for k, v in rh.items() if k != c):
                 break
     lift = rng.choice([[0, 0, 1, 0], [0, 1, 2, 0], [1, 0, 2, -1], [0, 2, 1, -1]])
@@ -161,8 +161,8 @@ def phrase_plan(rng: random.Random, dens: str) -> dict:
     same = rng.random() < 0.7
     if same:
         two[:2] = one[:2]
-    first = contour(rng, letters, one, lift)
-    other = contour(rng, second, two, [x + 1 for x in lift])
+    first = contour(rng, letters, one, lift, m)
+    other = contour(rng, second, two, [x + 1 for x in lift], m)
     if same:
         other[:2] = [list(x) for x in first[:2]]
     return {"letters": [letters, second], "bars": [one, two], "shape": [first, other]}
@@ -173,8 +173,8 @@ def chord_tone_pull() -> float:
     return max(0.0, min(1.0, (p - 0.43) / 0.57))
 
 
-def naturalness(intervals: list) -> float:
-    m = model()
+def naturalness(intervals: list, m: dict | None = None) -> float:
+    m = m or model()
     if not m or len(intervals) < 6 or not m.get("nll"):
         return 0.5
     t, prev, s = m["step"], "s", 0.0
@@ -186,6 +186,22 @@ def naturalness(intervals: list) -> float:
         prev = d
     mean, sd = m["nll"]
     return max(0.0, 1.0 - abs(s / len(intervals) - mean) / (4 * sd))
+
+
+def rhythm_naturalness(bars: list, m: dict | None = None) -> float:
+    m = m or model()
+    if not m or len(bars) < 4:
+        return 0.5
+    s = 0.0
+    top = m["half"]["s"]
+    tot = sum(top.values())
+    for on in bars:
+        x = sum(1 << i for i in set(on) if 0 <= i < 16)
+        a, z = str(x & 255), str(x >> 8)
+        row = m["half"].get(a) or top
+        s -= math.log((top.get(a, 0) + 0.5) / (tot + 20)) + math.log((row.get(z, 0) + 0.5) / (sum(row.values()) + 20))
+    mean = s / len(bars) / 2
+    return max(0.0, min(1.0, 1.0 - (mean - 2.2) / 2.6))
 
 
 def comp_pool(style: str, bpm: float) -> list:
