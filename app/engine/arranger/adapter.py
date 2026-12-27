@@ -344,7 +344,8 @@ def genre_kit(pk: str, take=0) -> dict | None:
     from .. import genrebank as GB
 
     name = (GB.BY_ID.get(pk) or {}).get("name") or pk
-    return {"type": "multi", "name": f"{name} · набір бітмейкера {re.sub(r"[^0-9]", "", kid)}", "zones": zones, "drums": True,
+    num = re.sub(r"[^0-9]", "", kid)
+    return {"type": "multi", "name": f"{name} · набір бітмейкера {num}", "zones": zones, "drums": True,
             "src": {"kind": "genrekit", "pk": pk, "kit": kid, "live": ((base or {}).get("src") or {}).get("live") or []}, "params": dict(MULTI_PARAMS)}
 
 
