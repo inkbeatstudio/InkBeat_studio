@@ -28,7 +28,7 @@ jobs:
 
       - name: Core tests
         shell: bash
-        run: ctest --test-dir native/build -C Release --output-on-failure
+        run: ctest --test-dir native/build -C Release --output-on-failure -V
 
       - uses: actions/setup-python@v5
         with:

@@ -7,6 +7,7 @@
 #include <chrono>
 #include <iostream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "inkbeat/dsp.hpp"
@@ -601,6 +602,54 @@ static void testStreamEngine(const fs::path& dir) {
     }
 }
 
+static void testStreamDiag(const fs::path& dir) {
+    writeSine(dir / "samples" / "st.wav", 330, 1.5, 44100);
+    json multi = {{"type", "multi"}, {"params", {{"gain", 1}, {"vel", 0.7}}}, {"zones", json::array({{{"file", "st.wav"}, {"lo", 0}, {"hi", 127}, {"root", 64}, {"pan", 0.4}, {"s", 1}, {"r", 0.3}}})}};
+    json notes = json::array();
+    for (int i = 0; i < 24; ++i) notes.push_back(json::array({i * 0.5, 0.4, 60 + (i * 5) % 12, 90 + i}));
+    json lead = {{"id", "lead"}, {"inst", synthInst()}, {"vol", -3}, {"pan", -0.3}, {"notes", notes}, {"sends", {{"verb", -6}}},
+                 {"auto", {{"vol", json::array({json::array({0, 0}), json::array({8, -12})})}, {"cut", json::array({json::array({2, 20000}), json::array({10, 800})})}}},
+                 {"fx", json::array({{{"type", "drive"}, {"on", true}, {"params", {{"drive", 10}, {"mix", 0.5}}}}, {{"type", "delay"}, {"on", true}, {"params", {{"feedback", 0.4}, {"mix", 0.25}}}}})}};
+    json keys = {{"id", "keys"}, {"inst", multi}, {"out", "verb"}, {"notes", json::array({json::array({1, 3, 64, 100}), json::array({5.5, 2, 67, 80})})},
+                 {"fx", json::array({{{"type", "duck"}, {"on", true}, {"params", {{"source", "lead"}, {"depth", 8}}}}, {{"type", "chorus"}, {"on", true}, {"params", {{"mix", 0.4}}}}})}};
+    json buses = json::array({{{"id", "verb"}, {"vol", -2}, {"fx", json::array({{{"type", "reverb"}, {"on", true}, {"params", {{"decay", 2.2}, {"mix", 1}, {"model", 1}}}}})}}});
+    const auto plan = writePlan(dir, json::array({keys, lead}), buses, 14);
+    {
+        json pj = json::parse(std::ifstream(plan));
+        pj["master"]["fx"] = json::array({{{"type", "comp"}, {"on", true}, {"params", {{"threshold", -18}}}}, {{"type", "limiter"}, {"on", true}, {"params", {{"gain", 3}}}}});
+        std::ofstream(plan) << pj.dump();
+    }
+    const json base = json::parse(std::ifstream(plan));
+    std::cerr << "hw " << std::thread::hardware_concurrency() << "\n";
+    const auto run = [&](const std::string& name, json pj, size_t threads) {
+        std::ofstream(plan) << pj.dump();
+        const Project pr = loadPlan(plan);
+        RenderOptions o;
+        o.sampleRate = 44100;
+        o.threads = threads;
+        std::map<std::string, std::vector<uint8_t>> stereo;
+        o.onTrackStereo = [&](const std::string& id, const std::vector<uint8_t>& st) { stereo[id] = st; };
+        RenderReport r1, r2, r3;
+        const AudioData off = renderProject(pr, o, r1);
+        const AudioData again = renderProject(pr, o, r3);
+        o.onTrackStereo = nullptr;
+        StreamEngine eng(pr, o, r2, &stereo);
+        std::vector<float> l(eng.totalFrames()), r(eng.totalFrames());
+        size_t at = 0;
+        while (at < eng.totalFrames()) { const size_t k = eng.render(l.data() + at, r.data() + at, std::min<size_t>(8192, eng.totalFrames() - at)); if (!k) break; at += k; }
+        double mx = 0; size_t first = 0, n = 0; bool same = true;
+        for (size_t c = 0; c < l.size(); ++c) { const double e = std::fabs(static_cast<double>(l[c]) - off.channels[0][c]); if (e > 0) { if (!n) first = c; ++n; mx = std::max(mx, e); } same = same && again.channels[0][c] == off.channels[0][c]; }
+        std::cerr << "diag " << name << " t" << threads << " diffs " << n << " first " << first << " max " << mx << " repeat " << same << "\n";
+    };
+    for (size_t t : {1, 2, 4}) run("full", base, t);
+    json p = base; p["master"]["fx"] = json::array(); run("nomaster", p, 1);
+    for (size_t k = 0; k < base["tracks"].size(); ++k) for (size_t x = 0; x < base["tracks"][k]["fx"].size(); ++x) { p = base; p["master"]["fx"] = json::array(); p["tracks"][k]["fx"].erase(x); run("no-" + base["tracks"][k]["fx"][x]["type"].get<std::string>(), p, 1); }
+    p = base; p["master"]["fx"] = json::array(); p["buses"][0]["fx"] = json::array(); run("noreverb", p, 1);
+    for (auto& t : p["tracks"]) t["fx"] = json::array(); run("nofx", p, 1);
+    for (auto& t : p["tracks"]) t.erase("auto"); run("noauto", p, 1);
+    for (size_t k = 0; k < base["tracks"].size(); ++k) { p = base; p["tracks"].erase(k); run("without-" + base["tracks"][k]["id"].get<std::string>(), p, 1); }
+}
+
 static void testUnicodePaths(const fs::path& base) {
     const std::string name = "\xd0\xbf\xd1\x80\xd0\xbe\xd1\x94\xd0\xba\xd1\x82 \xe9\x9f\xb3";
     const fs::path dir = base / pathFromUtf8(name);
@@ -639,6 +688,7 @@ int main() {
         {"mods", [&] { testMods(dir); }},
         {"voices", [&] { testVoices(dir); }},
         {"stream_engine", [&] { testStreamEngine(dir); }},
+        {"stream_diag", [&] { testStreamDiag(dir); }},
     };
     for (const auto& [name, fn] : tests) {
         const int before = failures;
