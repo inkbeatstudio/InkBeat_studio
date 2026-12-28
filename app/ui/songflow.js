@@ -39,6 +39,7 @@ function flowActions(k) {
     a.push(["Майстеринг", () => openMastering(), false]);
     a.push(["Далі: експорт →", () => flowGo(3), false]);
   } else if (k === "export") {
+    if (typeof openReleaseKit === "function") a.push(["Готово до випуску…", () => openReleaseKit(), false]);
     a.push(["Експортувати", () => { const b = $("#export-btn"); if (b) b.click(); }, true]);
   }
   return a;

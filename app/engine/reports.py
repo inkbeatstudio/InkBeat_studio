@@ -76,7 +76,15 @@ def record(kind: str, message: str, stack: str = "", context: dict | None = None
     return item
 
 
+def offline(e: BaseException) -> bool:
+    import urllib.error
+
+    return isinstance(e, (urllib.error.URLError, ConnectionError, TimeoutError)) and not isinstance(e, urllib.error.HTTPError)
+
+
 def record_exception(e: BaseException, where: str = "") -> dict:
+    if offline(e):
+        return {}
     return record("engine", f"{type(e).__name__}: {e}", "".join(traceback.format_exception(type(e), e, e.__traceback__))[-6000:], {"where": where})
 
 

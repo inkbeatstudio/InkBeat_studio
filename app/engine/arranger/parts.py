@@ -31,7 +31,7 @@ class Ctx:
         self.swing = 0.0 if spec.get("no_swing") else float(profile.get("swing") or 0.0)
         self.kicks: dict[int, list[int]] = {}
         self.genre = str(spec.get("genre") or "")
-        self.mel = GM.melody_table(self.genre)
+        self.mel = spec.get("manner") or GM.melody_table(self.genre)
 
     def steps(self) -> int:
         return self.bpb * 4

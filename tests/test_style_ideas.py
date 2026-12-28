@@ -58,14 +58,16 @@ def test_ideas_are_different_and_the_chosen_one_becomes_the_song(tmp_path, monke
     monkeypatch.setattr(AD, "ensure_sounds", lambda *a, **k: [])
     monkeypatch.setitem(ID.POOL, "fast", 4)
     req = {"preset": "ua_poprap", "seconds": 100, "quality": "fast", "sound": "light"}
-    got = ID.make(req, 11, lambda r: r, [], tmp_path, 3)
+    got = ID.make(req, 11, lambda r, f="main", s=0: ID.flavored(r, "ua_poprap", f, s), [], tmp_path, 3)
     assert len({x["seed"] for x in got}) == 3
     for x in got:
         y, sr = sf.read(tmp_path / x["file"])
         assert 8 < len(y) / sr < 34 and 0.3 < np.abs(y).max() < 1.0
         assert -16 < 20 * np.log10(np.sqrt((y ** 2).mean())) < -7
-    a = AR.generate(dict(req, seed=got[1]["seed"]))
-    b = AR.generate_best(dict(req, seed=got[1]["seed"]), [], 1)
+    assert len({(x["chords"], x["lead"]) for x in got}) == 3 and [x["flavor"] for x in got] == ["main", "drive", "deep"]
+    same = ID.flavored(dict(req, seed=got[1]["seed"]), "ua_poprap", got[1]["flavor"], got[1]["shift"])
+    a = AR.generate(same)
+    b = AR.generate_best(same, [], 1)
     assert [t["notes"] for t in a["tracks"]] == [t["notes"] for t in b["tracks"]]
     assert round(b["bpm"]) == got[1]["bpm"] and b["key"]["name"] == got[1]["key"]
 

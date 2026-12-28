@@ -84,6 +84,9 @@ def _learn_done(job):
     try:
         if job.status == "done" and job.project_id:
             LN.add(genre, job.project_id)
+            from .engine.arranger import commons as CO
+
+            CO.sync_soon()
             if not getattr(job, "learn_keep", True):
                 shutil.rmtree(P.workspace() / Path(job.project_id).name, ignore_errors=True)
                 for f in job.inputs:
@@ -92,8 +95,12 @@ def _learn_done(job):
     except Exception as e:
         job.say(f"Не вдалося додати пісню до вивчених: {_friendly(e)}")
     finally:
+        from .engine.arranger import watch as WT
+
         for f in job.inputs:
             LN.unpend(str(f))
+            if job.status in ("done", "error") and WT.owns(Path(str(f))):
+                WT.done(Path(str(f)))
         job.learned = True
 
 
@@ -145,6 +152,34 @@ def _registry_start():
 
 
 _registry_start()
+TOUCH = {"at": time.time()}
+
+
+def _watch_step() -> bool:
+    from .engine.arranger import listens as LS, watch as WT
+
+    LS.refresh()
+    f = WT.following()
+    if f is None or time.time() - TOUCH["at"] < 180:
+        return False
+    if any(j.status in ("queued", "running") for j in list(JOBS.values())) or any(j.get("status") in TM.ACTIVE for j in list(PROC_JOBS.values())):
+        return False
+    with app.app_context():
+        _start([f], {"mode": "mix", "model": "6", "title": f.stem, "keep": "0"}, learn="auto")
+    return True
+
+
+def _watch_loop():
+    while True:
+        time.sleep(60)
+        try:
+            _watch_step()
+        except Exception as e:
+            print("watch", e)
+
+
+if not os.environ.get("INKBEAT_NO_FETCH"):
+    threading.Thread(target=_watch_loop, daemon=True).start()
 
 
 @app.errorhandler(Exception)
@@ -260,6 +295,8 @@ def _guard():
             return jsonify({"error": "Запит з іншого сайту заблоковано."}), 403
     if origin is not None and not _origin_ok(origin) and (request.method not in _SAFE_METHODS or request.path.startswith("/api/")):
         return jsonify({"error": "Запит з іншого сайту заблоковано."}), 403
+    if request.method not in _SAFE_METHODS and request.path != "/api/ping":
+        TOUCH["at"] = time.time()
     if request.method not in _SAFE_METHODS and request.path != "/api/ping" and request.cookies.get("inkbeat_k") != _GUARD["key"]:
         return jsonify({"error": "Сеанс застарів — перезавантажте вікно програми (F5)."}), 403
     return None
@@ -1880,6 +1917,10 @@ def _voice_state() -> dict:
 
 
 def _voice_ref(data) -> Path | None:
+    if data.get("voice_id"):
+        from .engine import voices as VO
+
+        return VO.audio(str(data["voice_id"]))
     v = Path(str(data.get("ref_id") or "")).name
     p = P.workspace() / "_generated" / "_src" / v
     return p if v and p.exists() else None
@@ -2012,7 +2053,7 @@ def project_voice_track(pid):
     if XM.path("voice") is None:
         return jsonify({"error": "Потрібен модуль «Мій голос». Встановіть його в Студії пісень."}), 400
     form = request.form
-    if not form.get("consent"):
+    if not form.get("consent") and not form.get("voice_id"):
         return jsonify({"error": "Підтвердьте, що це ваш голос або що власник голосу дав згоду."}), 400
     ref = _voice_ref(form)
     f = request.files.get("file")
@@ -2038,6 +2079,82 @@ def project_voice_track(pid):
             out.unlink(missing_ok=True)
 
     return _bg(run)
+
+
+@app.get("/api/voices")
+def voices_get():
+    from .engine import voices as VO
+
+    out = {"voices": VO.items(), "module": _voice_state(), "sung": []}
+    pid = request.args.get("pid")
+    if pid:
+        _pdir(pid)
+        out["sung"] = [t["id"] for t in P.load_project(pid)["tracks"] if t.get("sung")]
+    return jsonify(out)
+
+
+@app.get("/api/voices/<vid>/audio")
+def voices_audio(vid):
+    from .engine import voices as VO
+
+    f = VO.audio(vid)
+    if f is None:
+        abort(404)
+    return send_file(f, mimetype="audio/wav", conditional=True)
+
+
+@app.post("/api/voices")
+def voices_add():
+    import soundfile as sf
+
+    from .engine import compose as CM, voices as VO
+
+    form = request.form
+    made = False
+    if form.get("pid") and form.get("track"):
+        d = _pdir(form["pid"])
+        t = next((x for x in P.load_project(d.name)["tracks"] if x["id"] == form["track"]), None)
+        f = d / "stems" / f"{Path(form['track']).name}.wav"
+        if t is None or not f.exists():
+            return jsonify({"error": "На цій доріжці немає запису голосу."}), 400
+        made = bool(t.get("sung"))
+    else:
+        f = _voice_ref(form)
+        if f is None:
+            return jsonify({"error": "Запис голосу не знайдено. Запишіть його ще раз."}), 400
+    if not made and not form.get("consent"):
+        return jsonify({"error": "Підтвердьте, що це ваш голос або що власник голосу дав згоду."}), 400
+
+    split = bool(form.get("split"))
+    name = form.get("name") or ""
+
+    def run(progress):
+        y, sr = P.load_audio(f)
+        if split:
+            y, _, sr = CM.split_vocals(np_stereo(y), sr, lambda x: progress(0.9 * x, "Відділяю голос від музики…"))
+        return {"voice": VO.add(y, sr, name, "made" if made else "own")}
+
+    return _bg(run)
+
+
+def np_stereo(y):
+    import numpy as np
+
+    return y if y.shape[0] == 2 else np.repeat(y[:1], 2, 0)
+
+
+@app.post("/api/voices/<vid>")
+def voices_edit(vid):
+    from .engine import voices as VO
+
+    data = request.get_json(silent=True) or {}
+    if VO.audio(vid) is None:
+        return jsonify({"error": "Такого голосу вже немає."}), 404
+    if data.get("remove"):
+        VO.remove(vid)
+    elif data.get("name"):
+        VO.rename(vid, str(data["name"]))
+    return jsonify({"voices": VO.items()})
 
 
 @app.post("/api/song/upload")
@@ -2189,8 +2306,12 @@ def arrange_understand():
 
 
 def _style(req: dict) -> tuple[dict, bool]:
-    from .engine.arranger import learn as LN
+    from .engine.arranger import learn as LN, listens as LS, profiles as APR
 
+    if req.get("surprise") and not req.get("preset") and not APR.has_genre(req.get("prompt")):
+        seed = int(req["seed"]) if req.get("seed") not in (None, "") else random.randrange(1, 2 ** 31 - 1)
+        genre = LS.pick(seed)
+        return (dict(req, seed=seed, preset=genre), False) if genre else (dict(req, seed=seed), False)
     if req.get("preset") != "my_style":
         return req, False
     seed = int(req["seed"]) if req.get("seed") not in (None, "") else random.randrange(1, 2 ** 31 - 1)
@@ -2218,9 +2339,11 @@ def arrange_ideas():
         if time.time() - f.stat().st_mtime > 6 * 3600:
             f.unlink(missing_ok=True)
 
-    def prepare(r):
+    def prepare(r, flavor="main", shift=0):
         r, mine = _style(r)
-        return LN.enrich(r, AR.plan(r)["genre"], r["seed"], mine) if data.get("learned", True) is not False else r
+        genre = AR.plan(r)["genre"]
+        r = LN.enrich(r, genre, r["seed"], mine) if data.get("learned", True) is not False else r
+        return ID.flavored(r, genre, flavor, shift)
 
     def run(progress):
         if not ARR_LOCK.acquire(timeout=1):
@@ -2233,6 +2356,14 @@ def arrange_ideas():
             ARR_LOCK.release()
 
     return _bg(run)
+
+
+@app.post("/api/arrange/ideas/pick")
+def arrange_ideas_pick():
+    from .engine.arranger import ideas as ID
+
+    data = request.get_json(force=True) or {}
+    return jsonify({"ok": ID.picked(int(data.get("seed") or 0), [int(x) for x in (data.get("others") or [])[:3]])})
 
 
 @app.post("/api/arrange/generate")
@@ -2271,6 +2402,10 @@ def arrange_generate():
                 r = dict(req, seed=(req["seed"] + i * 7919) & 0x7FFFFFFF)
                 if data.get("learned", True) is not False and (not exact or data.get("idea")):
                     r = LN.enrich(r, first["genre"], r["seed"], mine)
+                if data.get("idea"):
+                    from .engine.arranger import ideas as ID
+
+                    r = ID.flavored(r, first["genre"], str(data.get("flavor") or "main"), max(0, min(9, int(data.get("shift") or 0))))
                 if n > 1:
                     r["title"] = f"{req.get('title') or first['title']} · варіант {i + 1}"
                 base = i / n
@@ -2349,6 +2484,9 @@ def registry_set():
     if data.get("forget"):
         try:
             RG.forget()
+            from .engine.arranger import commons as CO
+
+            CO.lost()
         except Exception:
             return jsonify({"error": "Сервер зараз недоступний. Спробуйте, коли буде інтернет."}), 502
     return jsonify(RG.status())
@@ -2558,6 +2696,36 @@ def _learn_stopped() -> list[dict]:
 
     live = {str(f) for j in _learn_jobs() if not getattr(j, "learned", False) for f in j.inputs}
     return [x for x in LN.pending() if x["file"] not in live]
+
+
+@app.get("/api/arrange/sources")
+def sources_get():
+    from .engine.arranger import commons as CO, listens as LS, watch as WT
+
+    return jsonify({"commons": CO.status(), "listens": LS.status(), "watch": WT.status()})
+
+
+@app.post("/api/arrange/sources")
+def sources_set():
+    from .engine.arranger import commons as CO, listens as LS, watch as WT
+
+    data = request.get_json(silent=True) or {}
+    try:
+        if "share" in data:
+            CO.set_on(bool(data["share"]))
+        if data.get("sync"):
+            CO.sync(True)
+        if data.get("forget"):
+            CO.forget()
+        if "listens" in data:
+            LS.connect(data["listens"]) if data["listens"] else LS.disconnect()
+        if "folder" in data or "watch" in data:
+            WT.configure(data.get("folder"), data.get("watch"))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except OSError:
+        return jsonify({"error": "Немає зв'язку зі спільною базою. Спробуйте пізніше."}), 400
+    return sources_get()
 
 
 @app.get("/api/arrange/learn")
@@ -3063,6 +3231,14 @@ def arrange_vocal(pid):
     per = float(tm["period"])
     args["lyrics"] = SI.lay(lyrics, b.get("sections") or [])[:6000]
     takes = max(1, min(4, int(data.get("takes") or 1)))
+    vref = None
+    if data.get("voice_id"):
+        vref = _voice_ref(data)
+        if vref is None:
+            return jsonify({"error": "Такого голосу вже немає. Виберіть інший."}), 400
+        args["ref"] = str(vref)
+    exact_voice = vref is not None and XM.path("voice") is not None
+    vsteps = max(4, min(50, int(data.get("voice_steps") or 25)))
     kinfo = b.get("key") or {"tonic": 9, "mode": "minor"}
     chords = [{"start": c["start"] * per, "end": c["end"] * per, "root": int(c["root"]) % 12, "quality": str(c.get("kind") or "")} for c in b.get("chords") or [] if c.get("root") is not None]
     sung = [(x["start"] * per, x["end"] * per) for x in b.get("sections") or [] if SI.SUNG.get(str(x.get("kind")))]
@@ -3113,6 +3289,17 @@ def arrange_vocal(pid):
                 voc = voc[:, lag:]
             elif lag < 0:
                 voc = np.pad(voc, ((0, 0), (-lag, 0)))
+            if exact_voice:
+                vt = P.workspace() / "_generated" / f"_voice_{uuid.uuid4().hex[:8]}"
+                vt.mkdir(parents=True, exist_ok=True)
+                try:
+                    sf.write(str(vt / "in.wav"), voc.T, sr)
+                    got = CM.voice_convert(vt / "in.wav", vref, vt / "out.wav", vsteps, None, lambda f: progress(0.95 + 0.04 * f, "Співаю вибраним голосом…"))
+                    y, vsr = P.load_audio(Path(got["path"]), sr)
+                    voc = np_stereo(y)
+                    rms = float(np.sqrt(np.mean(voc ** 2)) + 1e-12)
+                finally:
+                    shutil.rmtree(vt, ignore_errors=True)
             voc = voc * min(4.0, 0.1 / rms)
             pk = float(np.max(np.abs(voc)))
             if pk > 0.95:
@@ -3122,6 +3309,11 @@ def arrange_vocal(pid):
             sf.write(str(tmp), voc.T, sr)
             try:
                 res = X.add_recording(Path(pid).name, tmp, -float(tm.get("pad") or 0), name, "vocals", False)
+                pr = P.load_project(Path(pid).name)
+                for t in pr["tracks"]:
+                    if t["id"] == res["track"]:
+                        t["sung"] = True
+                P.save_project(pr)
             finally:
                 tmp.unlink(missing_ok=True)
             progress(1.0, "Готово")

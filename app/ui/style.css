@@ -2746,3 +2746,10 @@ body.hm-on.hm-an .hm-anback { display: flex; }
 .ln-drop { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
 .ln-g { margin-top: 10px; }
 @media (max-width: 560px) { .idea { flex-wrap: wrap; } }
+.ln-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
+#ln-src h4 { margin: 18px 0 6px; }
+#ln-src input:not([type=checkbox]) { flex: 1; min-width: 180px; }
+#vx-new .row { margin-top: 8px; }
+#relkit-modal .chk, #learn-modal .chk, #vox-modal .chk, #vox-save .chk { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+#relkit-modal .row-end, #vox-save .row-end { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+#relkit-modal input:not([type=checkbox]), #ln-src input:not([type=checkbox]), #vox-modal input:not([type=checkbox]):not([type=file]), #vox-save input:not([type=checkbox]) { padding: 9px 12px; color: inherit; font: inherit; background: var(--bg2, transparent); border: 1px solid var(--line2); border-radius: 8px; }

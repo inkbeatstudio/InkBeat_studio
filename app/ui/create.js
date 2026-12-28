@@ -862,9 +862,9 @@ async function openMyVoice(t) {
       }
       bar.hidden = true;
       pushUndo("заспівати моїм голосом");
-      mt(t.id).mute = true;
       m.hidden = true;
       await reloadProject();
+      voxRetire([t.id]);
       toast("Нову доріжку з вашим голосом додано, а оригінал вимкнено. Порівняйте кнопками M.");
     } catch (e) { bar.hidden = true; toast(e.message, true); }
     btn.disabled = false;

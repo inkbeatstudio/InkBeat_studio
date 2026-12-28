@@ -157,6 +157,9 @@ def plan(req: dict) -> dict:
                            "models": [], "fallbacks": []}}
     if r["mood"]:
         spec["mood"] = r["mood"]
+    for k in ("manner", "fit"):
+        if isinstance(req.get(k), dict):
+            spec[k] = req[k]
     spec = _to_real(spec, num) if den == 8 else spec
     mod = modulation(spec, prof, req, random.Random(r["seed"] ^ 0x4D4F44))
     if mod:
@@ -478,6 +481,9 @@ AUDIO_WEIGHT = 0.5
 AUDIO_WORKERS = 3
 
 
+FIT_WEIGHT = 0.3
+
+
 def generate_best(req: dict, pool: list | None = None, candidates: int | None = None, audio: bool = True, progress=None) -> dict:
     from . import novelty as NV
     from . import taste as TS
@@ -487,6 +493,7 @@ def generate_best(req: dict, pool: list | None = None, candidates: int | None = 
     base = plan(req)["seed"]
     tried, all_ = [], []
     prof = TS.load() if req.get("taste", True) else None
+    from . import manner as MN
     from . import originality as OR
 
     spare = 3 if n == 1 and req.get("seed") in (None, "") else 0
@@ -499,6 +506,9 @@ def generate_best(req: dict, pool: list | None = None, candidates: int | None = 
         sc = NV.score(spec, pool or [])
         if same:
             sc = dict(sc, total=round(sc["total"] - 0.5, 4))
+        fv = MN.fit(spec) if n > 1 else None
+        if fv is not None:
+            sc = dict(sc, total=round(sc["total"] + FIT_WEIGHT * fv, 4), fit=fv)
         tv = TS.score(spec, prof) if prof is not None and n > 1 else None
         if tv is not None:
             sc = dict(sc, total=round(sc["total"] + TS.WEIGHT * tv, 4), taste=tv)

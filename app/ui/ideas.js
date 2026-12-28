@@ -1,4 +1,5 @@
 "use strict";
+const IDEA_KIND = { main: "Як у жанрі", drive: "Потужніший", deep: "Глибший і спокійніший" };
 const IDEA = { job: null, stop: false, audio: null, playing: -1 };
 function ideasOn() { return UIP.ideas !== false; }
 function ideasFit(req, url) {
@@ -25,7 +26,7 @@ function ideasPlay(i, file) {
 }
 function ideasAsk(req) {
   return new Promise((done) => {
-    const m = careModalBox("ideas-modal", tr("Виберіть приспів"), `<p class="muted" id="ideas-tip">${escapeHtml(tr("Програма складе три різні приспіви. Послухайте й виберіть найкращий: з нього вийде вся пісня."))}</p>
+    const m = careModalBox("ideas-modal", tr("Виберіть приспів"), `<p class="muted" id="ideas-tip">${escapeHtml(tr("Програма складе три різні приспіви. Послухайте й виберіть найкращий: з нього вийде вся пісня. Програма запам'ятає ваш вибір і наступного разу складе ближче до вашого смаку."))}</p>
       <div class="hm-bar" id="ideas-bar"><i></i></div><p class="small" id="ideas-st" aria-live="polite"></p>
       <div class="ideas" id="ideas-list"></div>
       <div class="row-end"><button class="btn ghost" id="ideas-skip">${escapeHtml(tr("Скласти без вибору"))}</button><button class="btn" id="ideas-more" disabled>${escapeHtml(tr("Ще три"))}</button></div>`);
@@ -54,11 +55,15 @@ function ideasAsk(req) {
         if (over) return;
         bar.hidden = st.hidden = true;
         list.innerHTML = r.ideas.map((x, i) => `<div class="idea"><button class="btn" data-play="${i}" aria-label="${escapeHtml(tr("Слухати"))}">▶</button>
-          <div class="idea-t"><b>${escapeHtml(tr("Приспів"))} ${i + 1}</b> <span class="muted small">${escapeHtml(tr(x.genre))} · ${x.bpm} BPM · ${escapeHtml(x.key)}</span>
+          <div class="idea-t"><b>${escapeHtml(tr(IDEA_KIND[x.flavor] || "Приспів"))}</b> <span class="muted small">${escapeHtml(tr(x.genre))} · ${x.bpm} BPM · ${escapeHtml(x.key)}</span>
           <div class="small">${escapeHtml([x.chords, x.lead].filter(Boolean).map(tr).join(" · "))}</div><div class="idea-line"><i></i></div></div>
           <button class="btn primary" data-take="${i}">${escapeHtml(tr("Обрати"))}</button></div>`).join("");
         $$("[data-play]", list).forEach((b) => { b.onclick = () => ideasPlay(+b.dataset.play, r.ideas[+b.dataset.play].file); });
-        $$("[data-take]", list).forEach((b) => { b.onclick = () => end({ seed: r.ideas[+b.dataset.take].seed, exact: true, idea: true }); });
+        $$("[data-take]", list).forEach((b) => { b.onclick = () => {
+          const x = r.ideas[+b.dataset.take];
+          api.post("/api/arrange/ideas/pick", { seed: x.seed, others: r.ideas.filter((y) => y !== x).map((y) => y.seed) }).catch(() => {});
+          end({ seed: x.seed, flavor: x.flavor, shift: x.shift, exact: true, idea: true });
+        }; });
         more.disabled = false;
         $("[data-play]", list).focus();
       } catch (e) {

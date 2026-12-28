@@ -44,7 +44,7 @@ async function mysSend(files, genre, keep, step, known) {
     try {
       const fd = new FormData();
       fd.append("genre", genre);
-      fd.append("model", S.model || "best");
+      fd.append("model", UIP.lnExact ? "best" : "6");
       fd.append("keep", keep ? "1" : "0");
       if (LIKE_PLAIN.test(f.name)) fd.append("files", f, f.name);
       else fd.append("files", DSP.encodeWav(await likeDecode(f)), name + ".wav");
@@ -54,6 +54,44 @@ async function mysSend(files, genre, keep, step, known) {
     } catch (e) { bad++; console.warn(e); }
   }
   return { ok, bad, same: good.length - fresh.length, found: good.length };
+}
+async function mysSources(m) {
+  const box = $("#ln-src", m);
+  let r = await api.get("/api/arrange/sources").catch(() => null);
+  if (!r || !box) return;
+  const act = async (body) => {
+    const x = await api.post("/api/arrange/sources", body).catch((e) => ({ error: e.message }));
+    if (x.error) { toast(tr(x.error), true); return draw(); }
+    r = x;
+    draw();
+  };
+  const draw = () => {
+    if (!box.isConnected) return;
+    const w = r.watch, l = r.listens, c = r.commons, desk = typeof DESK !== "undefined" && DESK.on && DESK.api;
+    const know = !c.on ? "" : c.old ? tr("Сервер ще не оновлено для спільних знань. Програма спробує пізніше.") : c.error ? tr("Зараз немає зв'язку, знання підуть пізніше.") : `${tr("Надіслано пісень")}: ${c.sent}. ${tr("Жанрів зі спільними знаннями")}: ${c.genres}.`;
+    box.innerHTML = `<h4>${escapeHtml(tr("Вчитися самостійно"))}</h4>
+      <label class="chk"><input type="checkbox" id="src-watch" ${w.on ? "checked" : ""} ${w.dir || desk ? "" : "disabled"}> ${escapeHtml(tr("Слухати пісні з моєї папки, коли комп'ютер вільний"))}</label>
+      <div class="ln-sub"><span class="small" data-notr>${escapeHtml(w.dir || "")}</span> ${desk ? `<button class="btn ghost sm" id="src-dir">${escapeHtml(tr(w.dir ? "Інша папка" : "Вибрати папку"))}</button>` : `<input id="src-path" placeholder="C:\\Users\\...\\Music" value="${escapeHtml(w.dir)}"><button class="btn ghost sm" id="src-set">${escapeHtml(tr("Зберегти"))}</button>`}${w.dir ? `<span class="muted small">${escapeHtml(tr("Ще не прослухано"))}: ${w.left}</span>` : ""}</div>
+      <h4>${escapeHtml(tr("Музика, яку я слухаю"))}</h4>
+      <p class="muted small">${escapeHtml(tr("ListenBrainz — безкоштовний відкритий щоденник прослуховувань. З нього програма дізнається лише улюблені жанри й частіше вибирає їх у «Здивуй мене». Звуку пісень там немає, тому звучанню вона вчиться з файлів."))}</p>
+      <div class="ln-sub">${l.name ? `<b data-notr>${escapeHtml(l.name)}</b> <span class="small">${l.genres.map((g) => `${escapeHtml(tr(g.name))} ${Math.round(g.share * 100)}%`).join(", ")}</span> <button class="btn ghost sm" id="src-lb-off">${escapeHtml(tr("Від'єднати"))}</button>` : `<input id="src-lb" maxlength="64" placeholder="${escapeHtml(tr("Ім'я користувача ListenBrainz"))}"><button class="btn ghost sm" id="src-lb-on">${escapeHtml(tr("Підключити"))}</button>`}</div>
+      ${c.ready ? `<h4>${escapeHtml(tr("Спільні знання"))}</h4>
+      <label class="chk"><input type="checkbox" id="src-share" ${c.on ? "checked" : ""}> ${escapeHtml(tr("Обмінюватися вивченим з іншими користувачами"))}</label>
+      <p class="muted small">${escapeHtml(tr("На сервер ідуть лише числа: як часто трапляються ритми й кроки мелодії, темп і жанр. Звук, ноти підряд, назви пісень і ваше ім'я не надсилаються. У відповідь ви отримуєте знання, зібрані щонайменше від трьох людей."))}</p>
+      <p class="small">${escapeHtml(know)} ${c.on ? `<button class="btn ghost sm" id="src-forget">${escapeHtml(tr("Видалити мої знання із сервера"))}</button>` : ""}</p>` : ""}`;
+    const on = (id, f) => { const e = $(id, box); if (e) e.onclick = f; };
+    $("#src-watch", box).onchange = async (e) => {
+      if (e.target.checked && !w.dir && desk) { const p = await deskPaths(() => DESK.api.open_folder()); return p && p[0] ? act({ folder: p[0], watch: true }) : draw(); }
+      act({ watch: e.target.checked });
+    };
+    on("#src-dir", async () => { const p = await deskPaths(() => DESK.api.open_folder()); if (p && p[0]) act({ folder: p[0], watch: true }); });
+    on("#src-set", () => act({ folder: $("#src-path", box).value.trim(), watch: !!$("#src-path", box).value.trim() }));
+    on("#src-lb-on", () => { const v = $("#src-lb", box).value.trim(); if (v) act({ listens: v }); });
+    on("#src-lb-off", () => act({ listens: "" }));
+    on("#src-forget", () => act({ forget: true }));
+    if ($("#src-share", box)) $("#src-share", box).onchange = (e) => act({ share: e.target.checked });
+  };
+  draw();
 }
 (function mysInit() {
   const bind = homeBindInst;

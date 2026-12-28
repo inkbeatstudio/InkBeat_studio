@@ -6,7 +6,8 @@
 1. Головне
    InkBeat працює на вашому комп'ютері. Ваші пісні, записи, проєкти, тексти й відео
    нікуди не надсилаються. Єдиний виняток, пов'язаний із музикою, — числові
-   відбитки створених мелодій, див. пункт 2.4; його можна вимкнути. Програма не має облікових записів, реклами й аналітики
+   відбитки створених мелодій, див. пункт 2.4; його можна вимкнути. Обмін знаннями
+   (пункт 2.5) працює, лише якщо ви самі його ввімкнете. Програма не має облікових записів, реклами й аналітики
    та не продає й не передає дані третім особам.
 
 2. Коли програма звертається до інтернету
@@ -25,6 +26,14 @@
         відбитки чекають на вашому комп'ютері й надсилаються пізніше. Вимкнути обмін
         або видалити свої відбитки: «Налаштування» → «Інтерфейс» → «Спільна база
         мелодій».
+   2.5. Спільні знання — той самий сервер, типово вимкнено. Якщо ви самі ввімкнете
+        обмін у вікні «Мій стиль», для кожної вивченої пісні надсилаються жанр, темп,
+        лад і лічильники: як часто трапляються ритмічні малюнки, тривалості й кроки
+        мелодії. Звук, послідовність нот, назви й виконавці не надсилаються. Іншим
+        людям сервер віддає лише середні значення, зібрані щонайменше від трьох
+        учасників. Вимкнути обмін і видалити свої дані можна в тому ж вікні.
+   2.6. ListenBrainz (listenbrainz.org) — лише якщо ви впишете своє ім'я користувача.
+        Програма читає відкриту статистику жанрів цього користувача раз на тиждень.
    Ці сервіси можуть бачити вашу IP-адресу, як і під час звичайного відвідування
    сайту; вони обробляють її за власними політиками.
 
@@ -68,7 +77,8 @@ Version of 28 December 2026. Contact: inkbeat.mail@gmail.com
 1. In short
    InkBeat runs on your computer. Your songs, recordings, projects, lyrics and videos
    are not sent anywhere. The only music-related exception is numeric fingerprints
-   of created melodies, see 2.4; you can turn it off. The application has no accounts, ads or analytics and does
+   of created melodies, see 2.4; you can turn it off. Knowledge
+   sharing (2.5) works only if you turn it on. The application has no accounts, ads or analytics and does
    not sell or share data with third parties.
 
 2. When the application goes online
@@ -86,6 +96,14 @@ Version of 28 December 2026. Contact: inkbeat.mail@gmail.com
         Without internet the fingerprints wait on your computer and are sent later.
         Turn it off or delete your fingerprints in Settings → Interface → Shared
         melody database.
+   2.5. Shared knowledge — the same server, off by default. If you turn the exchange
+        on in the My style window, for each learned song the application sends its
+        genre, tempo, mode and counters: how often rhythm patterns, note lengths and
+        melodic steps occur. Audio, note sequences, titles and artists are not sent.
+        Other people receive only averages gathered from at least three participants.
+        You can turn it off and delete your data in the same window.
+   2.6. ListenBrainz (listenbrainz.org) — only if you enter your user name. The
+        application reads that user's public genre statistics once a week.
    These services can see your IP address, as with any website visit, and process
    it under their own policies.
 

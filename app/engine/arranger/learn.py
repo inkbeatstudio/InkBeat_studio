@@ -46,7 +46,10 @@ def _save(data: dict) -> None:
 
 def _compact(ref: dict) -> dict:
     keep = ("title", "bpm", "bpb", "sections", "roles", "kinds", "beat", "bass", "groove", "levels", "seconds", "height", "key", "tone", "kit", "comp")
-    return dict({k: ref.get(k) for k in keep}, loops=loops(ref), t=int(time.time()))
+    from . import manner as MN
+
+    mel = ref.get("mel") or MN.of_lead((ref.get("lines") or {}).get("lead") or [], ref.get("sections") or [], ref.get("key") or {}, int(ref.get("bpb") or 4))
+    return dict({k: ref.get(k) for k in keep}, loops=loops(ref), mel=mel, t=int(time.time()))
 
 
 def loops(ref: dict) -> dict:
@@ -222,6 +225,38 @@ def _form(song: dict, seconds: float, bpm: float, bpb: int) -> list | None:
 
 
 def enrich(req: dict, genre: str, seed: int, style: bool = False) -> dict:
+    out = _enrich(req, genre, seed, style)
+    extra = manner(genre, style)
+    return dict(out, **extra) if extra else out
+
+
+def manner(genre: str, style: bool = False) -> dict:
+    from . import commons as CO
+    from . import genremodel as GM
+    from . import manner as MN
+    from . import popmodel as PM
+
+    pool = _kin(genre) if style else songs(genre)
+    mine = [s["mel"] for s in pool if s.get("mel")]
+    common = CO.genre(genre)
+    base = GM.melody_table(genre) or PM.model()
+    out = {}
+    if not base:
+        return out
+    table = base
+    if common:
+        table = MN.blend(table, common, 0.6 * MN.share(int(common.get("songs") or 0)))
+    if mine:
+        table = MN.blend(table, MN.total(mine), MN.share(len(mine)))
+    if table is not base:
+        out["manner"] = table
+    want = MN.target([m.get("feat") for m in mine]) or (common or {}).get("feat")
+    if want:
+        out["fit"] = want
+    return out
+
+
+def _enrich(req: dict, genre: str, seed: int, style: bool = False) -> dict:
     pool = _kin(genre) if style else songs(genre)
     need = 1 if style else MIN_SONGS
     if not pool:

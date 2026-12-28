@@ -3,9 +3,9 @@
 Оновлено 28.12.2026. Цей файл описує поточний стан, а не історію: історія змін — `CHANGELOG.md`, повна директива власника — `docs/PRODUCT_VISION.md`.
 
 ## Поточна версія
-- Гілка `main`, застосунок 5.0.0 (`app/engine/project.py`, `VERSION`), рушій аранжувань 2.8.0 (`app/engine/arranger/contracts.py`, `ENGINE_VERSION`).
+- Гілка `main`, застосунок 5.1.0 (`app/engine/project.py`, `VERSION`), рушій аранжувань 2.9.0 (`app/engine/arranger/contracts.py`, `ENGINE_VERSION`).
 - Зміна `VERSION` у `main` запускає збірку випуску (Release). Інші перевірки CI: tests (windows-latest, ubuntu-latest), native-win, Native core, windows-full.
-- Еталон заміру рушія: `docs/benchmark/arranger_2.8.0.json`; еталон розбору пісень: `docs/benchmark/analysis_stems_3.96.0.json`.
+- Еталон заміру рушія: `docs/benchmark/arranger_2.9.0.json`; еталон розбору пісень: `docs/benchmark/analysis_stems_3.96.0.json`.
 
 ## Середовище розробки
 - Робота ведеться прямо в клоні `/home/claude/inkbeat_studio` (`inkbeatstudio/InkBeat_studio`). Окремого робочого дерева й скрипта синхронізації більше немає.
@@ -77,6 +77,10 @@
 - «Мій стиль»: `app/ui/mystyle.js`, `arranger/learn.py` (`listen`, `loops`, `pick`, `enrich(..., style=True)`), пресет `my_style` на сервері перетворює `_style`. Розбір із `keep=0` видаляється після вивчення.
 - Приспіви на вибір: `app/ui/ideas.js`, `arranger/ideas.py`, `/api/arrange/ideas`. Обраний варіант створюється через `/api/arrange/generate` з тим самим `seed`, `exact` та `idea`; нотний модуль для нього не викликається, щоб пісня збігалася з прикладом.
 - Деталі аранжування: `arranger/candy.py` (набір `fxkit`, фільтр перед приспівом). Звуки `app/content/obx` і `app/content/fxkit` ставляться як локальні пакети; для `sound=light` лишаються синтезовані.
+- Манера мелодій: `arranger/manner.py` (лічильники, суміш із таблицею жанру, `fit`), поля `manner` і `fit` у специфікації. Вибір приспіву вчить `taste.chosen`.
+- Джерела знань: `arranger/watch.py` (папка), `arranger/listens.py` (ListenBrainz), `arranger/commons.py` і `/v1/know/*` у `server/registry.py`. Старий сервер відповідає 404, програма чекає оновлення. Оновлення сервера: повторно запустити `server/install.sh`.
+- Голоси: `app/engine/voices.py`, `app/ui/voices.js`, `~/.inkbeat/voices`. Доріжки, які заспівала програма, мають позначку `sung`; для решти потрібна згода власника голосу.
+- Випуск: `app/ui/relkit.js`.
 - `arranger/tone.py` повторює `thirdOctave` і таблицю `ARG_REF` з `arranger.js`; збіг перевіряє `tests/test_style_ideas.py`.
 - Спів за текстом: `app/ui/singit.js`, `/arrange/vocal` з `takes`, `arranger/singing.py` (`lay` — текст по частинах, `rate` — оцінка спроби). Перевірено з підставним модулем; справжній голос не перевірено.
 - Жанри `ua_poprap`, `ua_pophouse`, `ua_slap`, `ua_wave` складено за загальними ознаками стилю. Названі власником пісні не прослухано: доступу до їхнього звуку не було.

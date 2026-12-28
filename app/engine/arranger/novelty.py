@@ -151,7 +151,7 @@ def natural_score(spec: dict) -> float:
 
     sc = (0, 2, 3, 5, 7, 8, 10) if spec["key"]["mode"] == "minor" else (0, 2, 4, 5, 7, 9, 11)
     mod = spec.get("modulation") or {}
-    vals, tab = [], GM.melody_table(spec["genre"])
+    vals, tab = [], spec.get("manner") or GM.melody_table(spec["genre"])
     bar = bar_len(spec)
     for s in spec["sections"]:
         if s["kind"] not in ("verse", "chorus", "drop"):

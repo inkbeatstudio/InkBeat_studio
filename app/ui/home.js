@@ -466,8 +466,12 @@ async function homeLearnOpen(genre) {
     <div id="ln-list" class="ln-list">${list.length ? list.map((p) => `<label class="chk"><input type="checkbox" value="${escapeHtml(p.id)}"> <span data-notr>${escapeHtml(p.title)}</span></label>`).join("") : `<span class="muted small">${escapeHtml(tr("Ще немає розібраних пісень"))}</span>`}</div><div class="row-end"><button class="btn ghost" id="ln-auto" ${list.length ? "" : "disabled"} data-hint="${escapeHtml(tr("Програма сама визначить жанр кожної розібраної пісні й додасть її куди треба. Помилилася — приберіть пісню з жанру хрестиком"))}">${escapeHtml(tr("Вивчити всі"))}</button><button class="btn" id="ln-go">${escapeHtml(tr("Вивчити вибрані"))}</button></div></details>
     <input type="file" id="ln-files" accept="${LIKE_EXT}" multiple hidden><input type="file" id="ln-folder" webkitdirectory multiple hidden>
     <div id="ln-jobs" class="small"></div>
+    <label class="chk" data-hint="${escapeHtml(tr("Точний розбір у кілька разів довший. Для навчання зазвичай досить швидкого"))}"><input type="checkbox" id="ln-exact" ${UIP.lnExact ? "checked" : ""}> ${escapeHtml(tr("Точніший, але повільніший розбір"))}</label>
     <label class="chk" data-hint="${escapeHtml(tr("Без галочки «Створити» працює за вбудованими правилами жанру"))}"><input type="checkbox" id="ln-on" ${st.on ? "checked" : ""}> ${escapeHtml(tr("Використовувати вивчене під час створення"))}</label>
-    <p class="muted small">${escapeHtml(tr("Кожна пісня розбирається кілька хвилин або довше. Вікно можна закрити: робота триває, а якщо вимкнути програму, її можна буде продовжити."))}</p>`);
+    <p class="muted small">${escapeHtml(tr("Кожна пісня розбирається кілька хвилин або довше. Вікно можна закрити: робота триває, а якщо вимкнути програму, її можна буде продовжити."))}</p>
+    <div id="ln-src"></div>`);
+  mysSources(m);
+  $("#ln-exact", m).onchange = (e) => { UIP.lnExact = e.target.checked; saveUI(); };
   const gsel = $("#ln-genre", m), have = $("#ln-have", m), jobs = $("#ln-jobs", m), go = $("#ln-go", m);
   const show = () => {
     const gs = gsel.value === "auto" ? st.genres : st.genres.filter((x) => x.id === gsel.value), n = gs.reduce((a, g) => a + g.count, 0);
@@ -480,7 +484,7 @@ async function homeLearnOpen(genre) {
     const live = run.find((j) => j.status === "running");
     jobs.innerHTML = (run.length ? `${escapeHtml(tr("Розбираю пісні"))}: ${run.length}${live ? ` · <span data-notr>${escapeHtml(live.title || "")}</span> ${Math.round(live.progress * 100)}%` : ""}` : "") + (bad.length ? `<div>${escapeHtml(tr("Не вдалося розібрати"))}: ${bad.length}</div>` : "") + (st.stopped ? `<div>${escapeHtml(tr("Розбір перервано, залишилося пісень"))}: ${st.stopped} <button class="btn sm" id="ln-resume">${escapeHtml(tr("Продовжити"))}</button></div>` : "");
     const rs = $("#ln-resume", m);
-    if (rs) rs.onclick = async () => { rs.disabled = true; const r = await api.post("/api/arrange/learn", { resume: true, model: S.model || "best" }).catch((e) => ({ error: e.message })); if (r.error) toast(r.error, true); refresh(); };
+    if (rs) rs.onclick = async () => { rs.disabled = true; const r = await api.post("/api/arrange/learn", { resume: true, model: UIP.lnExact ? "best" : "6" }).catch((e) => ({ error: e.message })); if (r.error) toast(r.error, true); refresh(); };
   };
   const refresh = async () => {
     clearTimeout(HLN.timer);

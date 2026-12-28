@@ -4,6 +4,7 @@ import json
 import re
 import sqlite3
 import ssl
+import statistics
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -17,11 +18,24 @@ PER_MINUTE = 60
 PER_DAY = 400
 TOP = 5_000_000
 UID = re.compile(r"^[0-9a-f]{32}$")
+GENRE = re.compile(r"^[a-z0-9_]{2,24}$")
+KNOW_DAY = 80
+KNOW_OWNER = 600
+KNOW_TOTAL = 300_000
+KNOW_READ = 3000
+OWNERS = 3
+SONGS = 8
+MODEL_AGE = 900.0
+FEATS = {"verse": (0, 32), "chorus": (0, 32), "range": (0, 60), "off": (0, 1), "long": (0, 1), "rest": (0, 1), "center": (24, 108)}
+TABLES = {"half": (0, 255, 0, 255), "ioi": (1, 64, 1, 64), "step": (-7, 7, -7, 7)}
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS song(id INTEGER PRIMARY KEY, uid TEXT UNIQUE NOT NULL, owner TEXT NOT NULL, day INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS song_owner ON song(owner, day);
 CREATE TABLE IF NOT EXISTS gram(h INTEGER NOT NULL, song INTEGER NOT NULL, PRIMARY KEY(h, song)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS gram_song ON gram(song);
+CREATE TABLE IF NOT EXISTS know(uid TEXT PRIMARY KEY, owner TEXT NOT NULL, day INTEGER NOT NULL, genre TEXT NOT NULL, data TEXT NOT NULL) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS know_owner ON know(owner, day);
+CREATE INDEX IF NOT EXISTS know_genre ON know(genre);
 """
 
 
@@ -34,6 +48,8 @@ class Bad(Exception):
 class Store:
     def __init__(self, path):
         self.lock = threading.Lock()
+        self.model_lock = threading.Lock()
+        self.cache = None
         self.db = sqlite3.connect(str(path), check_same_thread=False, timeout=20)
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=NORMAL")
@@ -82,12 +98,86 @@ class Store:
                 raise
         return out
 
+    def learn(self, owner, items):
+        day = int(time.time() // 86400)
+        saved = []
+        with self.lock:
+            today = self.db.execute("SELECT count(*) FROM know WHERE owner = ? AND day = ?", (owner, day)).fetchone()[0]
+            mine = self.db.execute("SELECT count(*) FROM know WHERE owner = ?", (owner,)).fetchone()[0]
+            every = self.db.execute("SELECT count(*) FROM know").fetchone()[0]
+            for uid, genre, data in items:
+                if today >= KNOW_DAY or mine >= KNOW_OWNER or every >= KNOW_TOTAL:
+                    break
+                n = self.db.execute("INSERT OR IGNORE INTO know(uid, owner, day, genre, data) VALUES(?, ?, ?, ?, ?)", (uid, owner, day, genre, json.dumps(data, separators=(",", ":")))).rowcount
+                today, mine, every = today + n, mine + n, every + n
+                saved.append(uid)
+            self.db.commit()
+        return saved
+
+    def model(self):
+        with self.model_lock:
+            if self.cache is None or time.monotonic() - self.cache[0] > MODEL_AGE:
+                self.cache = (time.monotonic(), self._model())
+            return self.cache[1]
+
+    def _model(self):
+        with self.lock:
+            genres = [g for (g,) in self.db.execute("SELECT genre FROM know GROUP BY genre HAVING count(DISTINCT owner) >= ? AND count(*) >= ?", (OWNERS, SONGS))]
+        out = {}
+        for g in genres:
+            with self.lock:
+                rows = self.db.execute("SELECT owner, data FROM know WHERE genre = ? ORDER BY day DESC LIMIT ?", (g, KNOW_READ)).fetchall()
+            people = {}
+            for owner, data in rows:
+                people.setdefault(owner, []).append(json.loads(data))
+            if len(people) >= OWNERS:
+                out[g] = combine(people)
+        return out
+
+    def unlearn(self, owner):
+        with self.lock:
+            n = self.db.execute("DELETE FROM know WHERE owner = ?", (owner,)).rowcount
+            self.db.commit()
+        self.cache = None
+        return n
+
     def forget(self, owner):
         with self.lock:
+            self.db.execute("DELETE FROM know WHERE owner = ?", (owner,))
             self.db.execute("DELETE FROM gram WHERE song IN (SELECT id FROM song WHERE owner = ?)", (owner,))
             n = self.db.execute("DELETE FROM song WHERE owner = ?", (owner,)).rowcount
             self.db.commit()
+        self.cache = None
         return n
+
+
+def combine(people):
+    out = {"songs": sum(len(v) for v in people.values()), "people": len(people)}
+    for part in TABLES:
+        acc, who = {}, {}
+        for owner, songs in people.items():
+            for s in songs:
+                total = sum(sum(r.values()) for r in s[part].values()) or 1
+                for a, row in s[part].items():
+                    for b, v in row.items():
+                        k = (a, b)
+                        acc[k] = acc.get(k, 0.0) + v / total / len(songs) / len(people)
+                        who.setdefault(k, set()).add(owner)
+        table = {}
+        for (a, b), v in sorted(acc.items(), key=lambda kv: -kv[1])[:900]:
+            if len(who[(a, b)]) >= 2:
+                table.setdefault(a, {})[b] = round(v * 1000, 4)
+        table.setdefault("s", {"0": 1.0} if part != "ioi" else {"4": 1.0})
+        out[part] = table
+    mid = lambda get: [statistics.median(x) for x in [[v for s in songs for v in [get(s)] if v is not None] for songs in people.values()] if x]
+    feat = {}
+    for k in FEATS:
+        x = mid(lambda s: s["feat"].get(k))
+        if len(x) >= OWNERS:
+            feat[k] = round(statistics.median(x), 3)
+    out["feat"] = feat
+    out["bpm"] = round(statistics.median(mid(lambda s: s["bpm"])))
+    return out
 
 
 class Limits:
@@ -118,6 +208,44 @@ def _grams(v):
     return sorted(set(v))
 
 
+def _num(v, lo, hi):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not lo <= v <= hi:
+        raise Bad(400, "number")
+    return v
+
+
+def _key(v, lo, hi):
+    if v == "s":
+        return v
+    if not re.match(r"^-?[0-9]{1,3}$", v) or not lo <= int(v) <= hi:
+        raise Bad(400, "key")
+    return str(int(v))
+
+
+def _know(x):
+    if not isinstance(x, dict) or not isinstance(x.get("uid"), str) or not UID.match(x["uid"]) or not isinstance(x.get("genre"), str) or not GENRE.match(x["genre"]):
+        raise Bad(400, "item")
+    out = {"bpm": _num(x.get("bpm"), 30, 300), "minor": int(_num(x.get("minor"), 0, 1))}
+    feat = x.get("feat")
+    if not isinstance(feat, dict):
+        raise Bad(400, "feat")
+    out["feat"] = {k: _num(feat[k], *lim) for k, lim in FEATS.items() if feat.get(k) is not None}
+    for part, (a0, a1, b0, b1) in TABLES.items():
+        t = x.get(part)
+        if not isinstance(t, dict) or not t or len(t) > 260:
+            raise Bad(400, part)
+        rows, cells = {}, 0
+        for a, row in t.items():
+            if not isinstance(row, dict) or len(row) > 260:
+                raise Bad(400, part)
+            cells += len(row)
+            if cells > 1500:
+                raise Bad(400, part)
+            rows[_key(a, a0, a1)] = {_key(b, b0, b1): int(_num(v, 0, 20000)) for b, v in row.items()}
+        out[part] = rows
+    return x["uid"], x["genre"], out
+
+
 def answer(store, path, data):
     if not isinstance(data, dict):
         raise Bad(400, "body")
@@ -137,6 +265,15 @@ def answer(store, path, data):
                 raise Bad(400, "uid")
             rows.append((x["uid"], _grams(x.get("grams"))))
         return {"saved": store.add(owner, rows), "songs": store.songs()}
+    if path == "/v1/know/add":
+        items = data.get("items")
+        if not isinstance(items, list) or len(items) > MAX_SETS:
+            raise Bad(400, "items")
+        return {"saved": store.learn(owner, [_know(x) for x in items])}
+    if path == "/v1/know/forget":
+        return {"removed": store.unlearn(owner)}
+    if path == "/v1/know/model":
+        return {"genres": store.model()}
     if path == "/v1/forget":
         return {"removed": store.forget(owner)}
     raise Bad(404, "path")
@@ -166,7 +303,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/v1/health":
-            return self.reply(200, {"ok": True, "songs": self.server.store.songs()})
+            return self.reply(200, {"ok": True, "songs": self.server.store.songs(), "know": True})
         self.reply(404, {"error": "path"})
 
     def do_POST(self):

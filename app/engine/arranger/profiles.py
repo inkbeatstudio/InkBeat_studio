@@ -374,6 +374,18 @@ for _p in PROFILES.values():
 for _g, _v in {"ethno": [gm(46, 0, "Harp"), gm(24, 0, "Nylon Guitar"), syn("Аналогові струнні")], "dance_pop": [syn("Акорд-стаб"), gm(0, 0, "Grand Piano"), syn("Полісинт 80-х")],
                "afrohouse": [gm(12, 0, "Marimba"), gm(4, 0, "Tine Electric Piano"), syn("Хаус-орган")]}.items():
     PROFILES[_g]["alts"]["chords"] = _v
+TINE, STEEL, ORGAN = gm(4, 0, "Tine Electric Piano"), gm(25, 0, "Steel Guitar"), syn("Хаус-орган")
+POLY, WARM, STAB = syn("Полісинт 80-х"), syn("Теплі клавіші"), syn("Акорд-стаб")
+KEYS_ALT = {
+    "ua_pop": [PIANO, WARM, NYLON, CLEAN], "kpop": [PIANO, POLY, WARM], "ua_wave": [CLEAN, POLY, WARM], "ballad": [PIANO, WARM, NYLON, TINE], "rnb": [TINE, PIANO, WARM, NYLON],
+    "indie_folk": [STEEL, NYLON, PIANO], "reggaeton": [NYLON, PIANO, WARM], "afrobeats": [CLEAN, TINE, gm(12, 0, "Marimba")], "synthwave": [syn("Суперсо-пад"), POLY, WARM],
+    "house": [PIANO, ORGAN, STAB, WARM], "techhouse": [STAB, ORGAN, WARM], "deephouse": [TINE, WARM, ORGAN], "ukgarage": [ORGAN, TINE, WARM],
+    "trance": [syn("Суперсо-пад"), POLY], "edm": [syn("Суперсо-пад"), POLY, PIANO], "future_bass": [syn("Суперсо-пад"), POLY, WARM], "melodic_bass": [syn("Суперсо-пад"), PIANO, POLY],
+    "dnb": [syn("Аналогові струнні"), PIANO, WARM], "liquid": [PIANO, TINE, WARM], "breakbeat": [syn("Аналогові струнні"), ORGAN, WARM], "lofi": [TINE, PIANO, NYLON, WARM], "chillout": [NYLON, TINE, WARM],
+}
+for _g, _v in KEYS_ALT.items():
+    if _g in PROFILES:
+        PROFILES[_g]["alts"] = {**(PROFILES[_g].get("alts") or {}), "chords": copy.deepcopy(_v)}
 RIFF_KEYS = {
     "ua_poprap": [PIANO, NYLON, CLEAN, gm(4, 0, "Tine Electric Piano")],
     "ua_pophouse": [PIANO, syn("Теплі клавіші"), CLEAN, NYLON],
