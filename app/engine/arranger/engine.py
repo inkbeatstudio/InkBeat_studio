@@ -471,6 +471,15 @@ def generate_best(req: dict, pool: list | None = None, candidates: int | None = 
             sc = dict(sc, total=round(sc["total"] + TS.WEIGHT * tv, 4), taste=tv)
         tried.append({"seed": spec["seed"], "total": sc["total"], "hook": sc["hook"], "novelty": sc["novelty"], **({"taste": tv} if tv is not None else {})})
         all_.append((spec, sc))
+    from . import registry as RG
+
+    common = RG.shared([OR.fingerprint(sp) for sp, _ in all_])
+    if common:
+        for i, m in enumerate(common):
+            all_[i][0]["originality"]["shared"] = m
+            if m:
+                all_[i] = (all_[i][0], dict(all_[i][1], total=round(all_[i][1]["total"] - 0.5, 4)))
+                tried[i]["total"] = all_[i][1]["total"]
     best = max(all_, key=lambda x: x[1]["total"])
     heard = []
     k = min(len(all_), AUDIO_TOP.get(quality, 2)) if audio else 0

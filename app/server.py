@@ -131,6 +131,15 @@ def _friendly(e: Exception) -> str:
 threading.Thread(target=_worker, daemon=True).start()
 
 
+def _registry_start():
+    from .engine.arranger import registry as RG
+
+    RG.start()
+
+
+_registry_start()
+
+
 @app.errorhandler(Exception)
 def _unhandled(e):
     from werkzeug.exceptions import HTTPException
@@ -2193,7 +2202,7 @@ def arrange_generate():
 
         if not ARR_LOCK.acquire(timeout=1):
             raise RuntimeError("Уже створюється інший проєкт. Дочекайтеся завершення.")
-        out, sigs = [], []
+        out, sigs, marks = [], [], []
         try:
             pool = NV.load() if use_hist else []
             for i in range(n):
@@ -2230,8 +2239,10 @@ def arrange_generate():
                 res.update(title=spec["title"], seed=spec["seed"], genre=spec["genre_name"], bpm=spec["bpm"], key=spec["key"]["name"], seconds=spec["actual_seconds"],
                            candidates=len(sel.get("candidates") or []), hook=sel.get("hook"), novelty=sel.get("novelty"), heard=len(sel.get("audio") or []), cowrite=(spec.get("cowrite") or {}).get("parts"), originality=spec.get("originality"))
                 out.append(res)
+                marks.append((spec, res))
             if use_hist:
                 NV.remember(sigs)
+            _reg_remember(marks)
             progress(1.0, "Готово")
             return {"projects": out}
         except BaseException:
@@ -2244,13 +2255,56 @@ def arrange_generate():
     return _bg(run)
 
 
+def _reg_remember(rows: list) -> None:
+    from .engine.arranger import originality as OR, registry as RG
+
+    for spec, res in rows:
+        try:
+            RG.remember(OR.fingerprint(spec), spec.get("title") or "", res.get("pid") or "")
+        except Exception as e:
+            print("registry", e)
+
+
+@app.get("/api/registry")
+def registry_get():
+    from .engine.arranger import registry as RG
+
+    return jsonify(RG.status())
+
+
+@app.post("/api/registry")
+def registry_set():
+    from .engine.arranger import registry as RG
+
+    data = request.get_json(force=True, silent=True) or {}
+    if "on" in data:
+        RG.switch(bool(data["on"]))
+    if data.get("seen"):
+        RG.seen()
+    if data.get("sync"):
+        RG._NET["quiet_until"] = 0.0
+        RG.sync()
+    if data.get("forget"):
+        try:
+            RG.forget()
+        except Exception:
+            return jsonify({"error": "Сервер зараз недоступний. Спробуйте, коли буде інтернет."}), 502
+    return jsonify(RG.status())
+
+
 @app.post("/api/arrange/originality")
 def arrange_originality():
     from .engine.arranger import originality as OR
 
     data = request.get_json(force=True, silent=True) or {}
     lines = [[[float(n[0]), int(n[1])] for n in x[:20000] if isinstance(n, list) and len(n) >= 2] for x in (data.get("lines") or [])[:60] if isinstance(x, list)]
-    return jsonify({"matches": [OR.matches(x) for x in lines], "songs": OR.index()[1]})
+    from .engine.arranger import registry as RG
+
+    common = RG.shared([OR.grams(x) for x in lines[:40]])
+    got = [OR.matches(x) for x in lines]
+    for i, m in enumerate(common or []):
+        got[i] = max(got[i], m)
+    return jsonify({"matches": got, "songs": OR.index()[1], "shared": common is not None})
 
 
 @app.get("/api/doctor/refs")
@@ -2325,6 +2379,7 @@ def arrange_reference():
             from .engine.arranger import originality as OR
 
             res["originality"] = OR.check(spec)
+            _reg_remember([(spec, res)])
             res.update(title=spec["title"], seed=spec["seed"], genre=spec["genre_name"], bpm=spec["bpm"], key=spec["key"]["name"], seconds=spec["actual_seconds"], exact=spec.get("exact"))
             progress(1.0, "Готово")
             return {"projects": [res]}

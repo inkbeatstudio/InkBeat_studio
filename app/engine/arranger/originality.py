@@ -63,7 +63,7 @@ def matches(notes: list) -> int:
     return int((table[at] == g).sum())
 
 
-def check(spec: dict) -> dict:
+def _lines(spec: dict) -> list:
     from . import novelty as NV
 
     ppq = spec["ppq"]
@@ -76,4 +76,12 @@ def check(spec: dict) -> dict:
     lead = next((t for t in spec["tracks"] if t["role"] == "lead"), None)
     if lead:
         lines.append([[n["start_tick"] / ppq, n["pitch"]] for n in lead["notes"]])
-    return {"matches": max(matches(x) for x in lines), "songs": index()[1]}
+    return lines
+
+
+def fingerprint(spec: dict) -> list[int]:
+    return sorted({g for x in _lines(spec) for g in grams(x)})
+
+
+def check(spec: dict) -> dict:
+    return {"matches": max(matches(x) for x in _lines(spec)), "songs": index()[1]}

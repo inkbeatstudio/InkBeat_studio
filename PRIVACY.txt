@@ -1,11 +1,12 @@
 ПОЛІТИКА КОНФІДЕНЦІЙНОСТІ INKBEAT
 =================================
 
-Версія від 2 грудня 2026 року. Контакт: inkbeat.mail@gmail.com
+Версія від 28 грудня 2026 року. Контакт: inkbeat.mail@gmail.com
 
 1. Головне
    InkBeat працює на вашому комп'ютері. Ваші пісні, записи, проєкти, тексти й відео
-   нікуди не надсилаються. Програма не має облікових записів, реклами й аналітики
+   нікуди не надсилаються. Єдиний виняток, пов'язаний із музикою, — числові
+   відбитки створених мелодій, див. пункт 2.4; його можна вимкнути. Програма не має облікових записів, реклами й аналітики
    та не продає й не передає дані третім особам.
 
 2. Коли програма звертається до інтернету
@@ -16,6 +17,14 @@
         (pypi.org). Це відбувається лише за вашою дією або якщо ви дозволили
         автоматичне встановлення.
    2.3. Надсилання звітів про помилки — див. пункт 3.
+   2.4. Спільна база мелодій — сервер розробника. Щоб у різних людей не повторювалися
+        однакові мелодії, програма надсилає числові відбитки (хеші) коротких
+        фрагментів мелодій, які вона склала або які ви перевіряєте на збіги, і
+        випадковий номер встановлення. Ноти, звук, тексти, назви та ім'я не
+        надсилаються. Сервер не записує IP-адреси в базу чи журнал. Без інтернету
+        відбитки чекають на вашому комп'ютері й надсилаються пізніше. Вимкнути обмін
+        або видалити свої відбитки: «Налаштування» → «Інтерфейс» → «Спільна база
+        мелодій».
    Ці сервіси можуть бачити вашу IP-адресу, як і під час звичайного відвідування
    сайту; вони обробляють її за власними політиками.
 
@@ -54,11 +63,12 @@
 INKBEAT PRIVACY POLICY
 ======================
 
-Version of 2 December 2026. Contact: inkbeat.mail@gmail.com
+Version of 28 December 2026. Contact: inkbeat.mail@gmail.com
 
 1. In short
    InkBeat runs on your computer. Your songs, recordings, projects, lyrics and videos
-   are not sent anywhere. The application has no accounts, ads or analytics and does
+   are not sent anywhere. The only music-related exception is numeric fingerprints
+   of created melodies, see 2.4; you can turn it off. The application has no accounts, ads or analytics and does
    not sell or share data with third parties.
 
 2. When the application goes online
@@ -68,6 +78,14 @@ Version of 2 December 2026. Contact: inkbeat.mail@gmail.com
         official pages: GitHub, Hugging Face (huggingface.co), PyPI (pypi.org), only
         at your action or if you allowed automatic installation.
    2.3. Sending error reports — see section 3.
+   2.4. Shared melody database — the developer's server. To keep melodies from
+        repeating between people, the application sends numeric fingerprints (hashes)
+        of short fragments of melodies it composed or that you check for matches, and
+        a random installation number. Notes, audio, lyrics, titles and names are not
+        sent. The server does not record IP addresses in its database or logs.
+        Without internet the fingerprints wait on your computer and are sent later.
+        Turn it off or delete your fingerprints in Settings → Interface → Shared
+        melody database.
    These services can see your IP address, as with any website visit, and process
    it under their own policies.
 
