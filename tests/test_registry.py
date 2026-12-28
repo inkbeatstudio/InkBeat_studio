@@ -91,6 +91,14 @@ def test_creation_avoids_a_melody_someone_already_has(net):
     assert other["seed"] != first["seed"] and other["originality"]["shared"] == 0
 
 
+def test_shipped_address_is_complete():
+    import ssl
+
+    c = json.loads((ROOT / "app" / "engine" / "data" / "registry.json").read_text(encoding="utf-8"))
+    assert set(c) == {"url", "cert"} and c["url"].startswith("https://") and "PRIVATE" not in c["cert"]
+    assert len(ssl.create_default_context(cadata=c["cert"]).get_ca_certs()) == 1
+
+
 def test_switch_off_sends_nothing(net):
     R.remember([1, 2, 3])
     R.switch(False)
