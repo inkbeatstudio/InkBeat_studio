@@ -4,6 +4,7 @@ import random
 import zlib
 import time
 
+from . import basslines as BL
 from . import beatriff as BR
 from . import candy as CY
 from . import contracts as K
@@ -13,8 +14,10 @@ from . import harmony as H
 from . import mixplan as MP
 from . import mood as MD
 from . import parts as PT
+from . import perform as PF
 from . import profiles as PR
 from . import prompt as PP
+from . import story as ST
 from . import theory as T
 from .grooves import lanes, mutate
 
@@ -157,7 +160,7 @@ def plan(req: dict) -> dict:
                            "models": [], "fallbacks": []}}
     if r["mood"]:
         spec["mood"] = r["mood"]
-    for k in ("manner", "fit", "ctrls", "cycles"):
+    for k in ("manner", "fit", "ctrls", "cycles", "liking"):
         if req.get(k) and isinstance(req[k], (dict, list)):
             spec[k] = req[k]
     spec = _to_real(spec, num) if den == 8 else spec
@@ -285,7 +288,7 @@ def want_roles(roles: list[str] | None) -> list[str]:
 
 
 def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] | None = None, seed: int | None = None,
-            kicks: list[int] | None = None) -> list[dict]:
+            kicks: list[int] | None = None, heard: list | None = None) -> list[dict]:
     if K.compound(spec):
         v = dict(_to_virtual(spec), virtual_meter=True)
         vk = [_unwarp(t, spec["ppq"]) for t in kicks] if kicks is not None else None
@@ -307,11 +310,14 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
     C.riff_seed = seed if seed is not None and "chords" in want_roles(roles) else spec["seed"]
     C.reply_seed = seed if seed is not None and "lead" in want_roles(roles) else spec["seed"]
     C.riff_plucked = BR.plucked(next((t.get("instrument_ref") for t in spec.get("tracks") or [] if t.get("role") == "chords"), None) or _pick_inst(prof, "chords", spec["seed"]))
+    C.bass_seed = seed if seed is not None and "bass" in want_roles(roles) else spec["seed"]
+    beat = _riffy(spec, prof) and C.steps() == 16
     C.human_drums = bool(groove.get("human"))
     act = active_roles(spec, prof)
     want = [r for r in K.ROLES if (roles is None or r in roles) and r not in spec["exclude"]]
     notes = {r: [] for r in K.ROLES}
     memory: dict = {}
+    tale = ST.plan(spec, prof)
     cmem: dict = {}
     pick = random.Random(spec["seed"]).randrange(0, 8) if keep_drums else rng.randrange(0, 8)
     secs = spec["sections"]
@@ -335,24 +341,38 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
             continue
         if "perc" in here and "perc" in want:
             notes["perc"] += PT.perc(C, s, groove)
+
+        def voice(s=s, here=here):
+            if "lead" not in here or not ("lead" in want or "counter" in want):
+                return []
+            reg = 12 if s["kind"] in ("chorus", "drop") and s.get("index", 1) >= 3 and prof["lead"] not in ("theme",) and mood not in ("dark", "low") else 0
+            got = BR.answer(C, s, lo, hi, [n for n in notes["chords"] if n[0] >= s["start_bar"] * C.bar]) if beat else PT.melody(C, s, prof["lead"], lo, hi, memory, 0)
+            if reg and got and max(n[2] for n in got) + 12 <= LIFT_TOP:
+                got = [[a, b, p + 12, v] for a, b, p, v in got]
+            return got
+
+        early = not beat and BL.on(C, prof["bass"])
+        lead_here = voice() if early else []
         if "bass" in here and "bass" in want:
-            notes["bass"] += PT.bass(C, s, prof["bass"])
+            ear = lead_here or [n for n in heard or [] if s["start_tick"] <= n[0] < s["end_tick"]]
+            notes["bass"] += BL.line(C, s, prof["bass"], ear, drum_notes) or PT.bass(C, s, prof["bass"])
         if "chords" in here and "chords" in want:
             notes["chords"] += BR.chords(C, s) if _riffy(spec, prof) and C.steps() == 16 else PT.follow_chords(C, s, PT.chords(C, s, prof["chords"]))
         if "pad" in here and "pad" in want:
             notes["pad"] += PT.pad(C, s)
         if "arp" in here and "arp" in want:
             notes["arp"] += PT.follow_chords(C, s, PT.arp(C, s, prof["arp"]))
-        lead_here = []
-        if "lead" in here and ("lead" in want or "counter" in want):
-            reg = 12 if s["kind"] in ("chorus", "drop") and s.get("index", 1) >= 3 and prof["lead"] not in ("theme",) and mood not in ("dark", "low") else 0
-            lead_here = BR.answer(C, s, lo, hi, [n for n in notes["chords"] if n[0] >= s["start_bar"] * C.bar]) if _riffy(spec, prof) and C.steps() == 16 else PT.melody(C, s, prof["lead"], lo, hi, memory, 0)
-            if reg and lead_here and max(n[2] for n in lead_here) + 12 <= LIFT_TOP:
-                lead_here = [[a, b, p + 12, v] for a, b, p, v in lead_here]
+        if not early:
+            lead_here = voice()
+        if lead_here:
             if "lead" in want:
                 notes["lead"] += lead_here
         if "counter" in here and "counter" in want:
             notes["counter"] += PT.counter(C, s, prof["counter"], lead_here)
+            if s["id"] == tale["last"] and not _riffy(spec, prof) and prof["arch"] in SINGING and C.complexity >= 0.35:
+                low = ST.thirds(C, s, lead_here)
+                if len(low) >= 6:
+                    notes["counter"] = [n for n in notes["counter"] if n[0] < s["start_bar"] * C.bar] + low
         if fx_kit:
             if "fx" in want:
                 notes["fx"] += CY.section(C, s, nxt, secs[i - 1] if i > 0 else None, prof)
@@ -362,7 +382,11 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
         for r in ("chords", "pad", "arp", "counter"):
             if not (r == "chords" and _riffy(spec, prof)):
                 notes[r] = MD.fold(notes[r], r, mood)
-    _events(C, prof, secs, notes, want, section_ids)
+    sung = [n[0] for n in notes["lead"]] or [n[0] for n in heard or []]
+    _events(C, prof, secs, notes, want, section_ids, sung)
+    if "drums" in want:
+        _replies(C, prof, secs, notes, sung, section_ids)
+    ST.tell(C, notes, want, tale, _cut, section_ids)
     out = []
     mod = spec.get("modulation") or {}
     for r in want:
@@ -381,6 +405,7 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
     return out
 
 
+SINGING = ("pop", "rock", "ballad", "folk", "rnb", "house", "synthwave", "latin", "afro")
 CALM_FORMS = ("ballad", "cine", "chill")
 ACOUSTIC = ("rock", "folk", "ballad", "pop", "cine", "latin", "afro", "rnb")
 
@@ -396,7 +421,7 @@ def _cut(ns: list, a: int, b: int) -> list:
     return out
 
 
-def _events(C, prof: dict, secs: list, notes: dict, want: list, section_ids) -> None:
+def _events(C, prof: dict, secs: list, notes: dict, want: list, section_ids, sung: list) -> None:
     form = prof.get("form", "song")
     ppq, bar, s16 = C.ppq, C.bar, C.s16
     rng = random.Random(C.spec["seed"] ^ 0x2545F491)
@@ -437,12 +462,39 @@ def _events(C, prof: dict, secs: list, notes: dict, want: list, section_ids) -> 
                 if len(kept) == len(notes["drums"]) and not any(t0 - 3 * bar <= n[0] < t1 for n in notes["drums"]):
                     continue
                 notes["drums"] = kept
+                if sum(t0 <= t < t1 for t in sung) >= 3:
+                    notes["drums"].append([t1 - 2 * s16, s16, 38, 84])
+                    continue
                 seq = rng.choice([[38, 38, 47, 45], [50, 47, 45, 43], [38, 47, 38, 43]]) if acoustic else rng.choice([[38, 38, 38, 38], [39, 39, 38, 38], [38, 0, 38, 38]])
                 for k, nt in enumerate(seq):
                     if nt:
                         notes["drums"].append([t0 + k * s16, s16, nt, 72 + 9 * k])
                 if acoustic:
                     notes["drums"].append([t1, ppq * 2, 49, 92])
+
+
+def _replies(C, prof: dict, secs: list, notes: dict, sung: list, section_ids) -> None:
+    if prof["arch"] not in ACOUSTIC + ("house",) or not sung or C.steps() != 16 or C.complexity < 0.35:
+        return
+    rng = random.Random(C.spec["seed"] ^ 0x51A7)
+    s16, bar = C.s16, C.bar
+    hit = {(n[0] + s16 // 2) // s16 for n in notes["drums"] if n[2] not in (42, 44, 46, 51)}
+    for s in secs:
+        if section_ids is not None and s["id"] not in section_ids or s["kind"] in ("intro", "outro") or s["energy"] < 0.45:
+            continue
+        a = s["start_bar"] * bar
+        if not any(a <= n[0] < a + bar for n in notes["drums"]):
+            continue
+        for b in range(3, s["bars"], 4):
+            if (b + 1) % 8 == 0:
+                continue
+            z = a + (b + 1) * bar
+            if any(z - 4 * s16 <= t < z for t in sung) or not any(z - 2 * bar <= t < z for t in sung) or rng.random() > 0.65:
+                continue
+            seq = rng.choice([((-3, 38, 46), (-1, 38, 66)), ((-4, 38, 44), (-3, 38, 50), (-1, 36, 88)), ((-2, 47, 74), (-1, 45, 82)), ((-3, 36, 84), (-2, 38, 60))])
+            for k, p, v in seq:
+                if (z + k * s16) // s16 not in hit:
+                    notes["drums"].append([z + k * s16, s16, p, v])
 
 
 def _clean(ns: list, role: str, total: int, ppq: int) -> list:
@@ -661,6 +713,7 @@ def generate(req: dict) -> dict:
         if isinstance(req["reference"].get("tone"), dict):
             spec["tone"] = req["reference"]["tone"]
         spec["reference"] = {"title": str(req["reference"].get("title") or "")[:120]}
+    PF.apply(spec)
     spec["buses"] = MP.buses(prof["arch"])
     spec["master_fx"] = MP.master()
     spec["warnings"] = K.validate(spec)

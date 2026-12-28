@@ -2341,14 +2341,18 @@ def arrange_ideas():
         if time.time() - f.stat().st_mtime > 6 * 3600:
             f.unlink(missing_ok=True)
 
+    from .engine.arranger import liking as LK
+
+    liked = LK.weights()
+
     def prepare(r, flavor="main", shift=0):
-        r, mine = _style(r)
+        r, mine = _style(dict(r, liking=liked))
         genre = AR.plan(r)["genre"]
         r = LN.enrich(r, genre, r["seed"], mine) if data.get("learned", True) is not False else r
         return ID.flavored(r, genre, flavor, shift)
 
     def run(progress):
-        if not ARR_LOCK.acquire(timeout=1):
+        if not ARR_LOCK.acquire(timeout=12):
             raise RuntimeError("Уже створюється інший проєкт. Дочекайтеся завершення.")
         try:
             prof = TS.load() if req.get("taste", True) else None
@@ -2368,6 +2372,63 @@ def arrange_ideas_pick():
     return jsonify({"ok": ID.picked(int(data.get("seed") or 0), [int(x) for x in (data.get("others") or [])[:3]])})
 
 
+@app.post("/api/arrange/duel")
+def arrange_duel():
+    from .engine import arranger as AR
+    from .engine.arranger import ideas as ID, learn as LN, liking as LK
+
+    data = request.get_json(force=True, silent=True) or {}
+    if not ID.ready():
+        return jsonify({"error": "Попереднє прослуховування недоступне."}), 409
+    folder = P.workspace() / "_generated"
+    folder.mkdir(parents=True, exist_ok=True)
+    for f in folder.glob("idea_*.wav"):
+        if time.time() - f.stat().st_mtime > 6 * 3600:
+            f.unlink(missing_ok=True)
+    seed = int(time.time() * 1000) & 0x7FFFFFFF
+
+    def prepare(r):
+        return LN.enrich(r, AR.plan(r)["genre"], r["seed"], False)
+
+    def run(progress):
+        if not ARR_LOCK.acquire(timeout=60):
+            raise RuntimeError("Уже створюється інший проєкт. Дочекайтеся завершення.")
+        try:
+            return LK.make(str(data.get("genre") or "") or None, seed, prepare, folder, progress)
+        finally:
+            ARR_LOCK.release()
+
+    return _bg(run)
+
+
+@app.post("/api/arrange/duel/pick")
+def arrange_duel_pick():
+    from .engine.arranger import liking as LK
+
+    data = request.get_json(force=True, silent=True) or {}
+    w = data.get("win")
+    try:
+        return jsonify(LK.choose(str(data.get("id") or ""), int(w) if w in (0, 1) else None))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+
+
+@app.route("/api/arrange/liking", methods=["GET", "POST"])
+def arrange_liking():
+    from .engine.arranger import liking as LK, profiles as APR
+
+    if request.method == "POST":
+        data = request.get_json(force=True, silent=True) or {}
+        if data.get("reset"):
+            LK.reset()
+        if "on" in data:
+            LK.set_on(bool(data["on"]))
+    st = LK.status()
+    st["genres"] = [{"name": APR.get(g)["name"], "n": n} for g, n in sorted(st["genres"].items(), key=lambda x: -x[1]) if g in APR.PROFILES]
+    st["all"] = [{"id": k, "name": v["name"]} for k, v in APR.PROFILES.items()]
+    return jsonify(st)
+
+
 @app.post("/api/arrange/generate")
 def arrange_generate():
     from .engine import arranger as AR
@@ -2382,6 +2443,9 @@ def arrange_generate():
         return jsonify({"error": str(e)}), 400
     req["seed"] = first["seed"]
     exact = bool(data.get("exact"))
+    from .engine.arranger import liking as LK
+
+    req["liking"] = LK.HELD.get(int(first["seed"])) if data.get("idea") else None if exact else LK.weights()
     composer = str(data.get("composer") or "")
     module = None
     if composer in ("module", "best"):
@@ -2395,7 +2459,7 @@ def arrange_generate():
     def run(progress):
         from .engine.arranger import novelty as NV
 
-        if not ARR_LOCK.acquire(timeout=1):
+        if not ARR_LOCK.acquire(timeout=12):
             raise RuntimeError("Уже створюється інший проєкт. Дочекайтеся завершення.")
         out, sigs, marks = [], [], []
         try:
@@ -2548,7 +2612,7 @@ def arrange_reference():
     def run(progress):
         from .engine.arranger import novelty as NV
 
-        if not ARR_LOCK.acquire(timeout=1):
+        if not ARR_LOCK.acquire(timeout=12):
             raise RuntimeError("Уже створюється інший проєкт. Дочекайтеся завершення.")
         try:
             progress(0.02, "Слухаю пісню-зразок: темп, форма, акорди, ударні…")
@@ -2646,7 +2710,7 @@ def songbuilder_generate():
         return jsonify({"error": str(e)}), 400
 
     def run(progress):
-        if not ARR_LOCK.acquire(timeout=1):
+        if not ARR_LOCK.acquire(timeout=12):
             raise RuntimeError("Уже створюється інший проєкт. Дочекайтеся завершення.")
         try:
             progress(0.05, "Розбираю текст: секції, склади, наголоси…")
@@ -3048,12 +3112,23 @@ def arrange_regen(pid):
 
             parts = AV.best(spec, roles, secs, seed or int(time.time()), kicks, tries, avoid)
         else:
-            parts = AE.compose(spec, roles=roles, section_ids=secs, seed=seed, kicks=kicks)
+            sung = next((g for g in mix.get("gens") or [] if (g.get("arr") or {}).get("role") == "lead"), None)
+            unit = AK.beat_ticks(spec)
+            heard = [[round(n[0] * unit), max(1, round(n[1] * unit)), int(n[2]), int(n[3])] for n in (sung or {}).get("notes") or [] if len(n) >= 4] if "lead" not in roles else None
+            parts = AE.compose(spec, roles=roles, section_ids=secs, seed=seed, kicks=kicks, heard=heard)
     except Exception as e:
         return jsonify({"error": f"Не вдалося перегенерувати: {e}"}), 400
     ppq = AK.beat_ticks(spec)
     ranges = [[s["start_tick"] / ppq, s["end_tick"] / ppq] for s in spec["sections"] if not secs or s["id"] in secs]
-    return jsonify({"parts": [{"role": p["role"], "notes": [[round(n[0] / ppq, 5), round(n[1] / ppq, 5), n[2], n[3]] for n in p["notes"]]} for p in parts],
+    from .engine.arranger import perform as PF
+
+    hands = {}
+    for p in parts:
+        ref = next((v.get("ref") for v in (meta.get("track_refs") or {}).values() if v.get("role") == p["role"]), None)
+        if ref and p["role"] in ("lead", "bass", "counter"):
+            ns, hands[p["role"]] = PF.play([[n[0] / ppq, n[1] / ppq, n[2], n[3]] for n in p["notes"]], ref, p["role"], AK.app_bpm(spec), seed or int(spec["seed"]), float(spec.get("humanize", 0.5)))
+            p["notes"] = [[a * ppq, d * ppq, q, v] for a, d, q, v in ns]
+    return jsonify({"parts": [{"role": p["role"], "cc": hands.get(p["role"]) or {}, "notes": [[round(n[0] / ppq, 5), round(n[1] / ppq, 5), n[2], n[3]] for n in p["notes"]]} for p in parts],
                     "ranges": ranges})
 
 

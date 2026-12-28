@@ -72,6 +72,10 @@ def plan_from_spec(spec: dict, work_dir: Path, sr: int = SR) -> tuple[dict, list
         inst, _ = AD.resolve_instrument(work_dir, t["instrument_ref"], t["role"], reasons, spec.get("sound") or "best", recorded_kit=False)
         notes = [[n["start_tick"] / ppq, n["duration_tick"] / ppq, n["pitch"], n["velocity"]] for n in t["notes"]]
         extra = {}
+        if t.get("cc"):
+            from . import perform as PF
+
+            notes = [n + [m] if (m := PF.mods(t["cc"], n, period)) else n for n in notes]
         if inst.get("type") == "synth":
             syn = presets()["synth"]
             inst = {"type": "synth", "preset": inst.get("preset"), "params": syn.get(inst.get("preset")) or syn.get("Плак")}

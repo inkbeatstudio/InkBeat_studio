@@ -531,6 +531,10 @@ def _amp(ref: dict, inst: dict) -> list:
     return [list(x) for x in AMP.get(int(ref.get("program", -1)), [])]
 
 
+def inst_key(inst: dict) -> str:
+    return f"{inst.get('type') or ''}:{inst.get('name') or inst.get('preset') or ''}"
+
+
 def gens_and_tracks(spec: dict, pdir: Path, reasons: list, period: float, end_beats: float) -> tuple[list, dict]:
     ppq = K.beat_ticks(spec)
     gens, tracks = [], {}
@@ -545,6 +549,8 @@ def gens_and_tracks(spec: dict, pdir: Path, reasons: list, period: float, end_be
                            "mfx": [{"type": "glide", "on": True, "time": 0.07}] if t.get("glide") else None, "source": None, "notes": None,
                            "sends": {k: v for k, v in t["sends"].items() if v > -59}, "auto": copy.deepcopy(t["automation"]),
                            "clips": [{"id": f"c_{t['id']}", "start": 0, "src": 0, "dur": round((end_beats + 16) * period, 4), "gain": 0, "fi": 5e-3, "fo": 5e-3, "mute": False}]}
+        if t.get("cc"):
+            tracks[t["id"]].update(cc=copy.deepcopy(t["cc"]), ccFor=inst_key(inst))
         if tracks[t["id"]]["mfx"] is None:
             del tracks[t["id"]]["mfx"]
     return gens, tracks

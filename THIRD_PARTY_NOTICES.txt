@@ -628,7 +628,14 @@ Used for: four-bar chord progressions written as scale degrees and found in seve
 PDMX: A Large-Scale Public Domain MusicXML Dataset
 Source: https://zenodo.org/records/15571083
 License: Creative Commons Attribution 4.0 International (CC BY 4.0); the scores are marked by their uploaders as public domain or CC0, and files with a license conflict are not used.
-Used for: probabilities of melodic rhythms and steps by genre, two-bar bass patterns stored as intervals from the chord root, two-bar metal drum patterns, and training of the melody network and its critic (app/engine/data/tune_model.npz, tune_critic.npz) together with POP909.
+Used for: probabilities of melodic rhythms and steps by genre, two-bar bass patterns stored as intervals from the chord root, two-bar metal drum patterns, and training of the melody network and its critic (app/engine/data/tune_model.npz, tune_critic.npz) together with POP909, and training of the bass network (bass_model.npz).
+
+PANNs: Large-Scale Pretrained Audio Neural Networks (Cnn10)
+Source: https://zenodo.org/records/3987831
+Q. Kong, Y. Cao, T. Iqbal, Y. Wang, W. Wang, M. D. Plumbley, "PANNs", IEEE/ACM TASLP 2020
+License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+Used for: listening to songs when the genre is recognised (app/engine/data/song_ear.onnx).
+Changes: the classification layer is removed, the weights are stored in half precision, and a genre layer (song_ear.npz) is trained on FMA recordings under CC BY, CC BY-SA and public domain terms. No recordings are included.
 
 Lakh Pianoroll Dataset (cleansed)
 Source: https://zenodo.org/records/5646574

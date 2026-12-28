@@ -458,7 +458,7 @@ async function homeLearnOpen(genre) {
   const cur = (UIP.hmInst || {}).genre, byName = st.all.find((g) => g.name === cur);
   const pick = genre || "auto";
   const m = careModalBox("learn-modal", tr("Мій стиль"), `<p class="muted">${escapeHtml(tr("Дайте програмі послухати ваші пісні: від 3, краще 10–30. Програма розпізнає жанр, темп, тональність, акорди, форму та інструменти й вивчить манеру мелодій, ритм, баланс і тембр. Самі мелодії не копіюються."))}</p>
-    <div class="ln-drop"><button class="btn primary" id="ln-dir">${escapeHtml(tr("Вибрати папку з піснями"))}</button><button class="btn" id="ln-file">${escapeHtml(tr("Вибрати файли"))}</button></div>
+    <div class="ln-drop"><button class="btn primary" id="ln-dir">${escapeHtml(tr("Вибрати папку з піснями"))}</button><button class="btn" id="ln-file">${escapeHtml(tr("Вибрати файли"))}</button><button class="btn ghost" id="ln-duel" data-hint="${escapeHtml(tr("Програма грає два приспіви, ви вибираєте кращий. Так вона вчиться вашого смаку"))}">${escapeHtml(tr("Навчити слух"))}</button></div>
     <label class="chk" data-hint="${escapeHtml(tr("Розібрані доріжки однієї пісні займають сотні мегабайтів. Без галочки після вивчення лишаються тільки знання, самі доріжки видаляються"))}"><input type="checkbox" id="ln-keep"> ${escapeHtml(tr("Залишати розібрані доріжки в проєктах"))}</label>
     <div class="arr-row"><label>${escapeHtml(tr("Жанр"))}<select id="ln-genre"><option value="auto">${escapeHtml(tr("Визначити автоматично"))}</option>${st.all.map((g) => `<option value="${g.id}" ${g.id === pick ? "selected" : ""}>${escapeHtml(tr(g.name))}</option>`).join("")}</select></label></div>
     <div id="ln-jobs" class="small" aria-live="polite"></div>
@@ -525,6 +525,7 @@ async function homeLearnOpen(genre) {
     refresh();
   };
   $("#ln-dir", m).onclick = () => $("#ln-folder", m).click();
+  $("#ln-duel", m).onclick = () => { m.hidden = true; openDuel(); };
   $("#ln-file", m).onclick = () => $("#ln-files", m).click();
   $("#ln-folder", m).onchange = (e) => send(e.target);
   $("#ln-files", m).onchange = (e) => send(e.target);
@@ -592,6 +593,7 @@ function homeBuild() {
     <div class="hm-tasks">${card("sbuild", "Пісня з мого тексту", "Ваш текст → музика й мелодія, яку легко заспівати")}${card("voice", "Записати голос", "Під свій мінус, новий біт або метроном")}${card("analyze", "Розібрати пісню", "Готова пісня → окремі доріжки, ноти й акорди")}${card("teach", "Навчити на піснях", "Ваші завантажені пісні → жанр, акорди, стиль і нові пісні в ньому")}</div>
     <div class="hm-recent-wrap"><h3>${escapeHtml(tr("Останні проєкти"))}</h3><div id="hm-recent" class="hm-recent"></div></div>
     <div class="hm-more">
+      <button class="btn ghost sm" data-k="duel">${escapeHtml(tr("Навчити слух"))}</button>
       <button class="btn ghost sm" data-k="open">${escapeHtml(tr("Усі проєкти"))}</button>
       <button class="btn ghost sm" data-k="new">${escapeHtml(tr("Порожній проєкт"))}</button>
       <button class="btn ghost sm" data-k="demo">${escapeHtml(tr("Демопроєкт"))}</button>
@@ -700,6 +702,7 @@ function homeBuild() {
     if (k === "inst-learn") return homeLearnOpen();
     if (k === "analyze") return homeAnalyze();
     if (k === "teach") return homeLearnOpen();
+    if (k === "duel") return openDuel();
     if (k === "voice") return homeVoice();
     if (k === "new") return $("#mode-new").click();
     if (k === "open") return show("projects");

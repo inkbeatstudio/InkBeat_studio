@@ -27,7 +27,7 @@ def load() -> dict:
         d = d if isinstance(d, dict) else {}
     except Exception:
         d = {}
-    return {"on": d.get("on") is True, "sent": dict(d.get("sent") or {}), "drop": list(d.get("drop") or []), "at": float(d.get("at") or 0), "teacher": d.get("teacher") is True, "genres": dict(d.get("genres") or {})}
+    return {"on": d.get("on") is True, "sent": dict(d.get("sent") or {}), "drop": list(d.get("drop") or []), "at": float(d.get("at") or 0), "teacher": d.get("teacher") is True, "genres": dict(d.get("genres") or {}), "liking": d.get("liking") if isinstance(d.get("liking"), list) else None, "votes": int(d.get("votes") or 0)}
 
 
 def _save(d: dict) -> None:
@@ -47,8 +47,8 @@ def pack(genre: str, song: dict) -> dict | None:
         out[part] = {a: {b: int(v) for b, v in r.items()} for a, r in m[part].items()}
     out["ctrls"] = [[int(n), list(k)] for n, k in m.get("ctrls") or []][:200]
     out["loops"] = song.get("cycles") or []
-    if song.get("ear"):
-        out["ear"] = [round(float(x), 3) for x in song["ear"]]
+    if song.get("ear") and int(song.get("ear_v") or 1) == 2:
+        out["ear2"] = [round(float(x), 3) for x in song["ear"]]
     return out
 
 
@@ -83,12 +83,25 @@ def sync(force: bool = False) -> dict:
                 _save(d)
             if len(saved) < len(part):
                 break
+        from . import liking as LK
+
+        own = LK.load()
+        if own["on"] and own["w"] and own["n"] >= 20 and own["n"] >= d["votes"] + 10:
+            try:
+                _post("/v1/know/liking", {"id": me, "n": own["n"], "w": own["w"]})
+                with _LOCK:
+                    d = load()
+                    d["votes"] = own["n"]
+                    _save(d)
+            except Exception as e:
+                if getattr(e, "code", None) != 404:
+                    raise
         if force or time.time() - d["at"] > FRESH:
             ans = _post("/v1/know/model", {"id": me})
             got = ans["genres"]
             with _LOCK:
                 d = load()
-                d.update(at=time.time(), teacher=ans.get("teacher") is True, genres={str(k): v for k, v in got.items() if isinstance(v, dict) and v.get("step")})
+                d.update(at=time.time(), liking=ans.get("liking"), teacher=ans.get("teacher") is True, genres={str(k): v for k, v in got.items() if isinstance(v, dict) and v.get("step")})
                 _save(d)
         _NET.update(old=False, error=False)
     except Exception as e:
@@ -138,7 +151,7 @@ def teach(key: str) -> dict:
 
 def ears() -> dict:
     d = load()
-    return {g: v["ear"] for g, v in d["genres"].items() if v.get("ear")} if d["on"] else {}
+    return {g: v["ear2"] for g, v in d["genres"].items() if v.get("ear2")} if d["on"] else {}
 
 
 def resend(pids: list) -> None:
@@ -163,7 +176,7 @@ def forget() -> None:
     _post("/v1/know/forget", {"id": me})
     with _LOCK:
         d = load()
-        d.update(on=False, teacher=False, drop=[], sent={}, genres={}, at=0)
+        d.update(on=False, teacher=False, drop=[], sent={}, genres={}, liking=None, votes=0, at=0)
         _save(d)
 
 

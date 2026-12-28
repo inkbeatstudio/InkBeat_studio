@@ -747,6 +747,16 @@ function arrApply(r, ids, gens) {
     arrFold(g);
     g.notes = g.notes.filter((x) => !inR(x[0])).concat(p.notes.map((x) => [+(x[0] + pad).toFixed(5), x[1], x[2], x[3]])).sort((a, b) => a[0] - b[0] || a[2] - b[2]);
     g.rev = (g.rev || 0) + 1;
+    const m = mt(g.id);
+    if (m && (p.cc || m.ccFor)) {
+      const cc = { ...(m.cc || {}) };
+      for (const k of ["pb", "1"]) {
+        const old = (cc[k] || []).filter((e) => !inR(e[0])), add = ((p.cc || {})[k] || []).map((e) => [+(e[0] + pad).toFixed(5), e[1]]);
+        cc[k] = old.concat(add).sort((a, b) => a[0] - b[0]);
+        if (!cc[k].length) delete cc[k];
+      }
+      m.cc = cc;
+    }
     n++;
   }
   _tracksKey = "";

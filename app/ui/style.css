@@ -2763,3 +2763,11 @@ body.hm-on.hm-an .hm-anback { display: flex; }
 .chip.ln-q { border-style: dashed; }
 .ln-offer { padding: 10px 12px; margin: 8px 0; background: var(--panel2); border-radius: 8px; }
 .ln-offer p { margin: 4px 0 8px; }
+.duel { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.duel-b { display: grid; justify-items: center; gap: 10px; padding: 16px 12px; border: 1px solid var(--line2); border-radius: 10px; }
+.duel-b.on { border-color: var(--amber); }
+.duel-b [data-play] { width: 56px; height: 56px; padding: 0; font-size: 18px; }
+.duel-b .idea-line { width: 100%; }
+@media (max-width: 480px) { .duel { grid-template-columns: 1fr; } }
+#duel-box .row-end { margin: 12px 0 8px; }
+#duel-modal .arr-row label { display: flex; align-items: center; gap: 10px; }

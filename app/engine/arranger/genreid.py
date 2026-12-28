@@ -50,7 +50,51 @@ def features(y: np.ndarray, sr: int) -> np.ndarray:
     return np.nan_to_num(np.concatenate([np.asarray(f(got[k]), np.float32) for k in KINDS for f in fs]))
 
 
+def _deep(y: np.ndarray, sr: int) -> tuple | None:
+    import librosa
+
+    with _LOCK:
+        if "deep" not in _C:
+            try:
+                import onnxruntime as ort
+
+                o = ort.SessionOptions()
+                o.intra_op_num_threads = 2
+                o.log_severity_level = 3
+                z = np.load(FILE.with_name("song_ear.npz"), allow_pickle=False)
+                _C["deep"] = (ort.InferenceSession(str(FILE.with_name("song_ear.onnx")), o, providers=["CPUExecutionProvider"]), {k: z[k].astype(np.float32) if k not in ("names",) else [str(x) for x in z[k]] for k in z.files})
+            except Exception:
+                _C["deep"] = None
+        got = _C["deep"]
+    if got is None:
+        return None
+    net, w = got
+    x = np.atleast_2d(np.asarray(y, np.float32)).mean(0)
+    if sr != 32000:
+        x = librosa.resample(x, orig_sr=sr, target_sr=32000)
+    size = 320000
+    if x.size < size:
+        x = np.pad(x, (0, size - x.size))
+    k = min(6, max(1, x.size // size))
+    at = np.linspace(0, x.size - size, k + 2)[1:-1].astype(int) if x.size > 2 * size else [0]
+    out = []
+    for a in at:
+        s = np.abs(librosa.stft(x[a:a + size], n_fft=1024, hop_length=320, window="hann", pad_mode="reflect")) ** 2
+        m = 10 * np.log10(np.maximum(1e-10, s.T @ w["mel"]))
+        out.append(net.run(None, {"mel": m[None, None].astype(np.float32)})[0][0])
+    g = np.mean([1 / (1 + np.exp(-np.clip(w["t"] @ e + w["t0"], -30, 30))) for e in out], 0)
+    g = (np.log(g + 1e-4) - w["gm"]) / w["gs"]
+    v = np.tanh(w["a"] @ np.concatenate([(np.mean(out, 0) - w["mean"]) / w["std"] * 0.6, g]) + w["a0"])
+    q = w["c"] @ v + w["c0"] + 0.5 * np.where(w["group"] > 0, g[None], -1e9).max(1)
+    p = np.exp(q - q.max())
+    return dict(zip(w["names"], p / p.sum())), v
+
+
 def hear(y: np.ndarray, sr: int) -> dict | None:
+    try:
+        deep = _deep(y, sr)
+    except Exception:
+        deep = None
     n = _net()
     if n is None:
         return None
@@ -60,7 +104,13 @@ def hear(y: np.ndarray, sr: int) -> dict | None:
     z = n["c_weight"] @ e + n["c_bias"]
     p = np.exp(z - z.max())
     p /= p.sum()
-    return {"p": {str(k): round(float(v), 4) for k, v in zip(n["names"], p)}, "ear": [round(float(v), 3) for v in e]}
+    row = {str(k): float(v) for k, v in zip(n["names"], p)}
+    if deep:
+        row = {k: deep[0].get(k, 1e-4) * v ** 0.7 for k, v in row.items()}
+        s = sum(row.values())
+        row = {k: v / s for k, v in row.items()}
+        e = deep[1]
+    return {"p": {k: round(v, 4) for k, v in row.items()}, "ear": [round(float(v), 3) for v in e], "ear_v": 2 if deep else 1}
 
 
 def of_project(pid: str) -> dict | None:

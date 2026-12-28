@@ -117,8 +117,8 @@ function playNotes(t) {
   });
 }
 function noteMods(t, n, toTime) {
-  const cc = ccOf(t);
-  if (!cc) return null;
+  const cc = ccOf(t), own = cc && mt(t.id);
+  if (!cc || (own.ccFor && own.inst && `${own.inst.type || ""}:${own.inst.name || own.inst.preset || ""}` !== own.ccFor)) return null;
   const pb = cc.pb, md = cc["1"], range = (mt(t.id).pbRange || 2) * 100;
   const a = n[0], b = n[0] + n[1] + 2;
   const out = {};

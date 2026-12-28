@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS gram(h INTEGER NOT NULL, song INTEGER NOT NULL, PRIMA
 CREATE INDEX IF NOT EXISTS gram_song ON gram(song);
 CREATE TABLE IF NOT EXISTS know(uid TEXT PRIMARY KEY, owner TEXT NOT NULL, day INTEGER NOT NULL, genre TEXT NOT NULL, data TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS teacher(owner TEXT PRIMARY KEY, since INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS liking(owner TEXT PRIMARY KEY, n INTEGER NOT NULL, data TEXT NOT NULL, day INTEGER NOT NULL) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS know_owner ON know(owner, day);
 CREATE INDEX IF NOT EXISTS know_genre ON know(genre);
 """
@@ -162,11 +163,32 @@ class Store:
                 out[g] = combine(people if len(people) >= OWNERS and total >= SONGS else taught, lead)
         return out
 
+    def like(self, owner, n, w):
+        with self.lock:
+            self.db.execute("INSERT OR REPLACE INTO liking(owner, n, data, day) VALUES(?, ?, ?, ?)", (owner, n, json.dumps(w), int(time.time() // 86400)))
+            self.db.commit()
+
+    def liked(self):
+        lead = self.teachers()
+        with self.lock:
+            rows = self.db.execute("SELECT owner, n, data FROM liking ORDER BY n DESC LIMIT 5000").fetchall()
+        rows = [(o, min(300, n) * (3.0 if o in lead else 1.0), json.loads(d)) for o, n, d in rows]
+        size = max((len(w) for _, _, w in rows), default=0)
+        rows = [r for r in rows if len(r[2]) == size]
+        own = [r for r in rows if r[0] in lead]
+        if len(rows) < OWNERS:
+            rows = own
+        if not rows:
+            return None
+        mass = sum(k for _, k, _ in rows)
+        return [round(sum(k * w[i] for _, k, w in rows) / mass, 4) for i in range(size)]
+
     def unlearn(self, owner, uids=None):
         with self.lock:
             if uids is None:
                 n = self.db.execute("DELETE FROM know WHERE owner = ?", (owner,)).rowcount
                 self.db.execute("DELETE FROM teacher WHERE owner = ?", (owner,))
+                self.db.execute("DELETE FROM liking WHERE owner = ?", (owner,))
             else:
                 n = sum(self.db.execute("DELETE FROM know WHERE owner = ? AND uid = ?", (owner, u)).rowcount for u in uids)
             self.db.commit()
@@ -222,9 +244,10 @@ def combine(people, lead=()):
                     who.setdefault(t, set()).add(owner)
         keep = [t for t in acc if len(who[t]) >= 2 or who[t] & set(lead)]
         out[part] = [[round(acc[t], 4), json.loads(t)] for t in sorted(keep, key=lambda t: (-acc[t], t))[:most]]
-    ears = [[statistics.fmean(c) for c in zip(*[s["ear"] for s in songs if s.get("ear")])] for songs in people.values() if any(s.get("ear") for s in songs)]
-    if len(ears) >= OWNERS or ears and set(people) & set(lead):
-        out["ear"] = [round(statistics.fmean(c), 3) for c in zip(*ears)]
+    for part in ("ear", "ear2"):
+        ears = [[statistics.fmean(c) for c in zip(*[s[part] for s in songs if s.get(part)])] for songs in people.values() if any(s.get(part) for s in songs)]
+        if len(ears) >= OWNERS or ears and set(people) & set(lead):
+            out[part] = [round(statistics.fmean(c), 3) for c in zip(*ears)]
     return out
 
 
@@ -312,10 +335,11 @@ def _know(x):
                 raise Bad(400, "loops")
             row.append([int(_num(c[0], 0, 11)), int(_num(c[1], 0, 6))])
         out["loops"].append([1, row])
-    if x.get("ear") is not None:
-        if not isinstance(x["ear"], list) or len(x["ear"]) != EAR:
-            raise Bad(400, "ear")
-        out["ear"] = [round(float(_num(v, -20, 20)), 3) for v in x["ear"]]
+    for part in ("ear", "ear2"):
+        if x.get(part) is not None:
+            if not isinstance(x[part], list) or len(x[part]) != EAR:
+                raise Bad(400, part)
+            out[part] = [round(float(_num(v, -20, 20)), 3) for v in x[part]]
     return x["uid"], x["genre"], out
 
 
@@ -352,6 +376,12 @@ def answer(store, path, data):
             raise Bad(403, "key")
         store.teach(owner)
         return {"teacher": True}
+    if path == "/v1/know/liking":
+        w = data.get("w")
+        if not isinstance(w, list) or not 10 <= len(w) <= 200:
+            raise Bad(400, "w")
+        store.like(owner, int(_num(data.get("n"), 20, 100000)), [round(float(_num(x, -5, 5)), 4) for x in w])
+        return {"saved": True}
     if path == "/v1/know/drop":
         uids = data.get("uids")
         if not isinstance(uids, list) or len(uids) > 200 or not all(isinstance(u, str) and UID.match(u) for u in uids):
@@ -360,7 +390,7 @@ def answer(store, path, data):
     if path == "/v1/know/forget":
         return {"removed": store.unlearn(owner)}
     if path == "/v1/know/model":
-        return {"genres": store.model(), "teacher": owner in store.teachers()}
+        return {"genres": store.model(), "liking": store.liked(), "teacher": owner in store.teachers()}
     if path == "/v1/forget":
         return {"removed": store.forget(owner)}
     raise Bad(404, "path")
@@ -390,7 +420,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/v1/health":
-            return self.reply(200, {"ok": True, "songs": self.server.store.songs(), "know": 2})
+            return self.reply(200, {"ok": True, "songs": self.server.store.songs(), "know": 3})
         self.reply(404, {"error": "path"})
 
     def do_POST(self):

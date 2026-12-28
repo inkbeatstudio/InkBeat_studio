@@ -138,7 +138,10 @@ SEEN: dict = {}
 def remember(spec: dict) -> None:
     from . import taste as TS
 
-    SEEN[int(spec["seed"])] = TS.features(spec)
+    from . import liking as LK
+
+    SEEN[int(spec["seed"])] = dict(TS.features(spec), ear=LK.of_spec(spec))
+    LK.hold(spec["seed"], spec.get("liking"))
     while len(SEEN) > 60:
         SEEN.pop(next(iter(SEEN)))
 
@@ -149,7 +152,14 @@ def picked(seed: int, others: list) -> bool:
     best = SEEN.get(int(seed))
     if best is None or not TS.load().get("on"):
         return False
-    TS.chosen(best, [SEEN[int(s)] for s in others if int(s) in SEEN and int(s) != int(seed)])
+    from . import liking as LK
+
+    rest = [SEEN[int(s)] for s in others if int(s) in SEEN and int(s) != int(seed)]
+    clean = lambda x: {k: v for k, v in x.items() if k != "ear"}
+    TS.chosen(clean(best), [clean(x) for x in rest])
+    for x in rest:
+        if best.get("ear") and x.get("ear"):
+            LK.vote(best["ear"], x["ear"], best["genre"], 0.3)
     return True
 
 

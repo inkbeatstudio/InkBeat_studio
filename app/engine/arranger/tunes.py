@@ -5,6 +5,7 @@ import random
 import numpy as np
 
 from . import originality as OR
+from . import story as ST
 from . import theory as T
 from . import tunecritic as TK
 from . import tunemodel as TM
@@ -15,6 +16,7 @@ SAME = {"postchorus": "chorus", "build": "prechorus"}
 THEME = ("intro", "outro", "breakdown")
 SHARE = {"hypno": 0.5, "phonk": 0.8}
 TRIES = 12
+LIKE = 0.8
 REPS = {"chorus": (2, 3), "drop": (2, 3), "riff": (3, 3), "verse": (1, 2), "prechorus": (1, 2), "bridge": (0, 2), "reply": (2, 3)}
 
 
@@ -24,6 +26,16 @@ def on(C, style: str) -> bool:
 
 def use(C, style: str, seed: int) -> bool:
     return on(C, style) and random.Random(seed ^ 0x7E57).random() < SHARE.get(style, 1.0)
+
+
+def stretch_of(spec: dict) -> int:
+    from . import mood as MD
+
+    class V:
+        p = MD.profile(spec["genre"], spec.get("mood"))
+
+    V.spec = spec
+    return stretch(V)
 
 
 def stretch(C) -> int:
@@ -40,12 +52,14 @@ def _qual(q: str) -> int:
 
 
 def harmony(C, t0: int, k: int) -> list:
-    half = C.bar * k // 2
-    last = C.spec["total_ticks"] - 1
+    return half_bars(C.chords, C.tonic, t0, C.bar * k // 2, C.spec["total_ticks"])
+
+
+def half_bars(chords: list, tonic: int, t0: int, half: int, total: int) -> list:
     out = []
     for i in range(TM.BARS * 2):
-        c = chord_at(C.chords, min(last, t0 + i * half + half // 8))
-        out.append(((c["root"] - C.tonic) % 12, _qual(c["quality"])))
+        c = chord_at(chords, min(total - 1, t0 + i * half + half // 8))
+        out.append(((c["root"] - tonic) % 12, _qual(c["quality"])))
     return out
 
 
@@ -180,6 +194,11 @@ def phrase(C, kind: str, chords: list, lo: int, hi: int, center: float, seed, ba
         got = TM.sample(chords, controls(C, kind, energy, rng, n), npr, a, b, rel, prefix, rhythm=rhythm, stop=bars * 16)
         rows = [(judge(o, chords, kind, bars, lp, C.mode == "major") - pull * abs(sum(p for _, _, p in o) / max(1, len(o)) + base - center) - _twin(o, unlike, base) if o else -99, i, o) for i, (o, lp) in enumerate(got)]
         rows = [(v - 0.7 * min(4, OR.matches([[a / 4, p] for a, _, p in o])) if v > -90 else v, i, o) for v, i, o in rows]
+        own = C.spec.get("liking")
+        if own:
+            from . import liking as LK
+
+            rows = [(v + LIKE * LK.score(own, o, chords, C.mode == "major") if v > -90 else v, i, o) for v, i, o in rows]
         rows.sort(key=lambda x: (-x[0], x[1]))
         memo[key] = tidy(rows[0][2], chords, bars, a, b, C.mode == "major", end)
     return [[a, d, p + base] for a, d, p in memo[key]]
@@ -213,6 +232,8 @@ def melody(C, s: dict, style: str, lo: int, hi: int, memory: dict) -> list:
     size = TM.BARS * k
     out = []
     first = None
+    again = s["kind"] == "verse" and s.get("index", 1) >= 2
+    final = s["id"] == ST.last(C.sections) and src in ("chorus", "drop")
     for j, b0 in enumerate(range(0, s["bars"], size)):
         n = min(size, s["bars"] - b0)
         bars = max(1, n // k)
@@ -225,6 +246,10 @@ def melody(C, s: dict, style: str, lo: int, hi: int, memory: dict) -> list:
         if ch[: bars * 2] != home["chords"][: bars * 2]:
             rh = [x[:2] for x in rel if x[0] < bars * 16]
             got = phrase(C, src, ch, lo, top, center, f"{seed}:r", bars, rhythm=rh, energy=e)
+        elif bars == TM.BARS and not theme and (again or final and b0 + n >= s["bars"] and s["bars"] > size):
+            cut = 64 if again and j == 0 else 32 if again else 64
+            up = 0 if again else 3
+            got = phrase(C, src, ch, lo, top, center + up, f"{seed}:{'v' if again else 'z'}{s.get('index', 1)}:{j}", bars, prefix=[x for x in rel if x[0] < cut], energy=min(1.0, e + 0.1), unlike=main)
         elif j % 2 and bars == TM.BARS and not theme:
             cut = 80 if src == "verse" else 96
             got = phrase(C, src, ch, lo, top, center, f"{seed}:t", bars, prefix=[x for x in rel if x[0] < cut], energy=e, unlike=main)

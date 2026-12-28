@@ -180,6 +180,7 @@ def main():
     random.Random(1).shuffle(songs)
     held, train = songs[::25], [s for i, s in enumerate(songs) if i % 25]
     tr, va = windows(train), windows(held, 8)
+    del songs, held, train
     w = np.array([{0: 4.0, 1: 2.5, 2: 1.5, 3: 0.6}[int(x[2][-1])] for x in tr])
     w /= w.sum()
     net = Net(A.d, A.layers)

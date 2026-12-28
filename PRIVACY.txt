@@ -34,6 +34,8 @@
         звучання. Звук, послідовність нот, назви й виконавці не надсилаються. Іншим
         людям сервер віддає лише зведені значення, зібрані щонайменше від трьох
         учасників або від наставника — власника сервера, який має його ключ.
+        Якщо ви навчаєте слух програми, надсилаються також числа, що описують ваш
+        смак (яким ознакам мелодії ви віддаєте перевагу), і кількість виборів.
         Вимкнути обмін і видалити свої дані можна в тому ж вікні.
    2.6. ListenBrainz (listenbrainz.org) — лише якщо ви впишете своє ім'я користувача.
         Програма читає відкриту статистику жанрів цього користувача раз на тиждень.
@@ -107,6 +109,8 @@ Version of 28 December 2026. Contact: inkbeat.mail@gmail.com
         character of the sound. Audio, note sequences, titles and artists are not sent.
         Other people receive only combined values gathered from at least three
         participants or from the mentor, the server owner who holds its key.
+        If you train the app's ear, numbers describing your taste (which melody traits
+        you prefer) and the number of picks are sent as well.
         You can turn it off and delete your data in the same window.
    2.6. ListenBrainz (listenbrainz.org) — only if you enter your user name. The
         application reads that user's public genre statistics once a week.

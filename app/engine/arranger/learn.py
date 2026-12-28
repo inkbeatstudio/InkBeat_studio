@@ -45,7 +45,7 @@ def _save(data: dict) -> None:
 
 
 def _compact(ref: dict) -> dict:
-    keep = ("title", "bpm", "bpb", "sections", "roles", "kinds", "beat", "bass", "groove", "levels", "seconds", "height", "key", "tone", "kit", "comp", "ear", "info", "sure")
+    keep = ("title", "bpm", "bpb", "sections", "roles", "kinds", "beat", "bass", "groove", "levels", "seconds", "height", "key", "tone", "kit", "comp", "ear", "ear_v", "info", "sure")
     from . import manner as MN
 
     mel = ref.get("mel") or MN.of_lead((ref.get("lines") or {}).get("lead") or [], ref.get("sections") or [], ref.get("key") or {}, int(ref.get("bpb") or 4))
@@ -110,7 +110,7 @@ def listen(pid: str) -> dict:
 
         got = GI.of_project(pid)
         if got:
-            out.update(ear=got["ear"], ear_p=got["p"])
+            out.update(ear=got["ear"], ear_v=got["ear_v"], ear_p=got["p"])
     except Exception:
         pass
     try:
@@ -121,8 +121,8 @@ def listen(pid: str) -> dict:
     return out
 
 
-def known() -> list:
-    return [(g, s["ear"]) for g, songs in load()["genres"].items() if g in PR.PROFILES for s in songs.values() if s.get("ear") and s.get("sure")]
+def known(v: int = 2) -> list:
+    return [(g, s["ear"]) for g, songs in load()["genres"].items() if g in PR.PROFILES for s in songs.values() if s.get("ear") and s.get("sure") and int(s.get("ear_v") or 1) == v]
 
 
 def guess(ref: dict, tag: dict | None = None) -> list:
@@ -131,7 +131,8 @@ def guess(ref: dict, tag: dict | None = None) -> list:
     from . import listens as LS
 
     ear = {"p": ref.get("ear_p") or {}, "ear": ref.get("ear") or []}
-    rows = GI.rank(ref, ear, known(), CO.ears())
+    v = int(ref.get("ear_v") or 1)
+    rows = GI.rank(ref, ear, known(v), CO.ears() if v == 2 else {})
     said = LS.of_tag((tag or {}).get("genre"))
     if said:
         rows = sorted(((g, round(s + (1.2 if g == said else 0.4 if PR.PROFILES[g]["arch"] == PR.PROFILES[said]["arch"] else 0), 3)) for g, s in rows), key=lambda x: (-x[1], x[0]))

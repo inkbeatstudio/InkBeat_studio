@@ -127,11 +127,11 @@ def test_mentor_teaches_everyone_from_three_songs(ln, tmp_path, monkeypatch):
         CO.teach("не той")
     assert not CO.load()["teacher"]
     for i in range(3):
-        ln.add("phonk", f"p{i}", ref(i, ear=[0.1] * 24))
+        ln.add("phonk", f"p{i}", ref(i, ear=[0.1] * 24, ear_v=2))
     assert CO.teach("k" * 40)["teacher"]
     CO.sync(True)
     m = SV.answer(st, "/v1/know/model", {"id": "e" * 32})["genres"]["phonk"]
-    assert m["songs"] == 3 and m["loops"] and m["ctrls"] and len(m["ear"]) == 24
+    assert m["songs"] == 3 and m["loops"] and m["ctrls"] and len(m["ear2"]) == 24
     ln.move("p0", "trap")
     CO.sync(True)
     assert "phonk" not in SV.answer(st, "/v1/know/model", {"id": "e" * 32})["genres"]
@@ -139,7 +139,7 @@ def test_mentor_teaches_everyone_from_three_songs(ln, tmp_path, monkeypatch):
     assert not CO.load()["teacher"]
 
 
-@pytest.mark.parametrize("bad", [{"loops": [[1, [0, 0]]]}, {"loops": [[2] + [[0, 0]] * 8]}, {"ctrls": [[1, [9, 0, 0, 0, 0, 0]]]}, {"ear": [0.0] * 5}, {"ear": ["x"] * 24}])
+@pytest.mark.parametrize("bad", [{"loops": [[1, [0, 0]]]}, {"loops": [[2] + [[0, 0]] * 8]}, {"ctrls": [[1, [9, 0, 0, 0, 0, 0]]]}, {"ear": [0.0] * 5}, {"ear": ["x"] * 24}, {"ear2": [0.0] * 3}])
 def test_server_rejects_broken_new_fields(tmp_path, bad):
     import registry as SV
     from test_wider_learning import pack
