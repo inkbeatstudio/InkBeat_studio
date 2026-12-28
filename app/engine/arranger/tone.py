@@ -1,0 +1,96 @@
+from __future__ import annotations
+
+import numpy as np
+
+THIRD = [25 * 2 ** (i / 3) for i in range(29) if 25 * 2 ** (i / 3) <= 16000]
+N = 8192
+
+
+def curve(y: np.ndarray, sr: int) -> list[float] | None:
+    m = np.atleast_2d(y).mean(axis=0)
+    win = 0.5 - 0.5 * np.cos(2 * np.pi * np.arange(N) / N)
+    acc, step = np.zeros(N // 2), max(N, m.size // 60)
+    for s in range(0, m.size - N, step):
+        x = m[s:s + N]
+        if float(np.mean(x ** 2)) < 1e-6:
+            continue
+        acc += np.abs(np.fft.rfft(x * win))[: N // 2] ** 2
+    if acc.sum() <= 0:
+        return None
+    out = []
+    for fc in THIRD:
+        a, b = fc / 2 ** (1 / 6), fc * 2 ** (1 / 6)
+        i, j = max(1, int(a * N / sr)), min(N // 2 - 1, int(np.ceil(b * N / sr)))
+        out.append(10 * np.log10((float(acc[i:j + 1].mean()) * (b - a) if j >= i else 0.0) + 1e-20))
+    mean = float(np.mean(out[6:26]))
+    return [round(v - mean, 2) for v in out]
+
+
+def of_project(pid: str) -> dict | None:
+    from ..project import load_audio, load_project, workspace
+    from .audio_score import loudness
+
+    d = workspace() / pid
+    mix, sr = None, 44100
+    for t in load_project(pid)["tracks"]:
+        f = d / "stems" / f"{t['id']}.wav"
+        if t.get("drum_part") or t.get("virtual") or t.get("recorded") or not f.exists():
+            continue
+        y, sr = load_audio(f)
+        y = y if y.shape[0] == 2 else np.repeat(y[:1], 2, 0)
+        if mix is None:
+            mix = y.copy()
+        else:
+            n = min(mix.shape[1], y.shape[1])
+            mix = mix[:, :n] + y[:, :n]
+    if mix is None or sr < 40000:
+        return None
+    win = min(mix.shape[1], 24 * sr)
+    e = np.add.reduceat((mix ** 2).sum(0), np.arange(0, mix.shape[1], sr))
+    k = max(1, win // sr)
+    best = int(np.argmax(np.convolve(e, np.ones(k), "valid"))) * sr if e.size >= k else 0
+    part = mix[:, best:best + win]
+    c, lv = curve(part, sr), loudness(part, sr)
+    return {"curve": c, "lufs": round(float(lv), 1)} if c and lv is not None else None
+
+TARGET = {
+    "pop": [[25, -5], [40, 2], [60, 4.5], [100, 4.5], [200, 2.5], [400, 1], [1000, -1.5], [2500, -4.5], [5000, -7], [10000, -10], [16000, -14.5]],
+    "rnb": [[25, -3], [40, 4], [60, 6], [100, 5], [200, 2.5], [400, 0.5], [1000, -2], [2500, -5], [5000, -7.5], [10000, -11], [16000, -15]],
+    "rock": [[25, -7], [40, 0], [60, 4], [100, 4], [200, 3], [400, 1.5], [1000, -1], [2500, -3.5], [5000, -6], [10000, -10], [16000, -15.5]],
+    "folk": [[25, -7], [40, 0], [60, 3], [100, 5], [200, 4], [400, 2], [1000, -1.5], [2500, -5], [5000, -8], [10000, -12], [16000, -17.5]],
+    "ballad": [[25, -6], [40, 1], [60, 4], [100, 5], [200, 3.5], [400, 1.5], [1000, -1.5], [2500, -5], [5000, -8], [10000, -12], [16000, -17.5]],
+    "cine": [[25, -2.5], [40, 3.5], [60, 5], [100, 5], [200, 3.5], [400, 1.5], [1000, -1.5], [2500, -5], [5000, -8], [10000, -12], [16000, -16.5]],
+    "lofi": [[25, -6], [40, 1], [60, 4], [100, 4], [200, 2.5], [400, 1], [1000, -1.5], [2500, -5], [5000, -8.5], [10000, -13], [16000, -19.5]],
+    "house": [[25, -4], [40, 2], [60, 4], [100, 3], [200, 0.5], [400, -0.5], [1000, -2], [2500, -4], [5000, -5.5], [10000, -7.5], [16000, -11]],
+    "techno": [[25, -3], [40, 2.5], [60, 4], [100, 3], [200, 0.5], [400, -0.5], [1000, -2], [2500, -4], [5000, -5.5], [10000, -7.5], [16000, -11]],
+    "trance": [[25, -4], [40, 2], [60, 3.5], [100, 2.5], [200, 0.5], [400, -0.5], [1000, -1.5], [2500, -3.5], [5000, -5], [10000, -7], [16000, -10.5]],
+    "trap": [[25, 0], [40, 5], [60, 6], [100, 4], [200, 0.5], [400, -0.5], [1000, -2.5], [2500, -4.5], [5000, -6], [10000, -8.5], [16000, -12]],
+    "dnb": [[25, -3], [40, 3], [60, 4], [100, 2.5], [200, 0], [400, -1], [1000, -2], [2500, -3.5], [5000, -5], [10000, -7], [16000, -10.5]],
+    "dubstep": [[25, -2], [40, 3.5], [60, 4.5], [100, 3], [200, 0.5], [400, -0.5], [1000, -1.5], [2500, -3], [5000, -4.5], [10000, -7], [16000, -10.5]],
+    "latin": [[25, -3], [40, 3], [60, 5], [100, 4], [200, 1], [400, 0], [1000, -2], [2500, -4], [5000, -6], [10000, -9], [16000, -12.5]],
+    "afro": [[25, -4], [40, 2], [60, 4], [100, 4], [200, 1.5], [400, 0.5], [1000, -1.5], [2500, -4], [5000, -6], [10000, -9], [16000, -13]],
+}
+
+
+def target(arch: str, dark: bool = False) -> list[float]:
+    pts = TARGET.get(arch) or TARGET["pop"]
+    x = np.log2([p[0] for p in pts])
+    v = np.interp(np.log2(THIRD), x, [p[1] for p in pts])
+    v = v - v[6:26].mean()
+    if dark:
+        v = v + np.array([1.0 if f < 220 else -1.2 * min(2.4, float(np.log2(f / 2500)) + 0.6) if f > 2500 else 0.0 for f in THIRD])
+    return [float(a) for a in v]
+
+
+def match(y: np.ndarray, sr: int, want: list[float], amount: float = 0.6, top: float = 5.0) -> np.ndarray:
+    mine = curve(y, sr)
+    if not mine or len(want) != len(mine):
+        return y
+    raw = np.array(want) - np.array(mine)
+    soft = np.array([np.average(raw[max(0, i - 2):i + 3], weights=[2 if k == i else 1 for k in range(max(0, i - 2), min(len(raw), i + 3))]) for i in range(len(raw))])
+    db = np.clip(soft * amount, -top, top)
+    n = y.shape[-1]
+    size = 1 << int(np.ceil(np.log2(n + sr)))
+    f = np.fft.rfftfreq(size, 1 / sr)
+    g = np.interp(np.log2(np.maximum(f, 1.0)), np.log2(THIRD), db)
+    return np.fft.irfft(np.fft.rfft(y, size) * 10 ** (g / 20), size)[..., :n].astype(np.float32)

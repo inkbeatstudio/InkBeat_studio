@@ -635,3 +635,13 @@ Source: https://zenodo.org/records/3371780
 Q. Xi, R. Bittner, J. Pauwels, X. Ye, J. P. Bello, "GuitarSet: A Dataset for Guitar Transcription", ISMIR 2018
 License: Creative Commons Attribution 4.0 International (CC BY 4.0)
 Used for: two-bar strumming and picking patterns (positions, stroke direction, number of strings, micro-timing). No pitches or audio are included.
+
+--------------------------------------------------------------------------------
+Sounds in app/content/obx
+Source: https://github.com/User1362/cc0-obxf-multisamples (commit 235db5a8b89a75d9ffc8817250c8da6ddf3cb828)
+License: CC0 1.0 Universal (public domain dedication), https://creativecommons.org/publicdomain/zero/1.0/
+Multisamples rendered from CC0 patches of an analog-style synthesizer. Patch authors: Den Rize, Saif Sameer, Vincent Zauhar, Black Sided Sun, 0.5°, Aleksey Zhehanov, Fedir Tkachov, Artur Rembe, John Valentine, Pebblestream.
+Changes: a selection of notes, tuning and level corrected, seamless loops added.
+
+Sounds in app/content/fxkit
+Risers, sweeps, impacts, drops, rain, air and vinyl noise are made for InkBeat Studio. The reversed cymbal uses a CC0 1.0 cymbal from the Sonic Pi sample set (https://github.com/sonic-pi-net/sonic-pi). Vocal chops use CC0 1.0 choir notes from the set above.

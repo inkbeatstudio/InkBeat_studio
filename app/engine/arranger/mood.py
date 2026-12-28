@@ -19,6 +19,9 @@ DARK = {
     "live": {"lead": [CELLO, PIANO, HORN, PR.CLEAN], "pad": [LOWSTR, syn("Темний пад")], "counter": [CELLO], "arp": [PR.NYLON, PIANO]},
 }
 CAP = {"dark": {"chords": 67, "pad": 62, "arp": 69, "counter": 60}, "low": {"chords": 69, "pad": 64, "arp": 71, "counter": 64}}
+for _bank in DARK.values():
+    for _role in _bank:
+        _bank[_role] = PR.analog(_bank[_role])
 FLOOR = {"chords": 43, "pad": 45, "arp": 48, "counter": 43}
 SHIFT = {"dark": -8, "low": -7, "bright": 2}
 

@@ -2643,7 +2643,7 @@ body.hm-on.hm-an .hm-anback { display: flex; }
 .ln-songs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .ln-songs .chip { cursor: default; }
 .ln-songs .x { background: none; border: 0; color: inherit; cursor: pointer; padding: 0 2px; }
-#learn-modal .row-end { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+#learn-modal .row-end, #ideas-modal .row-end { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
 #learn-modal .arr-row label { display: flex; align-items: center; gap: 10px; }
 #learn-modal .arr-row { margin-bottom: 10px; }
 #learn-modal h4 { margin: 16px 0 4px; }
@@ -2734,3 +2734,15 @@ body.hm-on.hm-an .hm-anback { display: flex; }
 .sec-more.tiny span { display: none; }
 .hm-like { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border: 1px solid var(--amber); border-radius: 10px; }
 #hm-q.over { outline: 2px dashed var(--amber); outline-offset: 3px; }
+
+.ideas { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 14px; }
+.idea { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line2); border-radius: 10px; }
+.idea.on { border-color: var(--amber); }
+.idea > [data-play] { width: 44px; height: 44px; flex: none; padding: 0; }
+.idea-t { flex: 1; min-width: 0; }
+.idea-line { height: 3px; margin-top: 7px; background: var(--line2); overflow: hidden; }
+.idea-line i { display: block; height: 100%; width: 0; background: var(--amber); }
+.hm-ideas { margin-top: 10px; }
+.ln-drop { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.ln-g { margin-top: 10px; }
+@media (max-width: 560px) { .idea { flex-wrap: wrap; } }

@@ -16,6 +16,7 @@ SAME = 3
 PAUSE = 60.0
 _LOCK = threading.RLock()
 _SYNC = threading.Lock()
+_PING = threading.Lock()
 _NET = {"quiet_until": 0.0, "online": None, "songs": None}
 
 
@@ -55,10 +56,10 @@ def enabled() -> bool:
         return _load()["on"]
 
 
-def _post(path: str, data: dict, timeout: float) -> dict:
+def _post(path: str, data: dict | None, timeout: float) -> dict:
     c = config()
     ctx = ssl.create_default_context(cadata=c["cert"])
-    req = urllib.request.Request(c["url"].rstrip("/") + path, json.dumps(data).encode(), {"Content-Type": "application/json", "User-Agent": "InkBeat"})
+    req = urllib.request.Request(c["url"].rstrip("/") + path, None if data is None else json.dumps(data).encode(), {"Content-Type": "application/json", "User-Agent": "InkBeat"})
     with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
         got = json.loads(r.read(4_000_000))
     _NET.update(online=True, quiet_until=0.0, songs=got.get("songs", _NET["songs"]))
@@ -145,9 +146,22 @@ def start() -> None:
         threading.Thread(target=_loop, daemon=True).start()
 
 
+def ping() -> None:
+    if not _PING.acquire(blocking=False):
+        return
+    try:
+        _post("/v1/health", None, 6.0)
+    except Exception:
+        _failed()
+    finally:
+        _PING.release()
+
+
 def status() -> dict:
     with _LOCK:
         d = _load()
+    if d["on"] and _NET["online"] is None and enabled():
+        threading.Thread(target=ping, daemon=True).start()
     return {"ready": bool(config()), "on": d["on"], "waiting": len(d["out"]), "sent": d["sent"], "online": _NET["online"], "songs": _NET["songs"], "late": d["late"]}
 
 

@@ -45,19 +45,72 @@ def _save(data: dict) -> None:
 
 
 def _compact(ref: dict) -> dict:
-    keep = ("title", "bpm", "bpb", "sections", "roles", "kinds", "beat", "bass", "groove", "levels", "seconds")
-    return dict({k: ref.get(k) for k in keep}, t=int(time.time()))
+    keep = ("title", "bpm", "bpb", "sections", "roles", "kinds", "beat", "bass", "groove", "levels", "seconds", "height", "key", "tone", "kit", "comp")
+    return dict({k: ref.get(k) for k in keep}, loops=loops(ref), t=int(time.time()))
+
+
+def loops(ref: dict) -> dict:
+    raw, key = ref.get("chords") or [], ref.get("key") or {}
+    bpb = int(ref.get("bpb") or 4)
+    if len(raw) < 3 or "tonic" not in key:
+        return {}
+    out, at = {}, 0
+    for s in ref.get("sections") or []:
+        kind = {"drop": "chorus", "postchorus": "chorus"}.get(s["kind"], s["kind"])
+        n = 8 if s["bars"] >= 8 else 4 if s["bars"] >= 4 else 0
+        if kind in ("verse", "chorus") and kind not in out and n:
+            row = []
+            for b in range(n):
+                a, z = (at + b) * bpb, (at + b + 1) * bpb
+                c = max(raw, key=lambda c: min(z, c[1]) - max(a, c[0]))
+                if min(z, c[1]) - max(a, c[0]) < 0.4 * bpb:
+                    row = []
+                    break
+                row.append([(int(c[2]) - int(key["tonic"])) % 12, "m" if str(c[3]).startswith("m") and not str(c[3]).startswith("maj") else ""])
+            if len({tuple(x) for x in row}) >= 2:
+                out[kind] = row
+        at += s["bars"]
+    return out
+
+
+def listen(pid: str) -> dict:
+    from . import soundmatch as SM
+    from . import tone as TN
+
+    out = {}
+    try:
+        out["tone"] = TN.of_project(pid)
+    except Exception:
+        pass
+    try:
+        got = SM.from_project(pid)
+        out.update(kit=got.get("kit"), comp=got.get("comp"))
+    except Exception:
+        pass
+    return out
 
 
 def add(genre: str, pid: str, ref: dict | None = None) -> dict:
-    if genre not in PR.PROFILES:
+    if genre not in PR.PROFILES and genre != "auto":
         raise ValueError("Невідомий жанр.")
     if ref is None:
         from . import reference as REF
 
         ref = REF.analyse(pid)
+    if genre == "auto":
+        from . import reference as REF
+
+        genre = REF.guess_genres(ref, 1)[0]
+    if not ref.get("tone"):
+        ref = dict(ref, **listen(pid))
     with _LOCK:
         data = load()
+        name = str(ref.get("title") or "").strip().lower()
+        for g, have in list(data["genres"].items()):
+            for k in [k for k, s in have.items() if k != pid and name and str(s.get("title") or "").strip().lower() == name and abs(float(s.get("seconds") or 0) - float(ref.get("seconds") or 0)) < 2]:
+                have.pop(k)
+            if not have:
+                data["genres"].pop(g)
         songs = data["genres"].setdefault(genre, {})
         songs[pid] = _compact(ref)
         while len(songs) > MAX_SONGS:
@@ -87,11 +140,11 @@ def set_on(on: bool) -> dict:
     return status()
 
 
-def pend(genre: str, file: str) -> None:
+def pend(genre: str, file: str, keep: bool = True) -> None:
     with _LOCK:
         data = load()
         if not any(x.get("file") == file for x in data["pending"]):
-            data["pending"].append({"genre": genre, "file": file})
+            data["pending"].append({"genre": genre, "file": file, "keep": bool(keep)})
             _save(data)
 
 
@@ -105,7 +158,7 @@ def unpend(file: str) -> None:
 
 
 def pending() -> list[dict]:
-    return [x for x in load()["pending"] if isinstance(x, dict) and x.get("genre") in PR.PROFILES and Path(str(x.get("file"))).is_file()]
+    return [x for x in load()["pending"] if isinstance(x, dict) and (x.get("genre") in PR.PROFILES or x.get("genre") == "auto") and Path(str(x.get("file"))).is_file()]
 
 
 def status() -> dict:
@@ -117,7 +170,23 @@ def status() -> dict:
         out.append({"id": g, "name": PR.PROFILES[g]["name"], "count": len(songs), "active": bool(data["on"]) and len(songs) >= MIN_SONGS,
                     "bpm": round(statistics.median(float(s["bpm"]) for s in songs.values())),
                     "songs": [{"pid": k, "title": s.get("title") or k, "bpm": round(float(s["bpm"]))} for k, s in songs.items()]})
-    return {"on": bool(data["on"]), "need": MIN_SONGS, "genres": sorted(out, key=lambda x: x["name"])}
+    return {"on": bool(data["on"]), "need": MIN_SONGS, "style": len(every()), "style_ready": len(every()) >= MIN_SONGS, "genres": sorted(out, key=lambda x: x["name"])}
+
+
+def every() -> list[tuple[str, dict]]:
+    data = load()
+    return [(g, s[k]) for g, s in sorted(data["genres"].items()) if g in PR.PROFILES for k in sorted(s)] if data["on"] else []
+
+
+def pick(seed: int) -> str | None:
+    rows = every()
+    return random.Random(int(seed) ^ 0x57A1E).choice(rows)[0] if len(rows) >= MIN_SONGS else None
+
+
+def _kin(genre: str) -> list[dict]:
+    arch = PR.PROFILES[genre]["arch"]
+    own = [s for g, s in every() if g == genre]
+    return own + [s for g, s in every() if g != genre and PR.PROFILES[g]["arch"] == arch]
 
 
 def songs(genre: str) -> list[dict]:
@@ -152,8 +221,9 @@ def _form(song: dict, seconds: float, bpm: float, bpb: int) -> list | None:
     return secs if abs(total - seconds) <= 0.25 * seconds else None
 
 
-def enrich(req: dict, genre: str, seed: int) -> dict:
-    pool = songs(genre)
+def enrich(req: dict, genre: str, seed: int, style: bool = False) -> dict:
+    pool = _kin(genre) if style else songs(genre)
+    need = 1 if style else MIN_SONGS
     if not pool:
         return req
     rng = random.Random(int(seed) ^ 0x1EA27)
@@ -162,7 +232,7 @@ def enrich(req: dict, genre: str, seed: int) -> dict:
     meter = req.get("meter")
     bpb = int(meter[0]) if isinstance(meter, (list, tuple)) and meter else 4
     same = [s for s in pool if int(s.get("bpb") or 4) == bpb and (not meter or int(meter[1]) == 4)]
-    if len(same) < MIN_SONGS:
+    if len(same) < need:
         return req
     out = dict(req)
     fits = [_fit_bpm(float(s["bpm"]), lo, hi) for s in same]
@@ -200,5 +270,38 @@ def enrich(req: dict, genre: str, seed: int) -> dict:
         if len(v) >= 2:
             levels[r] = round(statistics.median(v), 1)
     out["reference"] = {"title": "", "learned": len(same), "roles": sorted(known), "by_kind": {"roles": roles, "drums": drums, "bass": bass},
-                        "core": "beat", "pat_bars": 2, "groove": groove, "levels": levels, "melody": True, "keep_lead": True}
+                        "core": "beat", **_sound(same, rng), "pat_bars": 2, "groove": groove, "levels": levels, "melody": True, "keep_lead": True}
+    _taste(out, same, prof, genre, rng)
     return out
+
+
+def _sound(same: list, rng: random.Random) -> dict:
+    out = {}
+    tones = [s["tone"] for s in same if s.get("tone")]
+    if tones:
+        n = min(len(t["curve"]) for t in tones)
+        out["tone"] = {"curve": [round(statistics.median(t["curve"][i] for t in tones), 2) for i in range(n)], "lufs": round(statistics.median(t["lufs"] for t in tones), 1)}
+    rows = [s for s in same if s.get("loops") and (s.get("key") or {}).get("mode")]
+    if rows and rng.random() < 0.65:
+        s = rng.choice(rows)
+        out["loops"], out["loops_mode"] = s["loops"], s["key"]["mode"]
+    return out
+
+
+def _taste(out: dict, same: list, prof: dict, genre: str, rng: random.Random) -> None:
+    from . import mood as MD
+    from . import soundmatch as SM
+
+    rf = out["reference"]
+    if rf.get("loops") and not out.get("key"):
+        out.setdefault("mode", rf["loops_mode"])
+    hs = [float(s["height"]) for s in same if s.get("height")]
+    if hs and not out.get("mood") and MD.parse(str(out.get("prompt") or "")) is None:
+        mid = statistics.median(hs)
+        minor = sum((s.get("key") or {}).get("mode") == "minor" for s in same) * 2 >= len(same)
+        if mid < 60.5:
+            out["mood"] = "dark" if minor else "low"
+    kits = [s["kit"] for s in same if s.get("kit")]
+    comps = [s["comp"] for s in same if s.get("comp")]
+    found = {"kit": rng.choice(kits) if kits else None, "comp": rng.choice(comps) if comps and rng.random() < 0.6 else None}
+    out["instruments"] = {**SM.instruments(found, genre, None), **(out.get("instruments") or {})}

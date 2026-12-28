@@ -389,3 +389,36 @@ for _g, _v in RIFF_KEYS.items():
     PROFILES[_g]["riff"] = True
     PROFILES[_g]["alts"] = {**(PROFILES[_g].get("alts") or {}), "chords": copy.deepcopy(_v)}
     PROFILES[_g]["inst"]["chords"] = copy.deepcopy(_v[0])
+
+
+def obx(inst, preset):
+    return {"engine": "synth", "preset": preset, "pack": ["obx", inst]}
+
+
+ANALOG = {
+    "Теплий пад": ["rich", "vintageswell", "settling"], "Темний пад": ["wastelandtwo", "cythrata"], "Ембієнт": ["unfolding", "waveling"], "Скляний пад": ["justapad", "unfolding"], "Свіп-пад": ["sweeprise"],
+    "Ностальгійний пад": ["vintageswell", "waveling"], "Лоу-фай пад": ["waveling", "settling"], "Хор (ааа)": ["choiraah2", "tremolochoir"], "Плак": ["j60sawpluck", "riffstructure"], "Фьюче-плак": ["j60pwmpluck", "smallsteps"],
+    "Полісинт 80-х": ["j60neonmain", "santoritime"], "Теплі клавіші": ["epiano4", "spacekies"], "Синтвейв-лід": ["streethawk"], "Синк-лід": ["halogenic"], "Аналоговий бас": ["backtothefuture", "rollingbass"],
+}
+CHOP = {"engine": "synth", "preset": "Вокальний синт", "pack": ["fxkit", "chop"]}
+CHOP_GENRES = ("ua_pophouse", "ua_slap", "house", "deephouse", "dance_pop", "future_bass", "edm", "kpop", "techhouse", "ukgarage")
+FXKIT = {"engine": "synth", "preset": "Райзер (шум)", "pack": ["fxkit", "kit"]}
+
+
+def analog(refs: list) -> list:
+    out = []
+    for r in refs:
+        kinds = ANALOG.get(r.get("preset") or "") if r.get("engine") == "synth" and not r.get("pack") else None
+        out += [obx(k, r["preset"]) for k in kinds] + ([r] if len(kinds) < 2 else []) if kinds else [r]
+    return out
+
+
+for _g, _p in PROFILES.items():
+    _al = _p.setdefault("alts", {})
+    for _r in ("pad", "arp", "lead", "chords", "counter", "bass"):
+        _al[_r] = analog(_al.get(_r) or [_p["inst"][_r]])
+        _p["inst"][_r] = copy.deepcopy(_al[_r][0])
+    if _g in CHOP_GENRES and _p.get("arp") != "none":
+        _al["arp"] = [CHOP] + _al["arp"][:3]
+    _p["inst"]["fx"] = dict(FXKIT, preset=_p["inst"]["fx"].get("preset") or FXKIT["preset"])
+    _al.pop("fx", None)

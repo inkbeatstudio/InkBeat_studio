@@ -5,6 +5,7 @@ import zlib
 import time
 
 from . import beatriff as BR
+from . import candy as CY
 from . import contracts as K
 from . import form as F
 from . import genremodel as GM
@@ -133,6 +134,12 @@ def plan(req: dict) -> dict:
     sections = [{**s, "start_tick": s["start_bar"] * bar, "end_tick": (s["start_bar"] + s["bars"]) * bar} for s in secs]
     locked = req.get("locked_chords")
     rf = req.get("reference")
+    if not locked and isinstance(rf, dict) and rf.get("loops") and rf.get("loops_mode") == r["mode"] and bpb == 4:
+        lp, rows = rf["loops"], []
+        for s in secs:
+            row = lp.get({"drop": "chorus", "postchorus": "chorus", "prechorus": "chorus", "build": "chorus"}.get(s["kind"], "verse")) or next(iter(lp.values()))
+            rows += [[(s["start_bar"] + b) * bpb, (s["start_bar"] + b + 1) * bpb, (row[b % len(row)][0] + r["tonic"]) % 12, row[b % len(row)][1]] for b in range(s["bars"])]
+        rf = dict(rf, chords=rows)
     if not locked and isinstance(rf, dict) and rf.get("chords"):
         from . import reference as REF
 
@@ -307,8 +314,9 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
     secs = spec["sections"]
     mood = spec.get("mood")
     lo, hi = MD.span(*LEAD_RANGE.get(prof["lead"], (62, 82)), mood)
-    fx_inst = next((t.get("instrument_ref") for t in spec.get("tracks") or [] if t.get("role") == "fx"), None) or spec.get("fx_inst") or _pick_inst(prof, "fx", spec["seed"])
+    fx_inst = next((t.get("instrument_ref") for t in spec.get("tracks") or [] if t.get("role") == "fx"), None) or spec.get("fx_inst") or _plain(_pick_inst(prof, "fx", spec["seed"]), spec)
     fx_kind = PT.fx_kind(fx_inst)
+    fx_kit = CY.is_kit(fx_inst) and not spec.get("virtual_meter")
     for i, s in enumerate(secs):
         nxt = secs[i + 1] if i + 1 < len(secs) else None
         here = act[s["id"]]
@@ -342,7 +350,10 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
                 notes["lead"] += lead_here
         if "counter" in here and "counter" in want:
             notes["counter"] += PT.counter(C, s, prof["counter"], lead_here)
-        if "fx" in here and "fx" in want:
+        if fx_kit:
+            if "fx" in want:
+                notes["fx"] += CY.section(C, s, nxt, secs[i - 1] if i > 0 else None, prof)
+        elif "fx" in here and "fx" in want:
             notes["fx"] += PT.fx(C, s, nxt, secs[i - 1] if i > 0 else None, fx_kind)
     if mood:
         for r in ("chords", "pad", "arp", "counter"):
@@ -353,7 +364,7 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
     mod = spec.get("modulation") or {}
     for r in want:
         ns = notes[r]
-        if mod and r not in ("drums", "perc"):
+        if mod and r not in ("drums", "perc") and not (r == "fx" and fx_kit):
             ns = [[a, b, p + mod["semitones"] if a >= mod["start_tick"] else p, v] for a, b, p, v in ns]
         ns = PT.humanize(C, ns, r)
         if r == "drums":
@@ -399,6 +410,12 @@ def _events(C, prof: dict, secs: list, notes: dict, want: list, section_ids) -> 
                 if r == "fx" or (r == "drums" and not club):
                     continue
                 notes[r] = _cut(notes[r], end - gap, end)
+        if _riffy(C.spec, prof) and s["kind"] == "verse" and s.get("index", 1) >= 2 and s["bars"] >= 8 and rng.random() < 0.4:
+            hole = 2 * bar
+            if "bass" in want:
+                notes["bass"] = _cut(notes["bass"], a, a + hole)
+            if "drums" in want:
+                notes["drums"] = [n for n in notes["drums"] if not (a <= n[0] < a + hole) or n[2] in (42, 44, 46)]
         if nxt and _riffy(C.spec, prof) and s["kind"] == "verse" and nxt["kind"] in ("chorus", "drop") and s["bars"] >= 4 and rng.random() < 0.8:
             hole = rng.choice([ppq, ppq, 2 * ppq])
             for r in ("bass", "pad", "perc"):
@@ -572,6 +589,10 @@ def _voice(prof: dict, voice: str, seed: int) -> dict:
     return dict(bank[random.Random(f"{seed}:voice").randrange(len(bank))])
 
 
+def _plain(ref: dict, spec: dict) -> dict:
+    return {k: v for k, v in ref.items() if k != "pack"} if spec.get("sound") == "light" and ref.get("pack") and ref.get("engine") == "synth" else ref
+
+
 def _pick_inst(prof: dict, role: str, seed: int) -> dict:
     import zlib
 
@@ -602,7 +623,7 @@ def generate(req: dict) -> dict:
         r = p["role"]
         if not p["notes"]:
             continue
-        inst = dict(overrides.get(r) or _pick_inst(prof, r, spec["seed"]))
+        inst = dict(overrides.get(r) or _plain(_pick_inst(prof, r, spec["seed"]), spec))
         if r == "perc" and inst.get("engine") == "kit" and not inst.get("pk"):
             main = overrides.get("drums") or prof["inst"]["drums"]
             if main.get("engine") == "kit" and main.get("pk"):
@@ -625,6 +646,8 @@ def generate(req: dict) -> dict:
 
         REF.apply(spec, req["reference"])
         spec["tracks"] = [t for t in spec["tracks"] if t["notes"]]
+        if isinstance(req["reference"].get("tone"), dict):
+            spec["tone"] = req["reference"]["tone"]
         spec["reference"] = {"title": str(req["reference"].get("title") or "")[:120]}
     spec["buses"] = MP.buses(prof["arch"])
     spec["master_fx"] = MP.master()

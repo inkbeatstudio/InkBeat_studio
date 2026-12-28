@@ -583,7 +583,8 @@ def _worker(key: str):
         try:
             from . import reports
 
-            reports.record_exception(e, f"модуль {key}")
+            if "перевірте інтернет" not in str(e):
+                reports.record_exception(e, f"модуль {key}")
         except Exception:
             pass
     finally:

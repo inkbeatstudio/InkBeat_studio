@@ -12,7 +12,7 @@ ROLE_MIX = {
     "arp": {"vol": -12.0, "pan": 0.35, "rev": -18, "dly": -17},
     "lead": {"vol": -5.0, "pan": 0.0, "rev": -18, "dly": -21},
     "counter": {"vol": -10.0, "pan": -0.3, "rev": -15, "dly": -60},
-    "fx": {"vol": -13.0, "pan": 0.0, "rev": -12, "dly": -60},
+    "fx": {"vol": -13.0, "pan": 0.0, "rev": -20, "dly": -60},
 }
 ROOM_ARCH = {"rock", "folk", "ballad", "pop", "rnb", "lofi", "latin", "afro", "cine"}
 ROOM = {"drums": -17, "perc": -15, "chords": -24, "counter": -22, "lead": -27, "bass": -60, "pad": -60, "arp": -60, "fx": -60}
@@ -134,6 +134,11 @@ def automation(spec: dict, role: str, arch: str, style: str | None = None) -> di
             vol += [[b - fade, o], [b, -40.0]]
         prev = end
     auto["vol"] = vol if any(abs(v) > 0.01 for _, v in vol) else []
+    from .candy import dives
+
+    d = dives(spec, role, arch)
+    if d:
+        auto["cut"] = [p for p in auto["cut"] if not any(d[i][0] <= p[0] <= d[i + 2][0] for i in range(0, len(d), 3))] + d
     if role == "bass" and style == "wobble":
         w = _wobble(spec, bpb)
         if w:

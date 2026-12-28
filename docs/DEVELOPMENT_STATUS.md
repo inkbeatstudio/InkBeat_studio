@@ -3,13 +3,13 @@
 Оновлено 28.12.2026. Цей файл описує поточний стан, а не історію: історія змін — `CHANGELOG.md`, повна директива власника — `docs/PRODUCT_VISION.md`.
 
 ## Поточна версія
-- Гілка `main`, застосунок 4.9.0 (`app/engine/project.py`, `VERSION`), рушій аранжувань 2.7.0 (`app/engine/arranger/contracts.py`, `ENGINE_VERSION`).
+- Гілка `main`, застосунок 5.0.0 (`app/engine/project.py`, `VERSION`), рушій аранжувань 2.8.0 (`app/engine/arranger/contracts.py`, `ENGINE_VERSION`).
 - Зміна `VERSION` у `main` запускає збірку випуску (Release). Інші перевірки CI: tests (windows-latest, ubuntu-latest), native-win, Native core, windows-full.
-- Еталон заміру рушія: `docs/benchmark/arranger_2.7.0.json`; еталон розбору пісень: `docs/benchmark/analysis_stems_3.96.0.json`.
+- Еталон заміру рушія: `docs/benchmark/arranger_2.8.0.json`; еталон розбору пісень: `docs/benchmark/analysis_stems_3.96.0.json`.
 
 ## Середовище розробки
 - Робота ведеться прямо в клоні `/home/claude/inkbeat_studio` (`inkbeatstudio/InkBeat_studio`). Окремого робочого дерева й скрипта синхронізації більше немає.
-- Коміт: `git pull --rebase origin main`, потім `git -c user.name=inkbeatstudio -c user.email=yura.valyavsky@gmail.com commit` і `git push origin main`.
+- Коміт: `git pull --rebase origin main`, потім `git -c user.name=inkbeatstudio -c user.email=inkbeatstudio@users.noreply.github.com commit` і `git push origin main`.
 - Залежності: `pip install -r requirements.txt` (без pywebview) і `pytest`. Chrome — `/usr/bin/google-chrome`, playwright імпортується.
 - Перевірка в браузері: `HOME=<тимчасова тека> python3 run.py --server 47807 --no-update`, playwright з `executable_path="/usr/bin/google-chrome"` і `--no-proxy-server`. Звук у середовищі розробки не прослуховується.
 - `download.pytorch.org` заблоковано проксі: фонові спроби встановити модулі з цього сервера — шум, не помилка.
@@ -74,6 +74,10 @@
 
 - Настрій: `arranger/mood.py` (`parse`, `tint`, `span`, `fold`), поле `mood` у специфікації й `arr.meta`. Профіль у рушії брати через `mood.profile`, а не `PR.get`, інакше перегенерація загубить настрій. Темний тембр мастера — у `arrMixRef`.
 - Пісня за зразком: `app/ui/likesong.js` (завантаження, декодування рідкісних форматів у браузері, `likeSeen`), далі звичайний розбір і `/api/arrange/reference` з `match_sounds`. `reference.register` визначає регістр, `reference.copied` порівнює мелодію зі зразком.
+- «Мій стиль»: `app/ui/mystyle.js`, `arranger/learn.py` (`listen`, `loops`, `pick`, `enrich(..., style=True)`), пресет `my_style` на сервері перетворює `_style`. Розбір із `keep=0` видаляється після вивчення.
+- Приспіви на вибір: `app/ui/ideas.js`, `arranger/ideas.py`, `/api/arrange/ideas`. Обраний варіант створюється через `/api/arrange/generate` з тим самим `seed`, `exact` та `idea`; нотний модуль для нього не викликається, щоб пісня збігалася з прикладом.
+- Деталі аранжування: `arranger/candy.py` (набір `fxkit`, фільтр перед приспівом). Звуки `app/content/obx` і `app/content/fxkit` ставляться як локальні пакети; для `sound=light` лишаються синтезовані.
+- `arranger/tone.py` повторює `thirdOctave` і таблицю `ARG_REF` з `arranger.js`; збіг перевіряє `tests/test_style_ideas.py`.
 - Спів за текстом: `app/ui/singit.js`, `/arrange/vocal` з `takes`, `arranger/singing.py` (`lay` — текст по частинах, `rate` — оцінка спроби). Перевірено з підставним модулем; справжній голос не перевірено.
 - Жанри `ua_poprap`, `ua_pophouse`, `ua_slap`, `ua_wave` складено за загальними ознаками стилю. Названі власником пісні не прослухано: доступу до їхнього звуку не було.
 

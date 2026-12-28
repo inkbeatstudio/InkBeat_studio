@@ -295,7 +295,8 @@ const ARG_REF_LOUD = -8;
 async function arrMixRef(opts = {}) {
   if (!S.mix || !S.B) return;
   const arch = opts.arch || (S.mix.arr && S.mix.arr.meta && S.mix.arr.meta.arch) || "pop";
-  const R0 = ARG_REF[arch] || ARG_REF.pop, ref = opts.ref || null;
+  const own = !opts.ref && !opts.arch && S.mix.arr && S.mix.arr.meta && S.mix.arr.meta.tone;
+  const R0 = ARG_REF[arch] || ARG_REF.pop, ref = opts.ref || (own && own.curve && own.curve.length === THIRD.length ? { curve: own.curve, lufs: own.lufs, clean: Math.max(-14, Math.min(ARG_REF_LOUD, own.lufs)) } : null);
   const R = Object.assign({}, R0, ref ? { lufs: ref.clean } : {}, Number.isFinite(opts.lufs) ? { lufs: opts.lufs } : {});
   const secs = (S.mix.arr && S.mix.arr.meta && S.mix.arr.meta.sections) || [];
   const bpb = S.B.timing.bpb, hot = secs.length ? secs.reduce((a, b) => (b.energy > a.energy ? b : a)) : null;
