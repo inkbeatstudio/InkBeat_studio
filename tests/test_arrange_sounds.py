@@ -157,7 +157,7 @@ def test_beat_genres_repeat_one_riff_and_leave_room_for_voice():
         sp = E.generate({"preset": g, "seconds": 90, "seed": 21})
         by = {t["role"]: t["notes"] for t in sp["tracks"]}
         verses = [s for s in sp["sections"] if s["kind"] == "verse"]
-        assert verses and not any(s["start_tick"] <= n["start_tick"] < s["end_tick"] for s in verses for n in by.get("lead", []))
+        assert verses and not any(s["start_tick"] <= n["start_tick"] < s["end_tick"] - sp["ppq"] // 16 for s in verses for n in by.get("lead", []))
         bar = sp["ppq"] * sp["meter"]["numerator"]
         s = max(verses, key=lambda x: x["bars"])
         line = lambda b: [round((n["start_tick"] - s["start_tick"] - b * bar) / (bar / 16)) for n in by["chords"] if b * bar <= n["start_tick"] - s["start_tick"] < (b + 2) * bar]

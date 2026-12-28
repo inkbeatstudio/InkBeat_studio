@@ -156,9 +156,16 @@ def loops(genre: str, mode: str, seed: int, own: list | None = None) -> dict | N
 
 
 def _gelu(x):
-    from scipy.special import erf
-
-    return 0.5 * x * (1 + erf(x / np.float32(1.4142135))).astype(np.float32)
+    y = np.abs(x) * np.float32(0.70710678)
+    np.minimum(y, np.float32(4), out=y)
+    q = ((((np.float32(0.0000430638) * y + np.float32(0.0002765672)) * y + np.float32(0.0001520143)) * y + np.float32(0.0092705272)) * y + np.float32(0.0422820123)) * y + np.float32(0.0705230784)
+    q = q * y + np.float32(1)
+    q *= q
+    q *= q
+    q *= q
+    q *= q
+    e = np.float32(1) - np.float32(1) / q
+    return np.float32(0.5) * x + np.float32(0.5) * np.abs(x) * e
 
 
 def _lin(net, n, x):
@@ -167,8 +174,10 @@ def _lin(net, n, x):
 
 
 def _norm(net, n, x):
-    m = x.mean(-1, keepdims=True)
-    return (x - m) / np.sqrt(((x - m) ** 2).mean(-1, keepdims=True) + 1e-5) * net[n + ".weight"] + net[n + ".bias"]
+    n1 = np.float32(1 / x.shape[-1])
+    y = x - x.sum(-1, keepdims=True) * n1
+    y /= np.sqrt(np.einsum("bd,bd->b", y, y)[:, None] * n1 + np.float32(1e-5))
+    return y * net[n + ".weight"] + net[n + ".bias"]
 
 
 def _pick(rng, lg, temp, top):

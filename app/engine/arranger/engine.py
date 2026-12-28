@@ -475,7 +475,7 @@ def _clean(ns: list, role: str, total: int, ppq: int) -> list:
     return [[int(a), int(b), int(c), int(d)] for a, b, c, d in ns]
 
 
-CANDIDATES = {"fast": 1, "studio": 10, "ultimate": 24}
+CANDIDATES = {"fast": 1, "studio": 6, "ultimate": 14}
 AUDIO_TOP = {"fast": 0, "studio": 2, "ultimate": 3}
 AUDIO_WEIGHT = 0.5
 AUDIO_WORKERS = 3
@@ -498,6 +498,8 @@ def generate_best(req: dict, pool: list | None = None, candidates: int | None = 
 
     spare = 3 if n == 1 and req.get("seed") in (None, "") else 0
     for i in range(n + spare):
+        if progress and i:
+            progress(0.5 * i / (n + spare), f"Складаю й порівнюю {n} варіанти композиції…")
         spec = generate(dict(req, seed=(base + i * 104729) & 0x7FFFFFFF))
         spec["originality"] = OR.check(spec)
         same = spec["originality"]["matches"]
@@ -543,7 +545,7 @@ def generate_best(req: dict, pool: list | None = None, candidates: int | None = 
                 return False
             try:
                 with lock:
-                    progress(done[0] / k, msg())
+                    progress(0.5 + 0.5 * done[0] / k, msg())
             except BaseException:
                 return True
             return False
@@ -558,7 +560,7 @@ def generate_best(req: dict, pool: list | None = None, candidates: int | None = 
             return r
 
         if progress:
-            progress(0.0, msg())
+            progress(0.5, msg())
         workers = max(1, min(k, AUDIO_WORKERS, (os.cpu_count() or 2) // 2))
         with ThreadPoolExecutor(max_workers=workers) as ex:
             res = list(ex.map(one, [sp for sp, _ in top]))

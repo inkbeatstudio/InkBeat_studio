@@ -14,7 +14,7 @@ HALF_ARCH = ("trap", "dnb", "dubstep")
 SAME = {"postchorus": "chorus", "build": "prechorus"}
 THEME = ("intro", "outro", "breakdown")
 SHARE = {"hypno": 0.5, "phonk": 0.8}
-TRIES = 18
+TRIES = 12
 REPS = {"chorus": (2, 3), "drop": (2, 3), "riff": (3, 3), "verse": (1, 2), "prechorus": (1, 2), "bridge": (0, 2), "reply": (2, 3)}
 
 
@@ -173,11 +173,12 @@ def phrase(C, kind: str, chords: list, lo: int, hi: int, center: float, seed, ba
     if key not in memo:
         rng = random.Random(f"{seed}:{kind}:{C.genre}:tune")
         npr = np.random.default_rng(rng.getrandbits(63))
-        n = TRIES if prefix is None and rhythm is None else 6
+        n = TRIES if prefix is None and rhythm is None else 5
         rel = {(p - C.tonic) % 12 for p in C.scale}
+        pull = 0.14 if C.spec.get("mood") in ("dark", "low") else 0.05
         a, b = max(0, lo - base), min(47, hi - base)
         got = TM.sample(chords, controls(C, kind, energy, rng, n), npr, a, b, rel, prefix, rhythm=rhythm, stop=bars * 16)
-        rows = [(judge(o, chords, kind, bars, lp, C.mode == "major") - 0.05 * abs(sum(p for _, _, p in o) / max(1, len(o)) + base - center) - _twin(o, unlike, base) if o else -99, i, o) for i, (o, lp) in enumerate(got)]
+        rows = [(judge(o, chords, kind, bars, lp, C.mode == "major") - pull * abs(sum(p for _, _, p in o) / max(1, len(o)) + base - center) - _twin(o, unlike, base) if o else -99, i, o) for i, (o, lp) in enumerate(got)]
         rows = [(v - 0.7 * min(4, OR.matches([[a / 4, p] for a, _, p in o])) if v > -90 else v, i, o) for v, i, o in rows]
         rows.sort(key=lambda x: (-x[0], x[1]))
         memo[key] = tidy(rows[0][2], chords, bars, a, b, C.mode == "major", end)
@@ -199,7 +200,8 @@ def _seed(C, memory: dict):
 
 def melody(C, s: dict, style: str, lo: int, hi: int, memory: dict) -> list:
     k = stretch(C)
-    lo, hi = lo - 3, hi + 3
+    deep = C.spec.get("mood") in ("dark", "low")
+    lo, hi = lo - 3, hi + (0 if deep else 3)
     seed = _seed(C, memory)
     kind = SAME.get(s["kind"], s["kind"])
     theme = kind in THEME
@@ -280,13 +282,12 @@ def riff(C, s: dict, lo: int, hi: int, center: float, seed) -> list:
     ch = harmony(C, t0, k)
     memo = C.__dict__.setdefault("riff_home", {"chords": ch})
     got = phrase(C, "riff", memo["chords"], lo, hi, center, seed, energy=0.75, end=False)
-    if k == 2:
-        cells = [[[a - x, min(d, x + 32 - a)] for a, d, _ in got if x <= a < x + 32] for x in (0, 32, 64, 96)]
-        best = max(cells, key=lambda c: (min(len(c), 14), bool(c) and c[0][0] == 0))
-        beat = [[a + x, d] for x in (0, 32, 64, 96) for a, d in best]
-        got = phrase(C, "riff", ch, lo, hi, center, f"{seed}:c", rhythm=beat, energy=0.75, end=False)
-    elif ch != memo["chords"]:
-        got = phrase(C, "riff", ch, lo, hi, center, f"{seed}:r", rhythm=[[a, d] for a, d, _ in got], energy=0.75, end=False)
+    unit = 32 if k == 2 else 64
+    marks = range(0, TM.TOP, unit)
+    cells = [[[a - x, min(d, x + unit - a)] for a, d, _ in got if x <= a < x + unit] for x in marks]
+    best = max(cells, key=lambda c: (min(len(c), 14 * unit // 32), bool(c) and c[0][0] == 0))
+    beat = [[a + x, d] for x in marks for a, d in best]
+    got = phrase(C, "riff", ch, lo, hi, center, f"{seed}:c", rhythm=beat, energy=0.75, end=False)
     out = []
     for b0 in range(0, s["bars"], size):
         for a, d, p in got:
