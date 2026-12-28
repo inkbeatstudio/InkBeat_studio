@@ -3,9 +3,9 @@
 Оновлено 28.12.2026. Цей файл описує поточний стан, а не історію: історія змін — `CHANGELOG.md`, повна директива власника — `docs/PRODUCT_VISION.md`.
 
 ## Поточна версія
-- Гілка `main`, застосунок 4.8.0 (`app/engine/project.py`, `VERSION`), рушій аранжувань 2.6.0 (`app/engine/arranger/contracts.py`, `ENGINE_VERSION`).
+- Гілка `main`, застосунок 4.9.0 (`app/engine/project.py`, `VERSION`), рушій аранжувань 2.7.0 (`app/engine/arranger/contracts.py`, `ENGINE_VERSION`).
 - Зміна `VERSION` у `main` запускає збірку випуску (Release). Інші перевірки CI: tests (windows-latest, ubuntu-latest), native-win, Native core, windows-full.
-- Еталон заміру рушія: `docs/benchmark/arranger_2.6.0.json`; еталон розбору пісень: `docs/benchmark/analysis_stems_3.96.0.json`.
+- Еталон заміру рушія: `docs/benchmark/arranger_2.7.0.json`; еталон розбору пісень: `docs/benchmark/analysis_stems_3.96.0.json`.
 
 ## Середовище розробки
 - Робота ведеться прямо в клоні `/home/claude/inkbeat_studio` (`inkbeatstudio/InkBeat_studio`). Окремого робочого дерева й скрипта синхронізації більше немає.
@@ -71,6 +71,11 @@
 - Збіги: `arranger/originality.py`, покажчик `app/engine/data/melody_index.bin` будує `tools/build_melody_index.py` (лише POP909, зберігаються хеші фрагментів із 9 нот).
 
 - Спільна база мелодій: сервер `server/registry.py` (SQLite, TLS із власним сертифікатом, порт 8790), встановлення `server/install.sh` друкує код `INKBEAT:…`; розкодований base64 треба записати в `app/engine/data/registry.json`. Клієнт — `arranger/registry.py`: черга в `~/.inkbeat/registry.json`, перевірка кандидатів у `generate_best`, пізній збіг показує `app/ui/registry.js`. Збіг — від 3 спільних фрагментів з однією чужою піснею. У збірку `server/` не входить.
+
+- Настрій: `arranger/mood.py` (`parse`, `tint`, `span`, `fold`), поле `mood` у специфікації й `arr.meta`. Профіль у рушії брати через `mood.profile`, а не `PR.get`, інакше перегенерація загубить настрій. Темний тембр мастера — у `arrMixRef`.
+- Пісня за зразком: `app/ui/likesong.js` (завантаження, декодування рідкісних форматів у браузері, `likeSeen`), далі звичайний розбір і `/api/arrange/reference` з `match_sounds`. `reference.register` визначає регістр, `reference.copied` порівнює мелодію зі зразком.
+- Спів за текстом: `app/ui/singit.js`, `/arrange/vocal` з `takes`, `arranger/singing.py` (`lay` — текст по частинах, `rate` — оцінка спроби). Перевірено з підставним модулем; справжній голос не перевірено.
+- Жанри `ua_poprap`, `ua_pophouse`, `ua_slap`, `ua_wave` складено за загальними ознаками стилю. Названі власником пісні не прослухано: доступу до їхнього звуку не було.
 
 ## Відомі прогалини
 - Спільну базу мелодій підключено (сервер власника, порт 8790; у фаєрволі HestiaCP правило «INKBEAT»). З середовища розробки сервер недоступний, обмін справжньої програми з ним не перевірено. Якщо сервер чи сертифікат зміниться, потрібен новий код `INKBEAT:` і новий випуск.

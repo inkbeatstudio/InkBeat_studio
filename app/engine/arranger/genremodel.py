@@ -9,12 +9,12 @@ from . import theory as T
 FILE = Path(__file__).resolve().parent.parent / "data" / "genre_model.json"
 _CACHE: dict = {}
 
-FORM = {"ua_pop": "pop", "kpop": "pop", "dance_pop": "pop", "synthwave": None, "rock": "rock", "poprock": "rock", "hardrock": "rock", "indierock": "rock", "poppunk": "rock", "metal": "metal", "indie_folk": "country",
+FORM = {"ua_poprap": "hiphop", "ua_pophouse": "pop", "ua_wave": "pop", "ua_pop": "pop", "kpop": "pop", "dance_pop": "pop", "synthwave": None, "rock": "rock", "poprock": "rock", "hardrock": "rock", "indierock": "rock", "poppunk": "rock", "metal": "metal", "indie_folk": "country",
         "ballad": "pop", "rnb": "rnb", "lofi": None, "trap": "hiphop", "boombap": "hiphop", "drill": "hiphop", "ua_rap": "hiphop", "emorap": "hiphop", "lounge_rap": "hiphop", "phonk": "hiphop", "reggaeton": "latin", "afrobeats": "latin",
         "edm": "dance", "house": "dance", "deephouse": "dance", "ukgarage": "dance"}
 PROG = {"ua_pop": "pop", "kpop": "pop", "dance_pop": "pop", "synthwave": "pop", "ballad": "ballad", "rock": "rock", "poprock": "rock", "indierock": "rock", "poppunk": "rock", "hardrock": "rock", "metal": "rock", "indie_folk": "folk", "ethno": "folk",
         "rnb": "soul", "lofi": "jazz", "chillout": "bossa", "boombap": "jazz", "liquid": "bossa", "deephouse": "soul", "house": "disco", "reggaeton": "pop", "afrobeats": "reggae", "cinematic": "ballad", "emorap": "pop"}
-MEL = {"rock": "rock", "poprock": "rock", "hardrock": "rock", "indierock": "rock", "poppunk": "rock", "metal": "rock", "indie_folk": "folk", "ethno": "folk", "afrohouse": "world", "rnb": "soul", "boombap": "soul", "deephouse": "soul", "liquid": "soul",
+MEL = {"ua_poprap": "hiphop", "ua_slap": "edm", "rock": "rock", "poprock": "rock", "hardrock": "rock", "indierock": "rock", "poppunk": "rock", "metal": "rock", "indie_folk": "folk", "ethno": "folk", "afrohouse": "world", "rnb": "soul", "boombap": "soul", "deephouse": "soul", "liquid": "soul",
        "lofi": "jazz", "chillout": "jazz", "trap": "hiphop", "drill": "hiphop", "ua_rap": "hiphop", "emorap": "hiphop", "phonk": "hiphop", "reggaeton": "world", "afrobeats": "world", "edm": "edm", "house": "edm", "trance": "edm", "dubstep": "edm",
        "future_bass": "edm", "melodic_bass": "edm", "dnb": "edm", "neuro": "edm", "breakbeat": "edm", "techhouse": "edm", "ukgarage": "edm", "synthwave": "edm"}
 BASS = {"pop": "pop", "rock8": "rock", "eighths_drive": "rock", "rnb": "soul", "boombap": "soul", "latin": "latin", "disco": "soul"}
@@ -85,7 +85,7 @@ def form(genre: str, total: int, energy: float, seed: int) -> list | None:
     want = total - total % 2
     for _ in range(6000):
         seq = _walk(rng, fam, want)
-        if seq and _fair(seq, want):
+        if seq and seq[0][0] not in ("outro", "bridge") and all(k != "outro" for k, _ in seq[:-1]) and all(k != "intro" for k, _ in seq[1:]) and _fair(seq, want):
             break
     else:
         return None

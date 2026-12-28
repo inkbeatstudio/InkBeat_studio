@@ -304,7 +304,8 @@ async function arrMixRef(opts = {}) {
   const vol0 = S.mix.master.vol || 0;
   S.mix.master.vol = 0;
   const raw = await renderMixQuick([], from, to);
-  const mine = thirdOctave(raw, 30), target = ref ? ref.curve : arrRefCurve(arch);
+  const dark = S.mix.arr && S.mix.arr.meta && S.mix.arr.meta.mood === "dark";
+  const mine = thirdOctave(raw, 30), target = ref ? ref.curve : arrRefCurve(arch).map((v, i) => v + (dark ? (THIRD[i] < 220 ? 1 : THIRD[i] > 2500 ? -1.2 * Math.min(2.4, Math.log2(THIRD[i] / 2500) + 0.6) : 0) : 0));
   const rawd = target.map((t, i) => t - mine[i]);
   const diff = rawd.map((_, i) => {
     let s = 0, n = 0;

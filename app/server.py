@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import queue
+import random
 import shutil
 import subprocess
 import sys
@@ -2327,7 +2328,7 @@ def arrange_reference_info(pid):
         return jsonify({"error": _friendly(e)}), 400
     names = {"intro": "Інтро", "verse": "Куплет", "prechorus": "Пре-приспів", "chorus": "Приспів", "postchorus": "Після приспіву", "build": "Наростання",
              "drop": "Дроп", "breakdown": "Брейкдаун", "bridge": "Брідж", "outro": "Кінцівка"}
-    return jsonify({"title": ref["title"], "bpm": ref["bpm"], "bpb": ref["bpb"], "key": ref["key"], "seconds": ref["seconds"], "kinds": ref["kinds"],
+    return jsonify({"title": ref["title"], "bpm": ref["bpm"], "bpb": ref["bpb"], "key": ref["key"], "mood": REF.register(ref), "seconds": ref["seconds"], "kinds": ref["kinds"],
                     "form": [names.get(s["kind"], s["kind"]) for s in ref["sections"]], "chords": len(ref["chords"]),
                     "drums": any(ref["drums"]), "genres": [{"id": g, "name": APR.get(g)["name"]} for g in REF.guess_genres(ref, 6)],
                     "all": sorted(({"id": k, "name": v["name"]} for k, v in APR.PROFILES.items()), key=lambda x: x["name"])})
@@ -2356,7 +2357,9 @@ def arrange_reference():
             if data.get("voice"):
                 req["voice"] = str(data["voice"])[:20]
             req["reference"]["title"] = ref["title"]
-            if data.get("exact"):
+            if data.get("prompt"):
+                req["prompt"] = str(data["prompt"])[:600]
+            if data.get("exact") or data.get("match_sounds"):
                 from .engine.arranger import soundmatch as SM
 
                 progress(0.04, "Добираю чисті звуки, схожі на звуки пісні…")
@@ -2365,10 +2368,17 @@ def arrange_reference():
                     req["instruments"] = {**SM.instruments(found, req["profile"], req.pop("lead_kind", None)), **(req.get("instruments") or {})}
                 except Exception:
                     pass
+            if not data.get("exact") and not req.get("mood"):
+                req["mood"] = REF.register(ref)
             AR.plan(req)
             pool = NV.load()
             progress(0.05, "Пишу нові партії за планом зразка…")
             spec = AR.generate_best(req, pool, None, progress=lambda f, m: progress(0.05 + 0.1 * f, m))
+            if not data.get("exact"):
+                for i in range(4):
+                    if REF.copied(spec, ref) < 2:
+                        break
+                    spec = AR.generate_best({**req, "seed": (int(spec["seed"]) + 15485863 * (i + 1)) & 0x7FFFFFFF}, pool, None, progress=lambda f, m: progress(0.05 + 0.1 * f, m))
             progress(0.15, "Партії готові, перевіряю ноти…")
             if data.get("fetch_sounds", True) is not False:
                 got = AD.ensure_sounds(spec, lambda f, m=None: progress(0.15 + 0.1 * f, m or ""))
@@ -2971,6 +2981,9 @@ def arrange_vocal(pid):
     lyrics = str(data.get("lyrics") or "").strip()
     if len(lyrics) < 4:
         return jsonify({"error": "Напишіть текст пісні — без нього вокалу не буде."}), 400
+    secs = CM._src_seconds(src)
+    if secs > 285.5:
+        return jsonify({"error": "Проєкт довший за 4 хвилини 45 секунд: стільки модуль не заспіває за один раз. Скоротіть пісню."}), 400
     b = P.build(Path(pid).name)
     tm = b["timing"]
     bpb = int(tm["bpb"])
@@ -2984,22 +2997,51 @@ def arrange_vocal(pid):
         from .engine import device as DV
 
         args["plan"] = DV.tier_check(str(data["tier"]))["plan"]
+    from .engine.arranger import singing as SI, theory as T
+
+    per = float(tm["period"])
+    args["lyrics"] = SI.lay(lyrics, b.get("sections") or [])[:6000]
+    takes = max(1, min(4, int(data.get("takes") or 1)))
+    kinfo = b.get("key") or {"tonic": 9, "mode": "minor"}
+    chords = [{"start": c["start"] * per, "end": c["end"] * per, "root": int(c["root"]) % 12, "quality": str(c.get("kind") or "")} for c in b.get("chords") or [] if c.get("root") is not None]
+    sung = [(x["start"] * per, x["end"] * per) for x in b.get("sections") or [] if SI.SUNG.get(str(x.get("kind")))]
     name = str(data.get("name") or "Вокал (аудіо)").strip()[:60]
 
     def run(progress):
         import numpy as np
         import soundfile as sf
 
+        outs = []
         try:
             progress(0.01, "Готую модуль створення пісень…")
-            out = CM.song(args, P.workspace() / "_generated", lambda f: progress(0.02 + 0.76 * f, "Співаю за вашим текстом поверх аранжування…"))
-            progress(0.8, "Відокремлюю вокал від музики…")
-            y, sr = sf.read(str(out), dtype="float32", always_2d=True)
-            voc, inst, sr = CM.split_vocals(y.T, sr, lambda f: progress(0.8 + 0.12 * f, "Відокремлюю вокал від музики…"))
-            rms = float(np.sqrt(np.mean(voc ** 2)) + 1e-12)
-            if rms < 3e-4:
+            best = None
+            for i in range(takes):
+                base, part = 0.02 + 0.9 * i / takes, 0.9 / takes
+                pre = f"Спроба {i + 1} з {takes}: " if takes > 1 else ""
+                one = dict(args, seed=(int(args["seed"]) + i * 7919) % (2 ** 31) if args.get("seed") not in (None, "") else random.randrange(1, 2 ** 31 - 1))
+                try:
+                    got = CM.song(one, P.workspace() / "_generated", lambda f: progress(base + part * 0.82 * f, pre + "співаю ваш текст під цю музику…"))
+                except Exception:
+                    if best is None:
+                        raise
+                    break
+                outs.append(got)
+                y, sr = sf.read(str(got), dtype="float32", always_2d=True)
+                voc, inst, sr = CM.split_vocals(y.T, sr, lambda f: progress(base + part * (0.82 + 0.15 * f), pre + "відокремлюю голос від музики…"))
+                rms = float(np.sqrt(np.mean(voc ** 2)) + 1e-12)
+                if rms < 3e-4:
+                    continue
+                r = SI.rate(voc, sr, chords, T.scale_pcs(int(kinfo["tonic"]) % 12, kinfo["mode"] if kinfo.get("mode") in ("major", "minor") else "minor"), sung)
+                if best is None or r["total"] > best[0]["total"]:
+                    best = (r, got, voc, inst, sr, rms)
+            if best is None:
                 raise ValueError("У створеній пісні не знайшлося вокалу. Спробуйте інший текст, опис голосу або менше значення «Близькість до аранжування».")
-            progress(0.93, "Вирівнюю вокал за тактами…")
+            score, out, voc, inst, sr, rms = best
+            for f in outs:
+                if f != out:
+                    f.unlink(missing_ok=True)
+                    f.with_suffix(".json").unlink(missing_ok=True)
+            progress(0.94, "Вирівнюю вокал за тактами…")
             ref, rsr = sf.read(str(src), dtype="float32", always_2d=True)
             if rsr != sr:
                 import librosa
@@ -3022,7 +3064,7 @@ def arrange_vocal(pid):
             finally:
                 tmp.unlink(missing_ok=True)
             progress(1.0, "Готово")
-            return {**res, "song_url": "/api/song/file/" + out.name, "song_name": out.stem, "shift_ms": round(1000 * lag / sr)}
+            return {**res, "song_url": "/api/song/file/" + out.name, "song_name": out.stem, "shift_ms": round(1000 * lag / sr), "score": score, "takes": len(outs), "lyrics": args["lyrics"]}
         finally:
             src.unlink(missing_ok=True)
 

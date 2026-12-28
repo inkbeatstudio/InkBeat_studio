@@ -2732,3 +2732,5 @@ body.hm-on.hm-an .hm-anback { display: flex; }
 .sec-more[hidden] { display: none; }
 .sec-more:hover { background: var(--amber); color: var(--on-accent); }
 .sec-more.tiny span { display: none; }
+.hm-like { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border: 1px solid var(--amber); border-radius: 10px; }
+#hm-q.over { outline: 2px dashed var(--amber); outline-offset: 3px; }

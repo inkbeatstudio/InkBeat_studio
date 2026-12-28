@@ -28,7 +28,7 @@ def test_reference_plan_is_followed():
     from app.engine.arranger import engine as E, reference as REF
 
     ref = _ref()
-    assert REF.guess_genres(ref)[0] in ("house", "techhouse", "deephouse", "afrohouse", "ethno", "melodic_techno", "techno", "edm")
+    assert REF.guess_genres(ref)[0] in ("house", "ua_pophouse", "ua_slap", "techhouse", "deephouse", "afrohouse", "ethno", "melodic_techno", "techno", "edm")
     req = REF.request(ref, "dance_pop", seed=11)
     spec = E.generate(req)
     assert spec["bpm"] == 124.0 and spec["key"]["tonic"] == 9 and spec["key"]["mode"] == "minor"

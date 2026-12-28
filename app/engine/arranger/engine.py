@@ -10,6 +10,7 @@ from . import form as F
 from . import genremodel as GM
 from . import harmony as H
 from . import mixplan as MP
+from . import mood as MD
 from . import parts as PT
 from . import profiles as PR
 from . import prompt as PP
@@ -32,7 +33,8 @@ def resolve(req: dict) -> dict:
     surprise = bool(req.get("surprise")) and not PR.has_genre(text) and not (req.get("preset") or req.get("profile"))
     rs = random.Random(seed ^ 0x53555250)
     pid = rs.choice(sorted(PR.PROFILES)) if surprise else PR.match(text, req.get("preset") or req.get("profile"))
-    prof = PR.get(pid)
+    mood = req.get("mood") if req.get("mood") in ("dark", "low", "bright") else MD.parse(text)
+    prof = MD.profile(pid, mood)
     if surprise:
         req = {**req, "energy": req.get("energy") if req.get("energy") is not None else parsed.get("energy", round(rs.uniform(0.5, 0.95), 2)),
                "complexity": req.get("complexity") if req.get("complexity") is not None else round(rs.uniform(0.35, 0.8), 2)}
@@ -79,7 +81,7 @@ def resolve(req: dict) -> dict:
     title = (str(req.get("title") or "").strip() or prof["name"])[: K.LIMITS["title"]]
     return {"profile_id": pid, "profile": prof, "seed": seed, "bpm": bpm, "tonic": tonic, "mode": mode, "meter": [num, den], "seconds": seconds,
             "energy": energy, "complexity": complexity, "humanize": human, "exclude": exclude, "title": title, "prompt": text, "sound": "light" if req.get("sound") == "light" else "best",
-            "pump": bool(req.get("pump", True)), "parsed": parsed}
+            "pump": bool(req.get("pump", True)), "parsed": parsed, "mood": mood}
 
 
 def plan(req: dict) -> dict:
@@ -146,6 +148,8 @@ def plan(req: dict) -> dict:
             "humanize": r["humanize"], "exclude": r["exclude"], "pump": r["pump"], "sound": r["sound"], "sections": sections, "chords": chords, "tracks": [], "assets": [],
             "provenance": {"engine": "inkbeat-arranger", "version": K.ENGINE_VERSION, "seed": r["seed"], "profile": r["profile_id"], "created": time.strftime("%Y-%m-%d %H:%M:%S"),
                            "models": [], "fallbacks": []}}
+    if r["mood"]:
+        spec["mood"] = r["mood"]
     spec = _to_real(spec, num) if den == 8 else spec
     mod = modulation(spec, prof, req, random.Random(r["seed"] ^ 0x4D4F44))
     if mod:
@@ -277,7 +281,7 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
         vk = [_unwarp(t, spec["ppq"]) for t in kicks] if kicks is not None else None
         parts = compose(v, roles, section_ids, seed, vk)
         return [{"role": p["role"], "notes": _clean(_warp_notes(p["notes"], spec["ppq"]), p["role"], spec["total_ticks"], spec["ppq"])} for p in parts]
-    prof = PR.get(spec["genre"])
+    prof = MD.profile(spec["genre"], spec.get("mood"))
     rng = random.Random(seed if seed is not None else spec["seed"])
     C = PT.Ctx(spec, prof, rng)
     if kicks is not None and (roles is None or "drums" not in roles):
@@ -301,7 +305,8 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
     cmem: dict = {}
     pick = random.Random(spec["seed"]).randrange(0, 8) if keep_drums else rng.randrange(0, 8)
     secs = spec["sections"]
-    lo, hi = LEAD_RANGE.get(prof["lead"], (62, 82))
+    mood = spec.get("mood")
+    lo, hi = MD.span(*LEAD_RANGE.get(prof["lead"], (62, 82)), mood)
     fx_inst = next((t.get("instrument_ref") for t in spec.get("tracks") or [] if t.get("role") == "fx"), None) or spec.get("fx_inst") or _pick_inst(prof, "fx", spec["seed"])
     fx_kind = PT.fx_kind(fx_inst)
     for i, s in enumerate(secs):
@@ -329,7 +334,7 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
             notes["arp"] += PT.follow_chords(C, s, PT.arp(C, s, prof["arp"]))
         lead_here = []
         if "lead" in here and ("lead" in want or "counter" in want):
-            reg = 12 if s["kind"] in ("chorus", "drop") and s.get("index", 1) >= 3 and prof["lead"] not in ("theme",) else 0
+            reg = 12 if s["kind"] in ("chorus", "drop") and s.get("index", 1) >= 3 and prof["lead"] not in ("theme",) and mood not in ("dark", "low") else 0
             lead_here = BR.answer(C, s, lo, hi) if _riffy(spec, prof) and C.steps() == 16 else PT.melody(C, s, prof["lead"], lo, hi, memory, 0)
             if reg and lead_here and max(n[2] for n in lead_here) + 12 <= LIFT_TOP:
                 lead_here = [[a, b, p + 12, v] for a, b, p, v in lead_here]
@@ -339,6 +344,10 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
             notes["counter"] += PT.counter(C, s, prof["counter"], lead_here)
         if "fx" in here and "fx" in want:
             notes["fx"] += PT.fx(C, s, nxt, secs[i - 1] if i > 0 else None, fx_kind)
+    if mood:
+        for r in ("chords", "pad", "arp", "counter"):
+            if not (r == "chords" and _riffy(spec, prof)):
+                notes[r] = MD.fold(notes[r], r, mood)
     _events(C, prof, secs, notes, want, section_ids)
     out = []
     mod = spec.get("modulation") or {}
@@ -390,6 +399,13 @@ def _events(C, prof: dict, secs: list, notes: dict, want: list, section_ids) -> 
                 if r == "fx" or (r == "drums" and not club):
                     continue
                 notes[r] = _cut(notes[r], end - gap, end)
+        if nxt and _riffy(C.spec, prof) and s["kind"] == "verse" and nxt["kind"] in ("chorus", "drop") and s["bars"] >= 4 and rng.random() < 0.8:
+            hole = rng.choice([ppq, ppq, 2 * ppq])
+            for r in ("bass", "pad", "perc"):
+                if r in want:
+                    notes[r] = _cut(notes[r], end - hole, end)
+            if "drums" in want:
+                notes["drums"] = [n for n in notes["drums"] if not (end - hole <= n[0] < end) or n[2] in (38, 39, 40, 46)]
         if "drums" in want and s["kind"] not in ("intro", "outro") and s["bars"] >= 12 and s["energy"] >= 0.5:
             acoustic = prof["arch"] in ACOUSTIC
             for b in range(8, s["bars"], 8):
@@ -571,7 +587,7 @@ def _pick_inst(prof: dict, role: str, seed: int) -> dict:
 
 def generate(req: dict) -> dict:
     spec = plan(req)
-    prof = PR.get(spec["genre"])
+    prof = MD.profile(spec["genre"], spec.get("mood"))
     overrides = dict(req.get("instruments") or {})
     voice = req.get("voice") or PP.parse(str(req.get("prompt") or "")[: K.LIMITS["prompt"]]).get("voice")
     if voice in PR.VOICES:

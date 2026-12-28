@@ -31,6 +31,7 @@ PROG = {
     "ballad_major": [["I", "V", "vi", "iii", "IV", "I", "IV", "V"], ["I", "iii", "vi", "IV"], ["IV", "V", "iii", "vi"]],
     "dark_minor": [["i", "VI", "iv", "V"], ["i", "i", "VI", "VII"], ["i", "iv", "i", "V"], ["i", "VI", "VII", "i"]],
     "trap_minor": [["i", "VI", "III", "VII"], ["i", "iv", "VI", "V"], ["i", "VI", "iv", "i"], ["i", "bII", "VI", "V"]],
+    "sad_minor": [["i", "VI", "III", "VII"], ["VI", "VII", "i", "III"], ["i", "iv", "VI", "VII"], ["iv", "VI", "i", "VII"], ["i", "III", "VII", "VI"], ["i", "v", "VI", "iv"], ["VI", "i", "VII", "iv"]],
     "edm_minor": [["VI", "VII", "i", "i"], ["i", "VI", "III", "VII"], ["iv", "VI", "VII", "i"], ["VI", "III", "VII", "i"]],
     "house_minor": [["i7", "iv7", "VII", "III"], ["i7", "VI", "iv7", "V"], ["i9", "iv9", "i9", "VII"]],
     "house_major": [["IVmaj7", "iii7", "ii7", "Imaj7"], ["Imaj7", "vi7", "ii7", "V"], ["ii7", "V", "Imaj7", "vi7"]],
@@ -211,6 +212,15 @@ PROFILES = {
     "ua_pop": P("pop", "Український поп-хіт", keys=["A minor", "F# minor", "C minor"], modes=("minor",)),
     "ethno": P("house", "Етно-електроніка", bpm=(120, 124), keys=["D minor", "E minor", "G minor"], prog={"minor": "folk_minor", "major": "folk_major"},
                inst={"lead": gm(75, 0, "Pan Flute"), "counter": gm(52, 0, "Concert Choir"), "chords": gm(46, 0, "Harp"), "pad": syn("Ембієнт")}, lead="folk"),
+    "ua_poprap": P("trap", "Мелодійний поп-реп", bpm=(82, 104), keys=["A minor", "C minor", "D minor", "F# minor", "G minor"], drums="trap_slow", bass="808_sparse",
+                   prog={"minor": "sad_minor", "major": "sad_minor"}, inst={"chords": gm(0, 0, "Grand Piano"), "drums": kit("trap", "rnb", 25), "pad": syn("Теплий пад")}),
+    "ua_pophouse": P("house", "Меланхолійний поп-хаус", bpm=(120, 126), keys=["A minor", "C minor", "E minor", "F# minor", "G minor"], form="song", hr=2, prog={"minor": "sad_minor", "major": "sad_minor"},
+                     inst={"chords": gm(0, 0, "Grand Piano"), "bass": se1("round"), "pad": syn("Теплий пад"), "lead": syn("Вокальний синт"), "counter": gm(49, 0, "Slow Strings")}, counter="pad_top"),
+    "ua_slap": P("house", "Танцювальний ремікс", bpm=(122, 128), keys=["C minor", "F minor", "G minor", "A minor", "D minor"], form="club", hr=2, drums="techhouse", bass="techhouse", prog={"minor": "sad_minor", "major": "sad_minor"},
+                 inst={"chords": syn("Плак"), "bass": se1("punch"), "pad": syn("Темний пад"), "lead": syn("Вокальний синт")}),
+    "ua_wave": P("pop", "Інді-поп, нова хвиля", bpm=(128, 154), keys=["E minor", "A minor", "B minor", "D minor", "F# minor"], modes=("minor",), drums="synthwave", bass="eighths_drive", chords="gtr_arp", arp="none", lead="hook",
+                 prog={"minor": "sad_minor", "major": "sad_minor"}, inst={"chords": gm(27, 0, "Clean Guitar"), "bass": gm(33, 0, "Finger Bass"), "pad": syn("Ностальгійний пад"), "lead": gm(27, 0, "Clean Guitar"),
+                                                                         "drums": kit("909", "synthwave", 25), "counter": syn("Аналогові струнні")}),
     "ua_rap": P("trap", "Український реп", bpm=(86, 94), drums="boombap", bass="808_sparse", inst={"chords": gm(0, 0, "Grand Piano"), "drums": kit("808", "boombap", 25)}, swing=0.08),
     "poprock": P("rock", "Поп-рок гімн"),
     "rock": P("rock", "Рок", bpm=(118, 136), keys=["E minor", "A minor", "D major", "G major"]),
@@ -270,6 +280,7 @@ PROFILES = {
 }
 
 PRESET_MAP = {
+    "Мелодійний поп-реп": "ua_poprap", "Меланхолійний поп-хаус": "ua_pophouse", "Танцювальний ремікс": "ua_slap", "Інді-поп, нова хвиля": "ua_wave",
     "Український поп-хіт": "ua_pop", "Етно-електроніка": "ethno", "Український реп": "ua_rap", "Поп-рок гімн": "poprock", "Ліричний R&B": "rnb",
     "Інді-фолк": "indie_folk", "Рок": "rock", "Хард-рок": "hardrock", "Інді-рок": "indierock", "Поп-панк": "poppunk", "Метал": "metal", "Світовий поп-хіт": "dance_pop", "Синтвейв 80-х": "synthwave", "Реггетон": "reggaeton", "Афробіти": "afrobeats",
     "K-pop": "kpop", "Клубний хаус": "house", "Тек-хаус": "techhouse", "Мелодик техно": "melodic_techno", "Техно": "techno", "Афро-хаус": "afrohouse",
@@ -280,6 +291,10 @@ PRESET_MAP = {
 }
 
 KEYWORDS = [
+    (("поп-реп", "поп реп", "попреп", "pop rap", "pop-rap", "мелодійний реп", "ліричний реп", "сумний реп", "kavabanga", "кавабанга"), "ua_poprap"),
+    (("поп-хаус", "поп хаус", "pop house", "pop-house", "сумний хаус", "меланхолійний хаус", "ліричний хаус"), "ua_pophouse"),
+    (("ремікс", "remix", "слеп-хаус", "слеп хаус", "slap house", "slap-house", "bass house"), "ua_slap"),
+    (("інді-поп", "інді поп", "indie pop", "нова хвиля", "new wave", "пост-панк", "постпанк", "post-punk", "post punk", "дарквейв", "darkwave", "shmiska", "golubenko"), "ua_wave"),
     (("нейрофанк", "neurofunk", "neuro"), "neuro"), (("ліквід", "liquid"), "liquid"), (("драм-енд-бейс", "драм енд бейс", "драм-н-бейс", "drum and bass", "drum & bass", "dnb", "днб"), "dnb"),
     (("дабстеп", "dubstep"), "dubstep"), (("фьюче", "future bass"), "future_bass"), (("мелодик бас", "melodic bass"), "melodic_bass"), (("брейкбіт", "breakbeat", "breaks"), "breakbeat"),
     (("дрилл", "дріл", "drill"), "drill"), (("фонк", "phonk"), "phonk"), (("кальян",), "lounge_rap"), (("емо", "emo rap"), "emorap"), (("бум-бек", "бумбек", "boom bap", "boombap"), "boombap"),
@@ -340,6 +355,7 @@ VOX, SYNC, SAW = syn("Вокальний синт"), syn("Синк-лід"), syn
 VOICES = {"flute": [FLUTE], "violin": [VIOLIN], "cello": [CELLO], "sax": [SAX], "piano": [PIANO], "guitar": [CLEAN, NYLON, JAZZ], "vox": [VOX],
           "synth": [SYNC, SAW, syn("Синтвейв-лід"), syn("Квадрат-лід")], "bells": [syn("Дзвіночок (FM)"), gm(11, 0, "Vibraphone"), gm(12, 0, "Marimba"), syn("Плак")]}
 LEADS = {
+    "ua_poprap": [VOX, FLUTE, VIOLIN, CLEAN], "ua_pophouse": [VOX, SAX, VIOLIN, SYNC], "ua_slap": [VOX, SYNC, SAW], "ua_wave": [CLEAN, syn("Синтвейв-лід"), VOX],
     "ua_pop": [CLEAN, PIANO, FLUTE, SAW, VOX, VIOLIN], "dance_pop": [CLEAN, SAW, VOX, SAX, FLUTE], "kpop": [SYNC, SAW, VOX], "ballad": [FLUTE, VIOLIN, CELLO, SAX],
     "indie_folk": [FLUTE, VIOLIN, NYLON], "rnb": [FLUTE, JAZZ, SAX, VOX], "lofi": [JAZZ, SAX, FLUTE, PIANO, gm(11, 0, "Vibraphone")], "chillout": [FLUTE, SAX, NYLON],
     "trap": [FLUTE, VOX, syn("Трап-флейта"), PIANO, VIOLIN, syn("Касетний хор")], "ua_rap": [FLUTE, PIANO, VIOLIN, VOX, NYLON], "drill": [PIANO, VIOLIN, syn("Дрилл-стрінги"), VOX],
@@ -359,6 +375,9 @@ for _g, _v in {"ethno": [gm(46, 0, "Harp"), gm(24, 0, "Nylon Guitar"), syn("Ан
                "afrohouse": [gm(12, 0, "Marimba"), gm(4, 0, "Tine Electric Piano"), syn("Хаус-орган")]}.items():
     PROFILES[_g]["alts"]["chords"] = _v
 RIFF_KEYS = {
+    "ua_poprap": [PIANO, NYLON, CLEAN, gm(4, 0, "Tine Electric Piano")],
+    "ua_pophouse": [PIANO, syn("Теплі клавіші"), CLEAN, NYLON],
+    "ua_slap": [syn("Плак"), PIANO, syn("Полісинт 80-х"), NYLON],
     "trap": [PIANO, CLEAN, NYLON, PIANO, gm(4, 0, "Tine Electric Piano")],
     "drill": [PIANO, gm(45, 0, "Pizzicato Strings"), CLEAN, PIANO],
     "emorap": [CLEAN, gm(25, 0, "Steel Guitar"), NYLON, PIANO],
@@ -368,5 +387,5 @@ RIFF_KEYS = {
 }
 for _g, _v in RIFF_KEYS.items():
     PROFILES[_g]["riff"] = True
-    PROFILES[_g]["alts"]["chords"] = copy.deepcopy(_v)
+    PROFILES[_g]["alts"] = {**(PROFILES[_g].get("alts") or {}), "chords": copy.deepcopy(_v)}
     PROFILES[_g]["inst"]["chords"] = copy.deepcopy(_v[0])

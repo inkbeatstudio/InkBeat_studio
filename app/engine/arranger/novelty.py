@@ -20,7 +20,7 @@ def riff_line(spec: dict) -> list | None:
     if not (PR.PROFILES.get(spec.get("genre")) or {}).get("riff") or spec.get("no_riff"):
         return None
     t = next((t for t in spec["tracks"] if t["role"] == "chords"), None)
-    return [n for n in t["notes"] if n["velocity"] >= 65 and n["pitch"] >= 57] if t else None
+    return [n for n in t["notes"] if n["velocity"] >= 65 and n["pitch"] >= 47] if t else None
 
 
 def main_line(spec: dict) -> list:

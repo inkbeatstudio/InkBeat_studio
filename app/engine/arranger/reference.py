@@ -290,7 +290,7 @@ def analyse(pid: str) -> dict:
         for v in full:
             for k, x in v.items():
                 vel.setdefault(k, []).append(x)
-        pats.append([[st, c, int(np.median(vel[(st, c)]))] for st, c in best])
+        pats.append(even_kick([[st, c, int(np.median(vel[(st, c)]))] for st, c in best]))
     chords = []
     for c in b["chords"]:
         if c["label"] == "N" or c.get("root") is None or c["end"] <= s0:
@@ -308,7 +308,53 @@ def analyse(pid: str) -> dict:
     return {"pid": pid, "title": p.get("title") or pid, "bpm": round(float(tm["bpm"]), 2), "bpb": bpb,
             "key": {"tonic": int(key["tonic"]) % 12, "mode": key["mode"] if key["mode"] in ("major", "minor") else "minor"},
             "sections": [{k: s[k] for k in ("kind", "bars", "energy", "roles")} for s in sections], "roles": known,
-            "kinds": dict(kinds), "drums": pats, "beat": beat, "bass": bass, "groove": groove, "levels": levels, "chords": chords, "lines": exact_lines(b["tracks"], s0, float(secs_b[-1]["end"])), "seconds": round(sum(s["bars"] for s in sections) * bpb * per, 1)}
+            "kinds": dict(kinds), "drums": pats, "beat": beat, "bass": bass, "groove": groove, "levels": levels, "chords": chords, "height": _height(b["tracks"]), "lines": exact_lines(b["tracks"], s0, float(secs_b[-1]["end"])), "seconds": round(sum(s["bars"] for s in sections) * bpb * per, 1)}
+
+
+def even_kick(pat: list | None) -> list | None:
+    if not pat:
+        return pat
+    beats = {0, 4, 8, 12}
+    kicks, snares = {st for st, c, _ in pat if c == 36}, {st for st, c, _ in pat if c in (38, 39, 40)}
+    if len(beats & kicks) < 3 or len(beats & snares) < 3 or max(st for st, _, _ in pat) > 15:
+        return pat
+    vel = max(v for st, c, v in pat if c == 36)
+    out = [x for x in pat if not (x[1] in (38, 39, 40) and x[0] in (0, 8))]
+    out += [[st, 36, vel] for st in sorted(beats - kicks)]
+    return sorted(out)
+
+
+def register(ref: dict) -> str | None:
+    mid = ref.get("height")
+    if mid is None:
+        return None
+    if mid < 60.5:
+        return "dark" if ref["key"]["mode"] == "minor" else "low"
+    return "bright" if mid > 74 else None
+
+
+def _height(tracks: list) -> float | None:
+    rows = []
+    for t in tracks:
+        if t.get("is_drums") or t.get("virtual") or t.get("drum_part") or t["kind"] in ("bass", "vocals", "backing", "drums", "percussion"):
+            continue
+        rows += [(int(n[2]), float(n[1])) for n in t["notes"] if int(n[3]) >= 20]
+    if len(rows) < 24:
+        return None
+    rows.sort()
+    half, acc = sum(d for _, d in rows) / 2, 0.0
+    for p, d in rows:
+        acc += d
+        if acc >= half:
+            return float(p)
+    return None
+
+
+def copied(spec: dict, ref: dict) -> int:
+    from . import originality as OR
+
+    old = set(OR.grams([[n[0], n[2]] for n in (ref.get("lines") or {}).get("lead") or []]))
+    return len(old & set(OR.fingerprint(spec)))
 
 
 def _feel(ref: dict) -> dict:
@@ -321,7 +367,7 @@ def _feel(ref: dict) -> dict:
         kicks = {st for st, c, _ in pat if c == 36}
         snares = {st for st, c, _ in pat if c in (38, 39)}
         hats = [st for st, c, _ in pat if c in (42, 46)]
-        four += int({0, 4, 8, 12} <= kicks)
+        four += int(len({0, 4, 8, 12} & kicks) >= 3)
         half += int(snares == {8} or snares == {8, 24})
         rolls += int(len(hats) >= 12)
     n = max(1, n)
@@ -351,7 +397,9 @@ def guess_genres(ref: dict, top: int = 5) -> list[str]:
         if a == "dnb":
             s += 0.5 if bpm > 160 or bpm * 2 > 160 and bpm < 95 else -1.0
         if a == "pop" and kinds.get("vocals"):
-            s += 0.3
+            s += 0.3 - (0.8 * f["four"] if pid != "dance_pop" else 0.0)
+        if pid in ("ua_pophouse", "ua_poprap") and kinds.get("vocals"):
+            s += 0.35
         scores.append((round(s, 3), pid))
     scores.sort(key=lambda x: -x[0])
     return [p for _, p in scores[:top]]

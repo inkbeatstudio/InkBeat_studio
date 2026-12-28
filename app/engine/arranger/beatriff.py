@@ -11,6 +11,7 @@ RHYTHMS = [
 TAILS = [(0, 3, 6), (0, 4, 8), (0, 3, 6, 8), (0, 6, 8), (0, 4, 6, 12), (0, 2, 4, 6), (0, 6)]
 TURNS = [(8, 10, 12, 14), (8, 11, 14), (10, 12, 14), (8, 12)]
 TEXTURES = ("hold", "broken", "dyads")
+ANCHORS = {"": [62, 64, 67, 68, 69, 71], "dark": [57, 59, 60, 62, 63], "low": [53, 55, 57, 59], "bright": [69, 71, 72, 74]}
 BROKEN = [(0, 1, 2, 1), (0, 2, 1, 2), (0, 1, 2, 3), (2, 1, 0, 1)]
 
 
@@ -40,7 +41,7 @@ def _rate(m: list[int]) -> float:
 
 
 class Riff:
-    def __init__(self, seed, plucked: bool, reply_seed=None):
+    def __init__(self, seed, plucked: bool, reply_seed=None, mood=None):
         rng = random.Random(f"{seed}:riff")
         self.r1 = rng.choice(RHYTHMS)
         self.r2 = rng.choice([self.r1, rng.choice(TAILS), rng.choice(TAILS)])
@@ -50,20 +51,21 @@ class Riff:
         self.walk = pool[rng.randrange(4)]
         self.texture = rng.choice(["broken", "broken", "dyads", "hold"] if plucked else ["hold", "hold", "broken", "dyads"])
         self.low = rng.choice(BROKEN)
-        self.anchor = rng.choice([68, 69, 71, 72])
+        self.anchor = rng.choice(ANCHORS.get(mood or "", ANCHORS[""]))
+        self.octave = mood in ("dark", "low") or rng.random() < 0.4
         rng = random.Random(f"{seed if reply_seed is None else reply_seed}:reply")
         self.answer = rng.choice([[(0, 6), (6, 4), (10, 12)], [(4, 4), (8, 8), (18, 10)], [(2, 4), (6, 6), (12, 4), (16, 12)], [(8, 6), (14, 4), (18, 12)]])
         self.reply = _walk(rng, 5)
 
     def line(self, C, t0: int, k: int, sparse: bool, stop: int) -> list:
         steps = [(st, i) for i, st in enumerate(self.r1)] + [(16 + st, len(self.r1) + i) for i, st in enumerate(self.r2)]
-        top = 83
+        top, floor = self.anchor + 13, self.anchor - 8
         if k % 4 == 3:
             steps = [x for x in steps if x[0] < 16 + self.turn[0]] + [(16 + st, len(self.walk) + i) for i, st in enumerate(self.turn)]
         c0 = C.chord(t0)
-        base = T.nearest(self.anchor, _tones(c0), 65, top)
+        base = T.nearest(self.anchor, _tones(c0), self.anchor - 6, top)
         pcs = C.scale
-        ladder = [p for p in range(63, top + 1) if p % 12 in pcs or p % 12 in _tones(c0)]
+        ladder = [p for p in range(floor, top + 1) if p % 12 in pcs or p % 12 in _tones(c0)]
         at0 = min(range(len(ladder)), key=lambda i: abs(ladder[i] - base))
         at0 = max(-min(self.walk), min(len(ladder) - 1 - max(self.walk), at0))
         got = []
@@ -76,9 +78,9 @@ class Riff:
             strong = st % 8 == 0 or i == 0
             tones = _tones(C.chord(at))
             if strong or abs(d) > 4:
-                p = T.nearest(p, tones, 63, top)
+                p = T.nearest(p, tones, floor, top)
             elif min((p - x) % 12 for x in tones) == 1 and st % 4 == 0:
-                p = T.nearest(p, tones, 63, top)
+                p = T.nearest(p, tones, floor, top)
             if sparse and i and st % 4 and (i + k) % 3 == 0:
                 continue
             got.append([at, p, 88 if st % 16 == 0 else 80 if st % 4 == 0 else 72])
@@ -93,7 +95,7 @@ def plucked(ref: dict | None) -> bool:
 def get(C) -> Riff:
     r = getattr(C, "riff", None)
     if r is None:
-        r = C.riff = Riff(getattr(C, "riff_seed", C.spec["seed"]), getattr(C, "riff_plucked", False), getattr(C, "reply_seed", None))
+        r = C.riff = Riff(getattr(C, "riff_seed", C.spec["seed"]), getattr(C, "riff_plucked", False), getattr(C, "reply_seed", None), C.spec.get("mood"))
     return r
 
 
@@ -109,7 +111,12 @@ def _low(C, out: list, R: Riff, t0: int, stop: int, tex: str, full: bool, prev):
         c = C.chord(t)
         end = min(stop, max(c["end_tick"], t + C.bar) if c["end_tick"] <= t else c["end_tick"])
         root = 48 + (c["root"] - 48) % 12
-        vo = T.voice(c["root"], c["quality"], prev, 48, 63, 3)
+        roof = min(63, R.anchor - 7)
+        if roof - 48 >= 9:
+            vo = T.voice(c["root"], c["quality"], prev, 48 if roof > 58 else 45, roof, 3)
+        else:
+            root = 41 + (c["root"] - 41) % 12
+            vo = [root, root + 7]
         prev = vo
         if tex == "hold":
             out.append([t, end - t - 30, root, 58])
@@ -153,7 +160,9 @@ def chords(C, s: dict) -> list:
                 q = T.nearest(p - 8, [x for x in _tones(C.chord(at))], p - 10, p - 3)
                 if q < p - 2:
                     out.append([at, max(C.s16, du - 12), q, v - 14])
-            if big and s.get("index", 1) >= 2 and (at - t0) % (8 * C.s16) == 0 and p + 12 <= 91:
+            if R.octave and (big or kind == "intro") and (at - t0) % (4 * C.s16) == 0 and p - 12 >= 43:
+                out.append([at, max(C.s16, du - 12), p - 12, v - 24])
+            if big and not R.octave and s.get("index", 1) >= 2 and (at - t0) % (8 * C.s16) == 0 and p + 12 <= 91:
                 out.append([at + 6, max(C.s16, du - 12), p + 12, v - 20])
     lim = (s["start_bar"] + s["bars"]) * C.bar
     return [[int(a), int(min(d, lim - a)), int(p), int(v)] for a, d, p, v in out if a < lim and d > 0]

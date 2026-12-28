@@ -276,7 +276,9 @@ def build(text: str, req: dict, stress_table: dict | None = None) -> dict:
     from . import mixplan as MP
     from . import profiles as PR
 
-    prof = PR.get(spec["genre"])
+    from . import mood as MD
+
+    prof = MD.profile(spec["genre"], spec.get("mood"))
     ref = dict(prof["inst"]["lead"])
     mix = dict(MP.ROLE_MIX["lead"])
     spec["tracks"].append({"id": tid, "role": "lead", "name": "Вокальна мелодія", "color": "#ec4899", "instrument_ref": ref,

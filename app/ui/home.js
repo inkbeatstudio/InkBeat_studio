@@ -134,7 +134,7 @@ const HM_MODES = [
   ["studio", "Збалансовано", "10 варіантів, найкращі порівнюються за звуком, далі повна перевірка міксу"],
   ["ultimate", "Найкраще", "24 варіанти, найкращі прослуховуються в повній якості, далі повна перевірка міксу. Якщо встановлено нотний модуль, мелодію й бас також пише він, а програма лишає кращий варіант"],
 ];
-const HM_CHIPS = [["Трап", "Трап", "trap"], ["Поп", "Український поп-хіт", "ua_pop"], ["Лоу-фай", "Лоу-фай хіп-хоп", "lofi"], ["Рок", "Рок", "rock"], ["Хаус", "Клубний хаус", "house"], ["Балада", "ballad", "ballad"], ["Фонк", "Фонк", "phonk"], ["Драм-енд-бейс", "Драм-енд-бейс", "dnb"], ["Оркестр", "Кіно і трейлер", "cinematic"], ["Етно", "Етно-електроніка", "ethno"]];
+const HM_CHIPS = [["Трап", "Трап", "trap"], ["Поп", "Український поп-хіт", "ua_pop"], ["Поп-реп", "Мелодійний поп-реп", "ua_poprap"], ["Поп-хаус", "Меланхолійний поп-хаус", "ua_pophouse"], ["Ремікс", "Танцювальний ремікс", "ua_slap"], ["Інді-поп", "Інді-поп, нова хвиля", "ua_wave"], ["Лоу-фай", "Лоу-фай хіп-хоп", "lofi"], ["Рок", "Рок", "rock"], ["Хаус", "Клубний хаус", "house"], ["Балада", "ballad", "ballad"], ["Фонк", "Фонк", "phonk"], ["Драм-енд-бейс", "Драм-енд-бейс", "dnb"], ["Оркестр", "Кіно і трейлер", "cinematic"], ["Етно", "Етно-електроніка", "ethno"]];
 const HM_IDEAS = ["сумний трап зі скрипкою, 2 хвилини", "спокійний лоу-фай для навчання, фортепіано", "енергійний рок із гітарами, 140 BPM", "романтична балада на фортепіано", "темний фонк, 1 хвилина", "епічна музика для відео про гори", "літній хаус для вечірки", "український поп, весело й швидко"];
 function homeMode() {
   if (HM_MODES.some((x) => x[0] === UIP.arrQuality)) return UIP.arrQuality;
@@ -305,9 +305,10 @@ async function homeFromSong(req, show) {
 }
 async function homeRunArrange(req, url = "/api/arrange/generate") {
   if (HMJ.job) return toast(tr("Композиція вже створюється."), true);
-  const song = req.composer === "song";
+  const like = !!(req.like && typeof homeFromLike === "function" && LIKE.file);
+  const song = !like && req.composer === "song";
   const t0 = performance.now();
-  if (!song && req.composer && typeof coaEnsure === "function" && !(await coaEnsure())) return;
+  if (!song && !like && req.composer && typeof coaEnsure === "function" && !(await coaEnsure())) return;
   const box = $("#hm-run"), bar = box && box.querySelector(".hm-bar i"), txt = $("#hm-run-t");
   const show = (f, t) => {
     prepStep("compose", f, t || "Створюю…");
@@ -317,14 +318,17 @@ async function homeRunArrange(req, url = "/api/arrange/generate") {
     txt.textContent = tr(t || "Створюю…");
   };
   const mode = req.quality || "studio";
-  prepOpen({ name: req.title || "", eta: !song && url === "/api/arrange/generate" ? (UIP.hmTime || {})[mode] || 0 : 0, stages: song ? PREP_STAGES.map((x) => x[0] === "compose" ? [x[0], x[1], 300] : x) : PREP_STAGES,
-    stop: () => { if (HMJ.job && HMJ.job !== "song") api.post(`/api/process/${HMJ.job}/cancel`, {}).catch(() => {}); } });
+  prepOpen({ name: req.title || "", eta: !song && !like && url === "/api/arrange/generate" ? (UIP.hmTime || {})[mode] || 0 : 0, stages: song || like ? PREP_STAGES.map((x) => x[0] === "compose" ? [x[0], x[1], 300] : x) : PREP_STAGES,
+    stop: () => { HMJ.stop = true; if (HMJ.job && HMJ.job !== "song" && HMJ.job !== "like") api.post(`/api/process/${HMJ.job}/cancel`, {}).catch(() => {}); } });
   HMJ.stop = false;
   show(0.02, "Створюю композицію…");
   $$("[data-k='inst-go'],[data-k='surprise']").forEach((b) => b.disabled = true);
   try {
     let p;
-    if (song) {
+    if (like) {
+      HMJ.job = "like";
+      p = await homeFromLike(req, show);
+    } else if (song) {
       HMJ.job = "song";
       p = await homeFromSong(req, show);
     } else {
@@ -352,6 +356,7 @@ async function homeRunArrange(req, url = "/api/arrange/generate") {
       HMJ.last = { req, pid: p.pid, title: p.title, info: p, prev: prev && prev.req === req ? prev.pid : null };
       ARP.vox = !!(req.vox || (!req.pid && (UIP.hmInst || {}).vox));
       await arrOpen(p.pid, null, null, p.title);
+      if (like) await likeTone();
       const miss = (p.fallbacks || []).filter((x) => /не завантажено|не вдалося підготувати/.test(x));
       if (miss.length) toast(miss.map(tr).join(" "), true);
       if (p.originality && p.originality.matches) toast(tr("У мелодії є фрагмент, схожий на відому пісню. Змініть кілька нот або створіть інший варіант."), true);
@@ -363,7 +368,7 @@ async function homeRunArrange(req, url = "/api/arrange/generate") {
       return;
     }
     await finish();
-    if (!song && url === "/api/arrange/generate") {
+    if (!song && !like && url === "/api/arrange/generate") {
       const k = mode, sec = (performance.now() - t0) / 1000, was = (UIP.hmTime || {})[k];
       UIP.hmTime = { ...(UIP.hmTime || {}), [k]: Math.round(was ? 0.5 * was + 0.5 * sec : sec) };
       saveUI();
@@ -648,7 +653,7 @@ function homeBuild() {
       return homeRenderRecent();
     }
     if (k === "surprise") return homeRunArrange({ surprise: true, prompt: "", preset: null, seconds: (UIP.hmInst || {}).dur || 120, quality: homeMode(), variants: 1, sound: "best", taste: true, history: true });
-    if (k === "inst-go") return homeRunArrange(homeInstReq());
+    if (k === "inst-go") return homeRunArrange({ ...homeInstReq(), like: typeof LIKE !== "undefined" && !!LIKE.file });
     if (k === "inst-stop") {
       if (HMJ.job) api.post(`/api/process/${HMJ.job}/cancel`, {}).catch(() => {});
       return;
