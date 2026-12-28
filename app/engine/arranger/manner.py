@@ -77,7 +77,20 @@ def of_lead(lead: list, sections: list, key: dict, bpb: int = 4) -> dict | None:
         last = deg
     step.setdefault("s", {"0": 1})
     f = _features(rows, _spans(sections))
-    return {"half": half, "ioi": ioi, "step": step, "n": len(rows), "feat": f} if f else None
+    return {"half": half, "ioi": ioi, "step": step, "n": len(rows), "feat": f, "ctrls": controls(rows, tonic=int(key["tonic"]))} if f else None
+
+
+def controls(rows: list, tonic: int = 0, bars: int = 8) -> list:
+    from . import tunemodel as TM
+
+    got: dict = {}
+    last = max(r[0] for r in rows) // 16
+    for b0 in range(0, max(1, last - bars + 2), 4):
+        w = [(r[0] - b0 * 16, r[1], int(r[2])) for r in rows if b0 * 16 <= r[0] < (b0 + bars) * 16]
+        if len(w) >= 10 and len({x[0] // 16 for x in w}) >= bars * 3 // 4:
+            k = tuple(TM.bins(w))
+            got[k] = got.get(k, 0) + 1
+    return [[n, list(k)] for k, n in sorted(got.items(), key=lambda kv: (-kv[1], kv[0]))]
 
 
 def _norm(t: dict) -> dict:

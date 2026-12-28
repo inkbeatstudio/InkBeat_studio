@@ -68,7 +68,7 @@
 - Риф: `arranger/beatriff.py`, жанри з `riff` у `profiles.py` (`RIFF_KEYS`). Головна лінія таких пісень — верхні ноти партії `chords` (`novelty.main_line`), а `lead` лише відповідає в приспіві. З перенесеною мелодією (`exact`) риф вимикається (`no_riff`).
 - Звуки за піснею модуля: `arranger/soundmatch.py` порівнює удари зі стему з наборами й добирає інструменти за типом доріжок. Перевірено на зібраному тестовому стемі, на справжньому результаті модуля не перевірено.
 - Вокал: `app/ui/vocmix.js` (`vmListen`, `vmChain`, `vmExtras`). Дабли й відлуння — копії доріжки з полем `auto`, повторний запуск їх замінює. Перевірено на синтезованому голосі (відхилення від нот: медіана 21 → 9 центів), на живому записі не перевірено.
-- Збіги: `arranger/originality.py`, покажчик `app/engine/data/melody_index.bin` будує `tools/build_melody_index.py` (лише POP909, зберігаються хеші фрагментів із 9 нот).
+- Збіги: `arranger/originality.py`, покажчик `app/engine/data/melody_index.bin` будує `tools/build_melody_index.py` (POP909 і Lakh, зберігаються хеші фрагментів із 9 нот).
 
 - Спільна база мелодій: сервер `server/registry.py` (SQLite, TLS із власним сертифікатом, порт 8790), встановлення `server/install.sh` друкує код `INKBEAT:…`; розкодований base64 треба записати в `app/engine/data/registry.json`. Клієнт — `arranger/registry.py`: черга в `~/.inkbeat/registry.json`, перевірка кандидатів у `generate_best`, пізній збіг показує `app/ui/registry.js`. Збіг — від 3 спільних фрагментів з однією чужою піснею. У збірку `server/` не входить.
 
@@ -84,6 +84,10 @@
 - `arranger/tone.py` повторює `thirdOctave` і таблицю `ARG_REF` з `arranger.js`; збіг перевіряє `tests/test_style_ideas.py`.
 - Спів за текстом: `app/ui/singit.js`, `/arrange/vocal` з `takes`, `arranger/singing.py` (`lay` — текст по частинах, `rate` — оцінка спроби). Перевірено з підставним модулем; справжній голос не перевірено.
 - Жанри `ua_poprap`, `ua_pophouse`, `ua_slap`, `ua_wave` складено за загальними ознаками стилю. Названі власником пісні не прослухано: доступу до їхнього звуку не було.
+- Мелодії з 3.0.0: `arranger/tunemodel.py` (мережа на numpy, ваги `tune_model.npz`), `arranger/tunes.py` (фрази, рифи, відповіді), `arranger/tunecritic.py` (суддя). Навчання: `tools/tune_data.py`, `tools/tune_train.py --export`, `tools/tune_genres.py`, `tools/build_tune_styles.py`, `tools/build_tune_critic.py`. Низька температура робила мелодії одноманітними: не зменшувати її без `tools/tune_blind_test.py`.
+- Сліпий тест мелодій (0,5 — не відрізнити від справжніх, 1 — видно завжди): рушій 2.9.0 — 0,94 поп і 0,99 інші, 3.0.0 — `docs/benchmark/tune_blind_3.0.0.json`.
+- Впізнавання пісень: `arranger/genreid.py` (24 родини жанрів, `tools/build_genre_ear.py`), `arranger/passport.py`, `learn.move`, вікно `app/ui/songcard.js`. На відкладених виконавцях FMA точна родина 41 %, серед перших трьох 68 %.
+- Наставник: `/v1/know/teach` за ключем `teacher.key` поруч із базою сервера, вага 3, поріг 3 пісні.
 
 ## Відомі прогалини
 - Спільну базу мелодій підключено (сервер власника, порт 8790; у фаєрволі HestiaCP правило «INKBEAT»). З середовища розробки сервер недоступний, обмін справжньої програми з ним не перевірено. Якщо сервер чи сертифікат зміниться, потрібен новий код `INKBEAT:` і новий випуск.

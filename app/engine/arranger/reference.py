@@ -375,6 +375,10 @@ def _feel(ref: dict) -> dict:
 
 
 def guess_genres(ref: dict, top: int = 5) -> list[str]:
+    return [p for _, p in score_genres(ref)[:top]]
+
+
+def score_genres(ref: dict) -> list[tuple[float, str]]:
     bpm = float(ref["bpm"])
     f = _feel(ref)
     kinds = ref.get("kinds") or {}
@@ -402,7 +406,7 @@ def guess_genres(ref: dict, top: int = 5) -> list[str]:
             s += 0.35
         scores.append((round(s, 3), pid))
     scores.sort(key=lambda x: -x[0])
-    return [p for _, p in scores[:top]]
+    return scores
 
 
 def request(ref: dict, genre: str | None = None, seed: int | None = None, keep_chords: bool = True, keep_drums: bool = True,

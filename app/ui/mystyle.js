@@ -77,7 +77,8 @@ async function mysSources(m) {
       <div class="ln-sub">${l.name ? `<b data-notr>${escapeHtml(l.name)}</b> <span class="small">${l.genres.map((g) => `${escapeHtml(tr(g.name))} ${Math.round(g.share * 100)}%`).join(", ")}</span> <button class="btn ghost sm" id="src-lb-off">${escapeHtml(tr("Від'єднати"))}</button>` : `<input id="src-lb" maxlength="64" placeholder="${escapeHtml(tr("Ім'я користувача ListenBrainz"))}"><button class="btn ghost sm" id="src-lb-on">${escapeHtml(tr("Підключити"))}</button>`}</div>
       ${c.ready ? `<h4>${escapeHtml(tr("Спільні знання"))}</h4>
       <label class="chk"><input type="checkbox" id="src-share" ${c.on ? "checked" : ""}> ${escapeHtml(tr("Обмінюватися вивченим з іншими користувачами"))}</label>
-      <p class="muted small">${escapeHtml(tr("На сервер ідуть лише числа: як часто трапляються ритми й кроки мелодії, темп і жанр. Звук, ноти підряд, назви пісень і ваше ім'я не надсилаються. У відповідь ви отримуєте знання, зібрані щонайменше від трьох людей."))}</p>
+      <p class="muted small">${escapeHtml(tr("На сервер ідуть лише числа: як часто трапляються ритми, послідовності акордів і кроки мелодії, баланс звуку, темп і жанр. Звук, ноти підряд, назви пісень і ваше ім'я не надсилаються. У відповідь ви отримуєте знання, зібрані щонайменше від трьох людей або від наставника програми."))}</p>
+      <div class="ln-sub">${c.teacher ? `<b>${escapeHtml(tr("Режим наставника ввімкнено"))}</b> <span class="muted small">${escapeHtml(tr("Ваші пісні вчать програму в усіх користувачів. Для жанру досить трьох."))}</span> <button class="btn ghost sm" id="src-t-off">${escapeHtml(tr("Вимкнути"))}</button>` : `<details><summary class="small">${escapeHtml(tr("У мене є ключ наставника"))}</summary><div class="ln-sub"><input id="src-key" type="password" autocomplete="off" placeholder="${escapeHtml(tr("Ключ із сервера"))}"><button class="btn ghost sm" id="src-t-on">${escapeHtml(tr("Увімкнути"))}</button></div></details>`}</div>
       <p class="small">${escapeHtml(know)} ${c.on ? `<button class="btn ghost sm" id="src-forget">${escapeHtml(tr("Видалити мої знання із сервера"))}</button>` : ""}</p>` : ""}`;
     const on = (id, f) => { const e = $(id, box); if (e) e.onclick = f; };
     $("#src-watch", box).onchange = async (e) => {
@@ -88,6 +89,8 @@ async function mysSources(m) {
     on("#src-set", () => act({ folder: $("#src-path", box).value.trim(), watch: !!$("#src-path", box).value.trim() }));
     on("#src-lb-on", () => { const v = $("#src-lb", box).value.trim(); if (v) act({ listens: v }); });
     on("#src-lb-off", () => act({ listens: "" }));
+    on("#src-t-on", () => { const v = $("#src-key", box).value.trim(); if (v) act({ teacher: v }); });
+    on("#src-t-off", () => act({ teacher: "" }));
     on("#src-forget", () => act({ forget: true }));
     if ($("#src-share", box)) $("#src-share", box).onchange = (e) => act({ share: e.target.checked });
   };

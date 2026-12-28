@@ -27,7 +27,7 @@ def load() -> dict:
         d = d if isinstance(d, dict) else {}
     except Exception:
         d = {}
-    return {"on": d.get("on") is True, "sent": dict(d.get("sent") or {}), "at": float(d.get("at") or 0), "genres": dict(d.get("genres") or {})}
+    return {"on": d.get("on") is True, "sent": dict(d.get("sent") or {}), "drop": list(d.get("drop") or []), "at": float(d.get("at") or 0), "teacher": d.get("teacher") is True, "genres": dict(d.get("genres") or {})}
 
 
 def _save(d: dict) -> None:
@@ -45,6 +45,10 @@ def pack(genre: str, song: dict) -> dict | None:
     out = {"genre": genre, "bpm": round(float(song["bpm"])), "minor": int((song.get("key") or {}).get("mode") == "minor"), "feat": m["feat"]}
     for part in ("half", "ioi", "step"):
         out[part] = {a: {b: int(v) for b, v in r.items()} for a, r in m[part].items()}
+    out["ctrls"] = [[int(n), list(k)] for n, k in m.get("ctrls") or []][:200]
+    out["loops"] = song.get("cycles") or []
+    if song.get("ear"):
+        out["ear"] = [round(float(x), 3) for x in song["ear"]]
     return out
 
 
@@ -62,6 +66,12 @@ def sync(force: bool = False) -> dict:
             state = RG._load()
             RG._save(state)
         me = state["id"]
+        if d["drop"]:
+            _post("/v1/know/drop", {"id": me, "uids": d["drop"][:200]})
+            with _LOCK:
+                d = load()
+                d["drop"] = d["drop"][200:]
+                _save(d)
         todo = [(k, g, s) for g, songs in LN.load()["genres"].items() for k, s in songs.items() if k not in d["sent"]]
         items = [(k, {"uid": secrets.token_hex(16), **x}) for k, g, s in todo for x in [pack(g, s)] if x]
         for i in range(0, len(items), BATCH):
@@ -74,10 +84,11 @@ def sync(force: bool = False) -> dict:
             if len(saved) < len(part):
                 break
         if force or time.time() - d["at"] > FRESH:
-            got = _post("/v1/know/model", {"id": me})["genres"]
+            ans = _post("/v1/know/model", {"id": me})
+            got = ans["genres"]
             with _LOCK:
                 d = load()
-                d.update(at=time.time(), genres={str(k): v for k, v in got.items() if isinstance(v, dict) and v.get("step")})
+                d.update(at=time.time(), teacher=ans.get("teacher") is True, genres={str(k): v for k, v in got.items() if isinstance(v, dict) and v.get("step")})
                 _save(d)
         _NET.update(old=False, error=False)
     except Exception as e:
@@ -107,6 +118,38 @@ def set_on(on: bool) -> dict:
     return status()
 
 
+def teach(key: str) -> dict:
+    with RG._LOCK:
+        state = RG._load()
+        RG._save(state)
+    key = str(key or "").strip()
+    try:
+        got = _post("/v1/know/teach", {"id": state["id"], "key": key} if key else {"id": state["id"], "off": True})
+    except Exception as e:
+        code = getattr(e, "code", None)
+        raise ValueError("Ключ не підходить. Скопіюйте його із сервера ще раз." if code == 403 else "Сервер ще не оновлено для режиму наставника." if code == 404 else "Немає зв'язку зі спільною базою. Спробуйте пізніше.") from None
+    with _LOCK:
+        d = load()
+        d.update(on=True if key else d["on"], teacher=bool(got.get("teacher")))
+        _save(d)
+    sync_soon(True)
+    return status()
+
+
+def ears() -> dict:
+    d = load()
+    return {g: v["ear"] for g, v in d["genres"].items() if v.get("ear")} if d["on"] else {}
+
+
+def resend(pids: list) -> None:
+    with _LOCK:
+        d = load()
+        old = [d["sent"].pop(p) for p in pids if p in d["sent"]]
+        d["drop"] = d["drop"] + old
+        _save(d)
+    sync_soon()
+
+
 def lost() -> None:
     with _LOCK:
         d = load()
@@ -120,7 +163,7 @@ def forget() -> None:
     _post("/v1/know/forget", {"id": me})
     with _LOCK:
         d = load()
-        d.update(on=False, sent={}, genres={}, at=0)
+        d.update(on=False, teacher=False, drop=[], sent={}, genres={}, at=0)
         _save(d)
 
 
@@ -128,4 +171,4 @@ def status() -> dict:
     d = load()
     if d["on"] and not _BUSY.locked() and time.monotonic() - _NET["tried"] > 600:
         sync_soon()
-    return {"ready": bool(RG.config()), "on": d["on"], "sent": len(d["sent"]), "genres": len(d["genres"]), "songs": sum(int(g.get("songs") or 0) for g in d["genres"].values()), "old": _NET["old"], "error": _NET["error"]}
+    return {"ready": bool(RG.config()), "on": d["on"], "teacher": d["teacher"], "sent": len(d["sent"]), "genres": len(d["genres"]), "songs": sum(int(g.get("songs") or 0) for g in d["genres"].values()), "old": _NET["old"], "error": _NET["error"]}

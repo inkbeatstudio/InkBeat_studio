@@ -1,3 +1,4 @@
+import pickle
 import re
 import sys
 from pathlib import Path
@@ -25,6 +26,13 @@ def read(path, want):
 def main():
     values, songs = set(), 0
     for arg in sys.argv[1:]:
+        if arg.endswith(".pkl"):
+            for s in pickle.load(open(arg, "rb")):
+                g = O.grams([[a / 4, p + s["tonic"]] for a, _, p in s["mel"]])
+                if g:
+                    songs += 1
+                    values.update(g)
+            continue
         folder, _, want = arg.partition("=")
         for f in sorted(Path(folder).rglob("*.mid")):
             if re.search(r"versions", str(f)):

@@ -5,8 +5,10 @@ import random
 from . import genremodel as GM
 from . import popmodel as PM
 from . import theory as T
+from . import tunemodel as TM
 from .profiles import PROG
 
+LOOPS, LOOPS_COLOUR = 0.8, 0.45
 SECTION_PROG = {"intro": 0, "verse": 0, "prechorus": 2, "build": 2, "chorus": 1, "postchorus": 1, "drop": 1, "breakdown": 2, "bridge": 3, "outro": 0}
 
 
@@ -65,14 +67,16 @@ def choose_progressions(profile: dict, mode: str, rng: random.Random, learned: d
     return picks
 
 
-def build_chords(sections: list[dict], profile: dict, tonic: int, mode: str, bpb: int, ppq: int, rng: random.Random, locked: list | None = None, genre: str = "", seed: int = 0, bpm: float = 0) -> list[dict]:
+def build_chords(sections: list[dict], profile: dict, tonic: int, mode: str, bpb: int, ppq: int, rng: random.Random, locked: list | None = None, genre: str = "", seed: int = 0, bpm: float = 0, cycles: list | None = None) -> list[dict]:
     if locked:
         return [dict(c) for c in locked]
     learned = GM.progressions(genre, mode, seed, str(profile.get("bass")), bpb == 4) if genre else None
+    if genre and bpb == 4 and random.Random(f"{seed}:loops").random() < (LOOPS_COLOUR if learned and genre in TM.COLOURED else LOOPS):
+        learned = TM.loops(genre, mode, seed, cycles) or learned
     picks = choose_progressions(profile, mode, rng, learned)
     hr = max(1, int(profile.get("hr") or 1))
-    if learned and bpm < 150:
-        hr = 1
+    if learned:
+        hr = 2 if bpm >= 150 and profile.get("arch") != "rock" or bpm >= 116 and profile.get("drums") in ("trap", "drill", "dnb", "dubstep", "phonk") else 1
     bar = bpb * ppq
     out = []
     for s in sections:

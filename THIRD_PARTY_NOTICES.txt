@@ -628,7 +628,19 @@ Used for: four-bar chord progressions written as scale degrees and found in seve
 PDMX: A Large-Scale Public Domain MusicXML Dataset
 Source: https://zenodo.org/records/15571083
 License: Creative Commons Attribution 4.0 International (CC BY 4.0); the scores are marked by their uploaders as public domain or CC0, and files with a license conflict are not used.
-Used for: probabilities of melodic rhythms and steps by genre, two-bar bass patterns stored as intervals from the chord root, and two-bar metal drum patterns.
+Used for: probabilities of melodic rhythms and steps by genre, two-bar bass patterns stored as intervals from the chord root, two-bar metal drum patterns, and training of the melody network and its critic (app/engine/data/tune_model.npz, tune_critic.npz) together with POP909.
+
+Lakh Pianoroll Dataset (cleansed)
+Source: https://zenodo.org/records/5646574
+H.-W. Dong, W.-Y. Hsiao, L.-C. Yang, Y.-H. Yang, "MuseGAN", AAAI 2018; based on the Lakh MIDI Dataset by C. Raffel
+License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+Used for: statistics by genre only (app/engine/data/tune_styles.json): density, range and repetition of melodies, and chord loops found in at least three songs. Short one-way hashes of melody fragments are used to reject accidental matches. No melodies are included.
+
+FMA: A Dataset for Music Analysis (metadata)
+Source: https://github.com/mdeff/fma
+M. Defferrard, K. Benzi, P. Vandergheynst, X. Bresson, "FMA: A Dataset for Music Analysis", ISMIR 2017
+License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+Used for: training of the genre recogniser (app/engine/data/genre_ear.npz) on the published numeric features. No audio is included.
 
 GuitarSet
 Source: https://zenodo.org/records/3371780

@@ -145,14 +145,17 @@ def chords(C, s: dict) -> list:
     kind = s["kind"]
     big = kind in ("chorus", "drop", "postchorus")
     calm = kind in ("intro", "outro", "breakdown", "bridge")
+    from . import tunes as TU
+
+    song = TU.riff(C, s, R.anchor - 8, R.anchor + 13, R.anchor + 2, getattr(C, "riff_seed", C.spec["seed"])) if TU.on(C, "riff") else None
     for k, t0, stop in _cells(C, s):
         rest = kind == "verse" and s["bars"] >= 8 and k % 4 == 3 and s.get("index", 1) % 2 == 0
         if not (kind == "intro" and k == 0 and s["bars"] >= 4):
             prev = _low(C, out, R, t0, stop, R.texture if not calm else "hold" if R.texture == "hold" else "broken", big, prev)
-        line = R.line(C, t0, k, sparse=kind == "verse", stop=stop)
+        line = R.line(C, t0, k, sparse=kind == "verse", stop=stop) if song is None else [n for n in song if t0 <= n[0] < stop]
         if rest:
             line = [n for n in line if n[0] < t0 + C.bar]
-        for i, (at, p, v) in enumerate(line):
+        for i, (at, p, v, *_) in enumerate(line):
             nx = line[i + 1][0] if i + 1 < len(line) else min(stop, at + C.s16 * 8)
             du = min(nx - at, C.s16 * 8) + (C.s16 if R.texture == "broken" else 0)
             out.append([at, max(C.s16, du - 12), p, v + (4 if big else 0)])
@@ -168,10 +171,14 @@ def chords(C, s: dict) -> list:
     return [[int(a), int(min(d, lim - a)), int(p), int(v)] for a, d, p, v in out if a < lim and d > 0]
 
 
-def answer(C, s: dict, lo: int, hi: int) -> list:
+def answer(C, s: dict, lo: int, hi: int, line: list | None = None) -> list:
+    from . import tunes as TU
+
     R = get(C)
     out = []
     full = s["kind"] in ("chorus", "drop", "postchorus")
+    if full and TU.on(C, "reply"):
+        return TU.reply(C, s, lo, hi, line or [])
     for k, t0, stop in _cells(C, s):
         if not full and k % 2 == 0:
             continue

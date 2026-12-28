@@ -26,9 +26,8 @@ def curve(y: np.ndarray, sr: int) -> list[float] | None:
     return [round(v - mean, 2) for v in out]
 
 
-def of_project(pid: str) -> dict | None:
+def mix_of(pid: str):
     from ..project import load_audio, load_project, workspace
-    from .audio_score import loudness
 
     d = workspace() / pid
     mix, sr = None, 44100
@@ -45,6 +44,16 @@ def of_project(pid: str) -> dict | None:
             mix = mix[:, :n] + y[:, :n]
     if mix is None or sr < 40000:
         return None
+    return mix, sr
+
+
+def of_project(pid: str) -> dict | None:
+    from .audio_score import loudness
+
+    got = mix_of(pid)
+    if got is None:
+        return None
+    mix, sr = got
     win = min(mix.shape[1], 24 * sr)
     e = np.add.reduceat((mix ** 2).sum(0), np.arange(0, mix.shape[1], sr))
     k = max(1, win // sr)

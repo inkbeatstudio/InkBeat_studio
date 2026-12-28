@@ -29,9 +29,12 @@
    2.5. Спільні знання — той самий сервер, типово вимкнено. Якщо ви самі ввімкнете
         обмін у вікні «Мій стиль», для кожної вивченої пісні надсилаються жанр, темп,
         лад і лічильники: як часто трапляються ритмічні малюнки, тривалості й кроки
-        мелодії. Звук, послідовність нот, назви й виконавці не надсилаються. Іншим
-        людям сервер віддає лише середні значення, зібрані щонайменше від трьох
-        учасників. Вимкнути обмін і видалити свої дані можна в тому ж вікні.
+        мелодії, до чотирьох послідовностей із восьми акордів у ступенях, загальні
+        ознаки мелодій (густота, діапазон, повтори) і 24 числа, що описують характер
+        звучання. Звук, послідовність нот, назви й виконавці не надсилаються. Іншим
+        людям сервер віддає лише зведені значення, зібрані щонайменше від трьох
+        учасників або від наставника — власника сервера, який має його ключ.
+        Вимкнути обмін і видалити свої дані можна в тому ж вікні.
    2.6. ListenBrainz (listenbrainz.org) — лише якщо ви впишете своє ім'я користувача.
         Програма читає відкриту статистику жанрів цього користувача раз на тиждень.
    Ці сервіси можуть бачити вашу IP-адресу, як і під час звичайного відвідування
@@ -99,8 +102,11 @@ Version of 28 December 2026. Contact: inkbeat.mail@gmail.com
    2.5. Shared knowledge — the same server, off by default. If you turn the exchange
         on in the My style window, for each learned song the application sends its
         genre, tempo, mode and counters: how often rhythm patterns, note lengths and
-        melodic steps occur. Audio, note sequences, titles and artists are not sent.
-        Other people receive only averages gathered from at least three participants.
+        melodic steps occur, up to four loops of eight chords as scale degrees, general
+        melody traits (density, range, repetition) and 24 numbers describing the
+        character of the sound. Audio, note sequences, titles and artists are not sent.
+        Other people receive only combined values gathered from at least three
+        participants or from the mentor, the server owner who holds its key.
         You can turn it off and delete your data in the same window.
    2.6. ListenBrainz (listenbrainz.org) — only if you enter your user name. The
         application reads that user's public genre statistics once a week.

@@ -1,5 +1,6 @@
 import argparse
 import hashlib
+import hmac
 import json
 import re
 import sqlite3
@@ -27,6 +28,11 @@ OWNERS = 3
 SONGS = 8
 MODEL_AGE = 900.0
 FEATS = {"verse": (0, 32), "chorus": (0, 32), "range": (0, 60), "off": (0, 1), "long": (0, 1), "rest": (0, 1), "center": (24, 108)}
+TEACH_DAY = 3000
+TEACH_OWNER = 20_000
+TEACH_SONGS = 3
+EAR = 24
+CTRL = (8, 5, 4, 5, 4, 4)
 TABLES = {"half": (0, 255, 0, 255), "ioi": (1, 64, 1, 64), "step": (-7, 7, -7, 7)}
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS song(id INTEGER PRIMARY KEY, uid TEXT UNIQUE NOT NULL, owner TEXT NOT NULL, day INTEGER NOT NULL);
@@ -34,6 +40,7 @@ CREATE INDEX IF NOT EXISTS song_owner ON song(owner, day);
 CREATE TABLE IF NOT EXISTS gram(h INTEGER NOT NULL, song INTEGER NOT NULL, PRIMARY KEY(h, song)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS gram_song ON gram(song);
 CREATE TABLE IF NOT EXISTS know(uid TEXT PRIMARY KEY, owner TEXT NOT NULL, day INTEGER NOT NULL, genre TEXT NOT NULL, data TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS teacher(owner TEXT PRIMARY KEY, since INTEGER NOT NULL) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS know_owner ON know(owner, day);
 CREATE INDEX IF NOT EXISTS know_genre ON know(genre);
 """
@@ -49,6 +56,7 @@ class Store:
     def __init__(self, path):
         self.lock = threading.Lock()
         self.model_lock = threading.Lock()
+        self.key = ""
         self.cache = None
         self.db = sqlite3.connect(str(path), check_same_thread=False, timeout=20)
         self.db.execute("PRAGMA journal_mode=WAL")
@@ -98,20 +106,37 @@ class Store:
                 raise
         return out
 
+    def teach(self, owner, on=True):
+        with self.lock:
+            if on:
+                self.db.execute("INSERT OR IGNORE INTO teacher(owner, since) VALUES(?, ?)", (owner, int(time.time())))
+            else:
+                self.db.execute("DELETE FROM teacher WHERE owner = ?", (owner,))
+            self.db.commit()
+        self.cache = None
+
+    def teachers(self):
+        with self.lock:
+            return {o for (o,) in self.db.execute("SELECT owner FROM teacher")}
+
     def learn(self, owner, items):
         day = int(time.time() // 86400)
         saved = []
+        lead = owner in self.teachers()
+        per_day, per_owner = (TEACH_DAY, TEACH_OWNER) if lead else (KNOW_DAY, KNOW_OWNER)
         with self.lock:
             today = self.db.execute("SELECT count(*) FROM know WHERE owner = ? AND day = ?", (owner, day)).fetchone()[0]
             mine = self.db.execute("SELECT count(*) FROM know WHERE owner = ?", (owner,)).fetchone()[0]
             every = self.db.execute("SELECT count(*) FROM know").fetchone()[0]
             for uid, genre, data in items:
-                if today >= KNOW_DAY or mine >= KNOW_OWNER or every >= KNOW_TOTAL:
+                if today >= per_day or mine >= per_owner or every >= KNOW_TOTAL:
                     break
                 n = self.db.execute("INSERT OR IGNORE INTO know(uid, owner, day, genre, data) VALUES(?, ?, ?, ?, ?)", (uid, owner, day, genre, json.dumps(data, separators=(",", ":")))).rowcount
                 today, mine, every = today + n, mine + n, every + n
                 saved.append(uid)
             self.db.commit()
+        if lead:
+            self.cache = None
         return saved
 
     def model(self):
@@ -121,8 +146,9 @@ class Store:
             return self.cache[1]
 
     def _model(self):
+        lead = self.teachers()
         with self.lock:
-            genres = [g for (g,) in self.db.execute("SELECT genre FROM know GROUP BY genre HAVING count(DISTINCT owner) >= ? AND count(*) >= ?", (OWNERS, SONGS))]
+            genres = [g for (g,) in self.db.execute("SELECT DISTINCT genre FROM know")]
         out = {}
         for g in genres:
             with self.lock:
@@ -130,13 +156,19 @@ class Store:
             people = {}
             for owner, data in rows:
                 people.setdefault(owner, []).append(json.loads(data))
-            if len(people) >= OWNERS:
-                out[g] = combine(people)
+            taught = {o: v for o, v in people.items() if o in lead}
+            total = sum(map(len, people.values()))
+            if len(people) >= OWNERS and total >= SONGS or sum(map(len, taught.values())) >= TEACH_SONGS:
+                out[g] = combine(people if len(people) >= OWNERS and total >= SONGS else taught, lead)
         return out
 
-    def unlearn(self, owner):
+    def unlearn(self, owner, uids=None):
         with self.lock:
-            n = self.db.execute("DELETE FROM know WHERE owner = ?", (owner,)).rowcount
+            if uids is None:
+                n = self.db.execute("DELETE FROM know WHERE owner = ?", (owner,)).rowcount
+                self.db.execute("DELETE FROM teacher WHERE owner = ?", (owner,))
+            else:
+                n = sum(self.db.execute("DELETE FROM know WHERE owner = ? AND uid = ?", (owner, u)).rowcount for u in uids)
             self.db.commit()
         self.cache = None
         return n
@@ -151,7 +183,9 @@ class Store:
         return n
 
 
-def combine(people):
+def combine(people, lead=()):
+    heavy = {o: 3.0 if o in lead else 1.0 for o in people}
+    mass = sum(heavy.values())
     out = {"songs": sum(len(v) for v in people.values()), "people": len(people)}
     for part in TABLES:
         acc, who = {}, {}
@@ -161,11 +195,11 @@ def combine(people):
                 for a, row in s[part].items():
                     for b, v in row.items():
                         k = (a, b)
-                        acc[k] = acc.get(k, 0.0) + v / total / len(songs) / len(people)
+                        acc[k] = acc.get(k, 0.0) + v / total / len(songs) * heavy[owner] / mass
                         who.setdefault(k, set()).add(owner)
         table = {}
         for (a, b), v in sorted(acc.items(), key=lambda kv: -kv[1])[:900]:
-            if len(who[(a, b)]) >= 2:
+            if len(who[(a, b)]) >= 2 or who[(a, b)] & set(lead):
                 table.setdefault(a, {})[b] = round(v * 1000, 4)
         table.setdefault("s", {"0": 1.0} if part != "ioi" else {"4": 1.0})
         out[part] = table
@@ -173,10 +207,24 @@ def combine(people):
     feat = {}
     for k in FEATS:
         x = mid(lambda s: s["feat"].get(k))
-        if len(x) >= OWNERS:
+        if len(x) >= OWNERS or set(people) & set(lead):
             feat[k] = round(statistics.median(x), 3)
     out["feat"] = feat
     out["bpm"] = round(statistics.median(mid(lambda s: s["bpm"])))
+    for part, most in (("ctrls", 120), ("loops", 160)):
+        acc, who = {}, {}
+        for owner, songs in people.items():
+            for s in songs:
+                rows = s.get(part) or []
+                for w, k in rows:
+                    t = json.dumps(k)
+                    acc[t] = acc.get(t, 0.0) + (w / max(1, sum(r[0] for r in rows)) if part == "ctrls" else 1.0) * heavy[owner]
+                    who.setdefault(t, set()).add(owner)
+        keep = [t for t in acc if len(who[t]) >= 2 or who[t] & set(lead)]
+        out[part] = [[round(acc[t], 4), json.loads(t)] for t in sorted(keep, key=lambda t: (-acc[t], t))[:most]]
+    ears = [[statistics.fmean(c) for c in zip(*[s["ear"] for s in songs if s.get("ear")])] for songs in people.values() if any(s.get("ear") for s in songs)]
+    if len(ears) >= OWNERS or ears and set(people) & set(lead):
+        out["ear"] = [round(statistics.fmean(c), 3) for c in zip(*ears)]
     return out
 
 
@@ -243,6 +291,31 @@ def _know(x):
                 raise Bad(400, part)
             rows[_key(a, a0, a1)] = {_key(b, b0, b1): int(_num(v, 0, 20000)) for b, v in row.items()}
         out[part] = rows
+    ctrls = x.get("ctrls") or []
+    if not isinstance(ctrls, list) or len(ctrls) > 200:
+        raise Bad(400, "ctrls")
+    out["ctrls"] = []
+    for r in ctrls:
+        if not isinstance(r, list) or len(r) != 2 or not isinstance(r[1], list) or len(r[1]) != len(CTRL):
+            raise Bad(400, "ctrls")
+        out["ctrls"].append([int(_num(r[0], 1, 2000)), [int(_num(v, 0, n - 1)) for v, n in zip(r[1], CTRL)]])
+    chords = x.get("loops") or []
+    if not isinstance(chords, list) or len(chords) > 12:
+        raise Bad(400, "loops")
+    out["loops"] = []
+    for r in chords:
+        if not isinstance(r, list) or len(r) != 9 or r[0] not in (0, 1):
+            raise Bad(400, "loops")
+        row = [r[0]]
+        for c in r[1:]:
+            if not isinstance(c, list) or len(c) != 2:
+                raise Bad(400, "loops")
+            row.append([int(_num(c[0], 0, 11)), int(_num(c[1], 0, 6))])
+        out["loops"].append([1, row])
+    if x.get("ear") is not None:
+        if not isinstance(x["ear"], list) or len(x["ear"]) != EAR:
+            raise Bad(400, "ear")
+        out["ear"] = [round(float(_num(v, -20, 20)), 3) for v in x["ear"]]
     return x["uid"], x["genre"], out
 
 
@@ -270,10 +343,24 @@ def answer(store, path, data):
         if not isinstance(items, list) or len(items) > MAX_SETS:
             raise Bad(400, "items")
         return {"saved": store.learn(owner, [_know(x) for x in items])}
+    if path == "/v1/know/teach":
+        key = data.get("key")
+        if data.get("off"):
+            store.teach(owner, False)
+            return {"teacher": False}
+        if not store.key or not isinstance(key, str) or not hmac.compare_digest(key.strip().encode(), store.key.encode()):
+            raise Bad(403, "key")
+        store.teach(owner)
+        return {"teacher": True}
+    if path == "/v1/know/drop":
+        uids = data.get("uids")
+        if not isinstance(uids, list) or len(uids) > 200 or not all(isinstance(u, str) and UID.match(u) for u in uids):
+            raise Bad(400, "uids")
+        return {"removed": store.unlearn(owner, uids)}
     if path == "/v1/know/forget":
         return {"removed": store.unlearn(owner)}
     if path == "/v1/know/model":
-        return {"genres": store.model()}
+        return {"genres": store.model(), "teacher": owner in store.teachers()}
     if path == "/v1/forget":
         return {"removed": store.forget(owner)}
     raise Bad(404, "path")
@@ -303,7 +390,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/v1/health":
-            return self.reply(200, {"ok": True, "songs": self.server.store.songs(), "know": True})
+            return self.reply(200, {"ok": True, "songs": self.server.store.songs(), "know": 2})
         self.reply(404, {"error": "path"})
 
     def do_POST(self):
@@ -379,7 +466,11 @@ def main():
     a = ap.parse_args()
     if a.backup:
         return backup(a.db, a.backup)
-    Server((a.host, a.port), Store(a.db), a.cert, a.key).serve_forever()
+    store = Store(a.db)
+    secret = Path(a.db).with_name("teacher.key")
+    if secret.is_file():
+        store.key = secret.read_text().strip()
+    Server((a.host, a.port), store, a.cert, a.key).serve_forever()
 
 
 if __name__ == "__main__":

@@ -45,11 +45,11 @@ def _save(data: dict) -> None:
 
 
 def _compact(ref: dict) -> dict:
-    keep = ("title", "bpm", "bpb", "sections", "roles", "kinds", "beat", "bass", "groove", "levels", "seconds", "height", "key", "tone", "kit", "comp")
+    keep = ("title", "bpm", "bpb", "sections", "roles", "kinds", "beat", "bass", "groove", "levels", "seconds", "height", "key", "tone", "kit", "comp", "ear", "info", "sure")
     from . import manner as MN
 
     mel = ref.get("mel") or MN.of_lead((ref.get("lines") or {}).get("lead") or [], ref.get("sections") or [], ref.get("key") or {}, int(ref.get("bpb") or 4))
-    return dict({k: ref.get(k) for k in keep}, loops=loops(ref), mel=mel, t=int(time.time()))
+    return dict({k: ref.get(k) for k in keep}, loops=loops(ref), cycles=cycles(ref), mel=mel, t=int(time.time()))
 
 
 def loops(ref: dict) -> dict:
@@ -76,6 +76,26 @@ def loops(ref: dict) -> dict:
     return out
 
 
+def cycles(ref: dict) -> list:
+    raw, key = ref.get("chords") or [], ref.get("key") or {}
+    if int(ref.get("bpb") or 4) != 4 or len(raw) < 4 or "tonic" not in key:
+        return []
+    bars = sum(int(s["bars"]) for s in ref.get("sections") or [])
+    half = []
+    for i in range(bars * 2):
+        a, z = i * 2, i * 2 + 2
+        c = max(raw, key=lambda c: min(z, c[1]) - max(a, c[0]))
+        q = str(c[3])
+        half.append([(int(c[2]) - int(key["tonic"])) % 12, 6 if q.startswith("dim") else 1 if q.startswith("m") and not q.startswith("maj") else 0] if min(z, c[1]) - max(a, c[0]) >= 1 else None)
+    seen: Counter = Counter()
+    for b in range(0, len(half) - 7, 8):
+        w = half[b:b + 8]
+        if None not in w and len({tuple(x) for x in w}) >= 2:
+            seen[tuple(map(tuple, w))] += 1
+    minor = int(key.get("mode") == "minor")
+    return [[minor] + [list(x) for x in k] for k, _ in seen.most_common(4)]
+
+
 def listen(pid: str) -> dict:
     from . import soundmatch as SM
     from . import tone as TN
@@ -86,6 +106,14 @@ def listen(pid: str) -> dict:
     except Exception:
         pass
     try:
+        from . import genreid as GI
+
+        got = GI.of_project(pid)
+        if got:
+            out.update(ear=got["ear"], ear_p=got["p"])
+    except Exception:
+        pass
+    try:
         got = SM.from_project(pid)
         out.update(kit=got.get("kit"), comp=got.get("comp"))
     except Exception:
@@ -93,29 +121,72 @@ def listen(pid: str) -> dict:
     return out
 
 
-def add(genre: str, pid: str, ref: dict | None = None) -> dict:
+def known() -> list:
+    return [(g, s["ear"]) for g, songs in load()["genres"].items() if g in PR.PROFILES for s in songs.values() if s.get("ear") and s.get("sure")]
+
+
+def guess(ref: dict, tag: dict | None = None) -> list:
+    from . import commons as CO
+    from . import genreid as GI
+    from . import listens as LS
+
+    ear = {"p": ref.get("ear_p") or {}, "ear": ref.get("ear") or []}
+    rows = GI.rank(ref, ear, known(), CO.ears())
+    said = LS.of_tag((tag or {}).get("genre"))
+    if said:
+        rows = sorted(((g, round(s + (1.2 if g == said else 0.4 if PR.PROFILES[g]["arch"] == PR.PROFILES[said]["arch"] else 0), 3)) for g, s in rows), key=lambda x: (-x[1], x[0]))
+    return rows
+
+
+def move(pid: str, genre: str) -> dict:
+    from . import commons as CO
+
+    if genre not in PR.PROFILES:
+        raise ValueError("Невідомий жанр.")
+    with _LOCK:
+        data = load()
+        src = next((g for g, s in data["genres"].items() if pid in s), None)
+        if src is None:
+            raise ValueError("Такої вивченої пісні вже немає.")
+        song = data["genres"][src].pop(pid)
+        if not data["genres"][src]:
+            data["genres"].pop(src)
+        song["sure"] = True
+        data["genres"].setdefault(genre, {})[pid] = song
+        _save(data)
+    if src != genre:
+        CO.resend([pid])
+    return status()
+
+
+def add(genre: str, pid: str, ref: dict | None = None, tag: dict | None = None) -> dict:
     if genre not in PR.PROFILES and genre != "auto":
         raise ValueError("Невідомий жанр.")
     if ref is None:
         from . import reference as REF
 
         ref = REF.analyse(pid)
-    if genre == "auto":
-        from . import reference as REF
-
-        genre = REF.guess_genres(ref, 1)[0]
     if not ref.get("tone"):
         ref = dict(ref, **listen(pid))
+    from . import passport as PS
+
+    rows = guess(ref, tag)
+    ref = dict(ref, sure=genre != "auto")
+    if genre == "auto":
+        genre = rows[0][0]
+    short = _compact(ref)
+    short["info"] = PS.build(dict(ref, loops=short["loops"], mel=short["mel"]), rows, tag)
+    short["title"] = " — ".join(x for x in (short["info"]["artist"], short["info"]["title"]) if x) or short["title"]
     with _LOCK:
         data = load()
-        name = str(ref.get("title") or "").strip().lower()
+        name = str(short.get("title") or "").strip().lower()
         for g, have in list(data["genres"].items()):
             for k in [k for k, s in have.items() if k != pid and name and str(s.get("title") or "").strip().lower() == name and abs(float(s.get("seconds") or 0) - float(ref.get("seconds") or 0)) < 2]:
                 have.pop(k)
             if not have:
                 data["genres"].pop(g)
         songs = data["genres"].setdefault(genre, {})
-        songs[pid] = _compact(ref)
+        songs[pid] = short
         while len(songs) > MAX_SONGS:
             songs.pop(min(songs, key=lambda k: songs[k].get("t", 0)))
         _save(data)
@@ -172,7 +243,7 @@ def status() -> dict:
             continue
         out.append({"id": g, "name": PR.PROFILES[g]["name"], "count": len(songs), "active": bool(data["on"]) and len(songs) >= MIN_SONGS,
                     "bpm": round(statistics.median(float(s["bpm"]) for s in songs.values())),
-                    "songs": [{"pid": k, "title": s.get("title") or k, "bpm": round(float(s["bpm"]))} for k, s in songs.items()]})
+                    "songs": [{"pid": k, "title": s.get("title") or k, "bpm": round(float(s["bpm"])), "sure": bool(s.get("sure")), "info": s.get("info") or None} for k, s in songs.items()]})
     return {"on": bool(data["on"]), "need": MIN_SONGS, "style": len(every()), "style_ready": len(every()) >= MIN_SONGS, "genres": sorted(out, key=lambda x: x["name"])}
 
 
@@ -250,6 +321,24 @@ def manner(genre: str, style: bool = False) -> dict:
         table = MN.blend(table, MN.total(mine), MN.share(len(mine)))
     if table is not base:
         out["manner"] = table
+    songs_ = [s for s in pool if s.get("mel")]
+    ctrls: Counter = Counter()
+    for s in songs_:
+        rows = s["mel"].get("ctrls") or []
+        for n, k in rows:
+            ctrls[tuple(k)] += 3.0 * n / max(1, sum(r[0] for r in rows))
+    for n, k in (common or {}).get("ctrls") or []:
+        ctrls[tuple(k)] += float(n)
+    if len(ctrls) >= 4:
+        out["ctrls"] = [[round(n, 3), list(k)] for k, n in sorted(ctrls.items(), key=lambda kv: (-kv[1], kv[0]))[:200]]
+    cyc: Counter = Counter()
+    for s in pool:
+        for k in s.get("cycles") or []:
+            cyc[json.dumps(k)] += 0.12
+    for n, k in (common or {}).get("loops") or []:
+        cyc[json.dumps(k)] += 0.04 * min(4.0, float(n))
+    if cyc:
+        out["cycles"] = [[round(n, 3), json.loads(k)] for k, n in sorted(cyc.items(), key=lambda kv: (-kv[1], kv[0]))[:160]]
     want = MN.target([m.get("feat") for m in mine]) or (common or {}).get("feat")
     if want:
         out["fit"] = want

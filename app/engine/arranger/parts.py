@@ -891,6 +891,10 @@ def melody_learned(C: Ctx, s: dict, style: str, lo: int, hi: int, memory: dict, 
 def melody(C: Ctx, s: dict, style: str, lo: int, hi: int, memory: dict, register: int = 0) -> list:
     if style == "oriental":
         return melody_classic(C, s, style, lo, hi, memory, register)
+    from . import tunes as TU
+
+    if TU.use(C, style, C.spec["seed"]):
+        return TU.melody(C, s, style, lo, hi, memory)
     if "way" not in memory:
         memory["way"] = bool(PM.model()) and random.Random(C.spec["seed"] ^ 0x4C6F).random() < PM.MELODY.get(style, 0.0)
     if memory["way"]:

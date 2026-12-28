@@ -2519,7 +2519,7 @@ button.ld-wait::after,.btn.ld-wait::after{content:"";position:absolute;right:9px
 .hm-inst-run .small { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hm-bar { width: 100%; height: 6px; border-radius: 3px; background: var(--panel2); overflow: hidden; }
 .hm-bar i { display: block; height: 100%; width: 3%; background: var(--amber); transition: width .3s; }
-.hm-tasks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.hm-tasks { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
 .hm-tasks .hm-card { min-height: 0; padding: 14px 16px; }
 .hm-tasks .hm-card b { font-size: 16px; }
 .hm-more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
@@ -2753,3 +2753,13 @@ body.hm-on.hm-an .hm-anback { display: flex; }
 #relkit-modal .chk, #learn-modal .chk, #vox-modal .chk, #vox-save .chk { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
 #relkit-modal .row-end, #vox-save .row-end { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
 #relkit-modal input:not([type=checkbox]), #ln-src input:not([type=checkbox]), #vox-modal input:not([type=checkbox]):not([type=file]), #vox-save input:not([type=checkbox]) { padding: 9px 12px; color: inherit; font: inherit; background: var(--bg2, transparent); border: 1px solid var(--line2); border-radius: 8px; }
+.sc-top { font-size: 18px; margin-bottom: 10px; }
+.sc-r { display: grid; grid-template-columns: 120px 1fr; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.sc-form { display: flex; gap: 2px; min-width: 0; }
+.sc-form i { font-style: normal; font-size: 11px; padding: 5px 3px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; background: var(--line2); border-radius: 6px; min-width: 6px; }
+.sc-form i[data-k=chorus], .sc-form i[data-k=drop] { background: var(--amber); color: var(--on-accent); }
+.ln-open { all: unset; cursor: pointer; }
+.ln-open:focus-visible { outline: 2px solid var(--amber); border-radius: 6px; }
+.chip.ln-q { border-style: dashed; }
+.ln-offer { padding: 10px 12px; margin: 8px 0; background: var(--panel2); border-radius: 8px; }
+.ln-offer p { margin: 4px 0 8px; }

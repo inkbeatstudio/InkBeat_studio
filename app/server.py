@@ -83,8 +83,10 @@ def _learn_done(job):
 
     try:
         if job.status == "done" and job.project_id:
-            LN.add(genre, job.project_id)
-            from .engine.arranger import commons as CO
+            from .engine.arranger import commons as CO, passport as PS
+
+            LN.add(genre, job.project_id, None, PS.tags(job.inputs[0]) if job.inputs else None)
+            job.learn_song = job.project_id
 
             CO.sync_soon()
             if not getattr(job, "learn_keep", True):
@@ -2683,8 +2685,8 @@ def _learn_auto(progress):
         progress(i / len(todo), f"Вивчаю пісню {i + 1} з {len(todo)}…")
         try:
             ref = REF.analyse(p["id"])
-            g = REF.guess_genres(ref, 1)[0]
-            LN.add(g, p["id"], ref)
+            now = LN.add("auto", p["id"], ref)
+            g = next((x["id"] for x in now["genres"] if any(s["pid"] == p["id"] for s in x["songs"])), "auto")
             added[g] = added.get(g, 0) + 1
         except Exception as e:
             bad.append({"pid": p["id"], "error": _friendly(e)})
@@ -2713,6 +2715,8 @@ def sources_set():
     try:
         if "share" in data:
             CO.set_on(bool(data["share"]))
+        if "teacher" in data:
+            CO.teach(str(data["teacher"] or ""))
         if data.get("sync"):
             CO.sync(True)
         if data.get("forget"):
@@ -2732,7 +2736,7 @@ def sources_set():
 def learn_get():
     from .engine.arranger import learn as LN, profiles as APR
 
-    jobs = [{"title": j.title, "genre": j.learn, "status": j.status, "progress": float(j.progress or 0), "stage": j.stage, "error": j.error} for j in _learn_jobs()]
+    jobs = [{"title": j.title, "genre": j.learn, "status": j.status, "progress": float(j.progress or 0), "stage": j.stage, "error": j.error, "song": getattr(j, "learn_song", None)} for j in _learn_jobs()]
     return jsonify(dict(LN.status(), jobs=jobs, stopped=len(_learn_stopped()),
                         all=sorted(({"id": k, "name": v["name"]} for k, v in APR.PROFILES.items()), key=lambda x: x["name"])))
 
@@ -2754,6 +2758,11 @@ def learn_post():
         return _bg(_learn_auto)
     if genre not in APR.PROFILES and genre != "auto":
         return jsonify({"error": "Виберіть жанр."}), 400
+    if data.get("move"):
+        try:
+            return jsonify(LN.move(str(data["move"]), genre))
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
     if data.get("remove"):
         return jsonify(LN.remove(genre, None if data["remove"] is True else str(data["remove"])))
     pids = [Path(str(x)).name for x in data.get("pids") or []][:LN.MAX_SONGS]

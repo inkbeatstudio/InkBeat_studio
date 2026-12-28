@@ -146,7 +146,7 @@ def plan(req: dict) -> dict:
         locked = REF.locked_chords(rf, bpb, ppq, bars)
         for c in locked or []:
             c["section"] = next((x["id"] for x in secs if x["start_bar"] * bar <= c["start_tick"] < (x["start_bar"] + x["bars"]) * bar), secs[-1]["id"])
-    chords = H.build_chords(secs, prof, r["tonic"], r["mode"], bpb, ppq, rng, locked, r["profile_id"], r["seed"], r["bpm"])
+    chords = H.build_chords(secs, prof, r["tonic"], r["mode"], bpb, ppq, rng, locked, r["profile_id"], r["seed"], r["bpm"], req.get("cycles"))
     total = bars * bar
     spec = {"schema_version": K.SCHEMA_VERSION, "engine": K.ENGINE_VERSION, "title": r["title"], "seed": r["seed"], "prompt": r["prompt"],
             "genre": r["profile_id"], "genre_name": prof["name"], "arch": prof["arch"], "form_variant": want, "bpm": r["bpm"], "meter": {"numerator": bpb, "denominator": 4},
@@ -157,8 +157,8 @@ def plan(req: dict) -> dict:
                            "models": [], "fallbacks": []}}
     if r["mood"]:
         spec["mood"] = r["mood"]
-    for k in ("manner", "fit"):
-        if isinstance(req.get(k), dict):
+    for k in ("manner", "fit", "ctrls", "cycles"):
+        if req.get(k) and isinstance(req[k], (dict, list)):
             spec[k] = req[k]
     spec = _to_real(spec, num) if den == 8 else spec
     mod = modulation(spec, prof, req, random.Random(r["seed"] ^ 0x4D4F44))
@@ -346,7 +346,7 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
         lead_here = []
         if "lead" in here and ("lead" in want or "counter" in want):
             reg = 12 if s["kind"] in ("chorus", "drop") and s.get("index", 1) >= 3 and prof["lead"] not in ("theme",) and mood not in ("dark", "low") else 0
-            lead_here = BR.answer(C, s, lo, hi) if _riffy(spec, prof) and C.steps() == 16 else PT.melody(C, s, prof["lead"], lo, hi, memory, 0)
+            lead_here = BR.answer(C, s, lo, hi, [n for n in notes["chords"] if n[0] >= s["start_bar"] * C.bar]) if _riffy(spec, prof) and C.steps() == 16 else PT.melody(C, s, prof["lead"], lo, hi, memory, 0)
             if reg and lead_here and max(n[2] for n in lead_here) + 12 <= LIFT_TOP:
                 lead_here = [[a, b, p + 12, v] for a, b, p, v in lead_here]
             if "lead" in want:

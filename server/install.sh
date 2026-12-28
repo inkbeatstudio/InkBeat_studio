@@ -52,6 +52,9 @@ if [ ! -f "$DATA/cert.pem" ] || ! openssl x509 -in "$DATA/cert.pem" -noout -ext 
     -addext "subjectAltName=IP:$IP" -addext "keyUsage=critical,digitalSignature,keyCertSign" \
     -keyout "$DATA/key.pem" -out "$DATA/cert.pem" 2>/dev/null
 fi
+[ -s "$DATA/teacher.key" ] || (umask 077; openssl rand -hex 20 > "$DATA/teacher.key")
+chown "$NAME:$NAME" "$DATA/teacher.key"
+chmod 600 "$DATA/teacher.key"
 chown "$NAME:$NAME" "$DATA/key.pem" "$DATA/cert.pem"
 chmod 600 "$DATA/key.pem"
 
@@ -121,4 +124,9 @@ say "Готово. База працює."
 echo "Скопіюйте весь код нижче. Паролів у ньому немає."
 echo
 echo "INKBEAT:$CODE"
+echo
+echo "Ключ наставника. Нікому його не показуйте й не надсилайте: вставте лише у свій InkBeat,"
+echo "Головна → Більше налаштувань → Мій стиль → Спільні знання."
+echo
+cat "$DATA/teacher.key"
 echo
