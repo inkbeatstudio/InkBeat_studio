@@ -2787,6 +2787,8 @@ def sources_set():
             CO.forget()
         if "listens" in data:
             LS.connect(data["listens"]) if data["listens"] else LS.disconnect()
+        if data.get("history") is False:
+            LS.drop_file()
         if "folder" in data or "watch" in data:
             WT.configure(data.get("folder"), data.get("watch"))
     except ValueError as e:
@@ -2794,6 +2796,27 @@ def sources_set():
     except OSError:
         return jsonify({"error": "Немає зв'язку зі спільною базою. Спробуйте пізніше."}), 400
     return sources_get()
+
+
+@app.post("/api/arrange/history")
+def history_take():
+    from .engine.arranger import listens as LS
+
+    f = request.files.get("file")
+    if f is None or not f.filename:
+        return jsonify({"error": "Файл не вибрано."}), 400
+    folder = P.workspace() / "_generated"
+    folder.mkdir(parents=True, exist_ok=True)
+    tmp = folder / f"history_{uuid.uuid4().hex[:10]}.tmp"
+    f.save(str(tmp))
+
+    def run(progress):
+        try:
+            return LS.take(tmp, progress)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    return _bg(run)
 
 
 @app.get("/api/arrange/learn")

@@ -55,7 +55,7 @@ const api = {
     return r.json();
   },
   async post(u, body2) {
-    const r = await netFetch(u, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body2 || {}) });
+    const r = await netFetch(u, body2 instanceof FormData ? { method: "POST", body: body2 } : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body2 || {}) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || r.statusText);
     return j;

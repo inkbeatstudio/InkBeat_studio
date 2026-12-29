@@ -39,6 +39,10 @@
         Вимкнути обмін і видалити свої дані можна в тому ж вікні.
    2.6. ListenBrainz (listenbrainz.org) — лише якщо ви впишете своє ім'я користувача.
         Програма читає відкриту статистику жанрів цього користувача раз на тиждень.
+   2.7. MusicBrainz (musicbrainz.org) — лише якщо ви додасте файл історії YouTube
+        Music. Файл читається на вашому комп'ютері й нікуди не надсилається; до
+        MusicBrainz ідуть лише імена до 180 виконавців, щоб дізнатися їхні жанри.
+        Зберігаються тільки частки жанрів і загальні числа.
    Ці сервіси можуть бачити вашу IP-адресу, як і під час звичайного відвідування
    сайту; вони обробляють її за власними політиками.
 
@@ -114,6 +118,10 @@ Version of 28 December 2026. Contact: inkbeat.mail@gmail.com
         You can turn it off and delete your data in the same window.
    2.6. ListenBrainz (listenbrainz.org) — only if you enter your user name. The
         application reads that user's public genre statistics once a week.
+   2.7. MusicBrainz (musicbrainz.org) — only if you add a YouTube Music history
+        file. The file is read on your computer and is not sent anywhere; only the
+        names of up to 180 artists go to MusicBrainz to look up their genres. Only
+        genre shares and total counts are stored.
    These services can see your IP address, as with any website visit, and process
    it under their own policies.
 

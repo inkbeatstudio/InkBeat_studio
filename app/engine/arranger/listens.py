@@ -33,7 +33,7 @@ def path() -> Path:
 def load() -> dict:
     try:
         d = json.loads(path().read_text(encoding="utf-8"))
-        return d if isinstance(d, dict) and d.get("name") else {}
+        return d if isinstance(d, dict) and (d.get("name") or d.get("file")) else {}
     except Exception:
         return {}
 
@@ -107,19 +107,55 @@ def connect(name: str) -> dict:
         raise ValueError("ListenBrainz ще не порахував статистику цього користувача. Послухайте більше музики й спробуйте за день.")
     total = sum(w.values())
     with _LOCK:
-        _save({"name": name, "at": time.time(), "genres": {k: round(v / total, 4) for k, v in sorted(w.items(), key=lambda kv: -kv[1])[:12]}})
+        old = load().get("file")
+        _save({**({"file": old} if old else {}), "name": name, "at": time.time(), "genres": {k: round(v / total, 4) for k, v in sorted(w.items(), key=lambda kv: -kv[1])[:12]}})
     return status()
 
 
 def disconnect() -> dict:
+    return _drop("name", "at", "genres")
+
+
+def _drop(*keys) -> dict:
     with _LOCK:
-        path().unlink(missing_ok=True)
+        d = {k: v for k, v in load().items() if k not in keys}
+        if d:
+            _save(d)
+        else:
+            path().unlink(missing_ok=True)
     return status()
+
+
+def take(file: Path, progress=None) -> dict:
+    from . import takeout as TO
+
+    got = TO.study(file, progress)
+    with _LOCK:
+        _save(dict(load(), file=got))
+    return status()
+
+
+def drop_file() -> dict:
+    return _drop("file")
+
+
+def shares() -> dict:
+    d, out = load(), {}
+    parts = [x for x in (d.get("genres"), (d.get("file") or {}).get("genres")) if x]
+    for part in parts:
+        for k, v in part.items():
+            if k in PR.PROFILES:
+                out[k] = out.get(k, 0.0) + float(v) / len(parts)
+    return out
+
+
+def _rows(g: dict) -> list:
+    return [{"id": k, "name": PR.PROFILES[k]["name"], "share": round(v, 3)} for k, v in g.items() if k in PR.PROFILES][:6]
 
 
 def refresh() -> None:
     d = load()
-    if d and time.time() - float(d.get("at") or 0) > FRESH and not os.environ.get("INKBEAT_NO_FETCH"):
+    if d.get("name") and time.time() - float(d.get("at") or 0) > FRESH and not os.environ.get("INKBEAT_NO_FETCH"):
         try:
             connect(d["name"])
         except Exception:
@@ -128,11 +164,11 @@ def refresh() -> None:
 
 def status() -> dict:
     d = load()
-    return {"name": d.get("name") or "", "genres": [{"id": k, "name": PR.PROFILES[k]["name"], "share": round(v, 3)} for k, v in (d.get("genres") or {}).items() if k in PR.PROFILES][:6]}
+    return {"name": d.get("name") or "", "genres": _rows(d.get("genres") or {}), "file": dict(d["file"], genres=_rows(d["file"].get("genres") or {})) if d.get("file") else None}
 
 
 def pick(seed: int) -> str | None:
-    g = {k: v for k, v in (load().get("genres") or {}).items() if k in PR.PROFILES}
+    g = shares()
     rng = random.Random(int(seed) ^ 0x115E)
     if not g or rng.random() > SHARE:
         return None

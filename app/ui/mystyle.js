@@ -73,7 +73,10 @@ async function mysSources(m) {
       <label class="chk"><input type="checkbox" id="src-watch" ${w.on ? "checked" : ""} ${w.dir || desk ? "" : "disabled"}> ${escapeHtml(tr("Слухати пісні з моєї папки, коли комп'ютер вільний"))}</label>
       <div class="ln-sub"><span class="small" data-notr>${escapeHtml(w.dir || "")}</span> ${desk ? `<button class="btn ghost sm" id="src-dir">${escapeHtml(tr(w.dir ? "Інша папка" : "Вибрати папку"))}</button>` : `<input id="src-path" placeholder="C:\\Users\\...\\Music" value="${escapeHtml(w.dir)}"><button class="btn ghost sm" id="src-set">${escapeHtml(tr("Зберегти"))}</button>`}${w.dir ? `<span class="muted small">${escapeHtml(tr("Ще не прослухано"))}: ${w.left}</span>` : ""}</div>
       <h4>${escapeHtml(tr("Музика, яку я слухаю"))}</h4>
-      <p class="muted small">${escapeHtml(tr("ListenBrainz — безкоштовний відкритий щоденник прослуховувань. З нього програма дізнається лише улюблені жанри й частіше вибирає їх у «Здивуй мене». Звуку пісень там немає, тому звучанню вона вчиться з файлів."))}</p>
+      <p class="muted small">${escapeHtml(tr("З історії прослуховувань програма дізнається лише улюблені жанри й частіше вибирає їх у «Здивуй мене». Звуку пісень там немає, тому звучанню вона вчиться з файлів. Підійде YouTube Music або ListenBrainz — безкоштовний відкритий щоденник прослуховувань."))}</p>
+      <div class="ln-sub">${l.file ? `<b>YouTube Music</b> <span class="small">${l.file.genres.map((g) => `${escapeHtml(tr(g.name))} ${Math.round(g.share * 100)}%`).join(", ")}</span> <span class="muted small">${escapeHtml(tr("Прослуховувань"))}: ${l.file.plays}, ${escapeHtml(tr("виконавців"))}: ${l.file.artists}</span> <button class="btn ghost sm" id="src-yt">${escapeHtml(tr("Оновити"))}</button> <button class="btn ghost sm" id="src-yt-off">${escapeHtml(tr("Забути"))}</button>` : `<button class="btn ghost sm" id="src-yt">${escapeHtml(tr("Додати історію YouTube Music"))}</button>`}<input type="file" id="src-yt-f" accept=".zip,.json,.html" hidden></div>
+      <p class="small" id="src-yt-msg" aria-live="polite" hidden></p>
+      <details><summary class="small">${escapeHtml(tr("Де взяти файл YouTube Music"))}</summary><ol class="small"><li>${escapeHtml(tr("Відкрийте takeout.google.com і зніміть усі позначки."))}</li><li>${escapeHtml(tr("Позначте «YouTube та YouTube Music», а серед даних залиште лише історію."))}</li><li>${escapeHtml(tr("Створіть експорт і дочекайтеся листа від Google."))}</li><li>${escapeHtml(tr("Завантажте архів і виберіть його тут, розпаковувати не треба."))}</li></ol><p class="muted small">${escapeHtml(tr("Файл читається на вашому комп'ютері. В інтернет ідуть лише імена виконавців — до відкритої бази MusicBrainz, щоб дізнатися жанри."))}</p></details>
       <div class="ln-sub">${l.name ? `<b data-notr>${escapeHtml(l.name)}</b> <span class="small">${l.genres.map((g) => `${escapeHtml(tr(g.name))} ${Math.round(g.share * 100)}%`).join(", ")}</span> <button class="btn ghost sm" id="src-lb-off">${escapeHtml(tr("Від'єднати"))}</button>` : `<input id="src-lb" maxlength="64" placeholder="${escapeHtml(tr("Ім'я користувача ListenBrainz"))}"><button class="btn ghost sm" id="src-lb-on">${escapeHtml(tr("Підключити"))}</button>`}</div>
       ${c.ready ? `<h4>${escapeHtml(tr("Спільні знання"))}</h4>
       <label class="chk"><input type="checkbox" id="src-share" ${c.on ? "checked" : ""}> ${escapeHtml(tr("Обмінюватися вивченим з іншими користувачами"))}</label>
@@ -88,6 +91,23 @@ async function mysSources(m) {
     on("#src-dir", async () => { const p = await deskPaths(() => DESK.api.open_folder()); if (p && p[0]) act({ folder: p[0], watch: true }); });
     on("#src-set", () => act({ folder: $("#src-path", box).value.trim(), watch: !!$("#src-path", box).value.trim() }));
     on("#src-lb-on", () => { const v = $("#src-lb", box).value.trim(); if (v) act({ listens: v }); });
+    on("#src-yt", () => $("#src-yt-f", box).click());
+    on("#src-yt-off", () => act({ history: false }));
+    $("#src-yt-f", box).onchange = async (e) => {
+      const f = e.target.files[0], msg = $("#src-yt-msg", box), b = $("#src-yt", box);
+      if (!f) return;
+      b.disabled = true;
+      msg.hidden = false;
+      msg.textContent = tr("Читаю історію…");
+      const fd = new FormData();
+      fd.append("file", f);
+      try {
+        const l2 = await sgJob("/api/arrange/history", fd, (p, j) => { msg.textContent = `${tr(j.stage || "Читаю історію…")} ${Math.round(p * 100)}%`; });
+        r = { ...r, listens: l2 };
+        toast(tr("Готово. «Здивуй мене» тепер частіше вибиратиме ваші жанри."));
+      } catch (x) { toast(tr(x.message), true); }
+      draw();
+    };
     on("#src-lb-off", () => act({ listens: "" }));
     on("#src-t-on", () => { const v = $("#src-key", box).value.trim(); if (v) act({ teacher: v }); });
     on("#src-t-off", () => act({ teacher: "" }));
