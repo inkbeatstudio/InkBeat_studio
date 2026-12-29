@@ -299,6 +299,12 @@ def _form(song: dict, seconds: float, bpm: float, bpb: int) -> list | None:
 def enrich(req: dict, genre: str, seed: int, style: bool = False) -> dict:
     out = _enrich(req, genre, seed, style)
     extra = manner(genre, style)
+    if load()["on"]:
+        from . import midilearn as ML
+
+        g = ML.guide(genre, seed)
+        if g:
+            extra = dict(extra or {}, midi=g)
     return dict(out, **extra) if extra else out
 
 
@@ -330,6 +336,11 @@ def manner(genre: str, style: bool = False) -> dict:
             ctrls[tuple(k)] += 3.0 * n / max(1, sum(r[0] for r in rows))
     for n, k in (common or {}).get("ctrls") or []:
         ctrls[tuple(k)] += float(n)
+    from . import midilearn as ML
+
+    exact, turns = ML.extras(genre) if load()["on"] else ([], [])
+    for n, k in exact:
+        ctrls[k] += n
     if len(ctrls) >= 4:
         out["ctrls"] = [[round(n, 3), list(k)] for k, n in sorted(ctrls.items(), key=lambda kv: (-kv[1], kv[0]))[:200]]
     cyc: Counter = Counter()
@@ -338,6 +349,8 @@ def manner(genre: str, style: bool = False) -> dict:
             cyc[json.dumps(k)] += 0.12
     for n, k in (common or {}).get("loops") or []:
         cyc[json.dumps(k)] += 0.04 * min(4.0, float(n))
+    for n, k in turns:
+        cyc[json.dumps(k)] += n
     if cyc:
         out["cycles"] = [[round(n, 3), json.loads(k)] for k, n in sorted(cyc.items(), key=lambda kv: (-kv[1], kv[0]))[:160]]
     want = MN.target([m.get("feat") for m in mine]) or (common or {}).get("feat")

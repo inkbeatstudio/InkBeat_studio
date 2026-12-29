@@ -4,6 +4,7 @@ import random
 
 import numpy as np
 
+from . import midilearn as ML
 from . import originality as OR
 from . import story as ST
 from . import theory as T
@@ -72,13 +73,18 @@ def bank(C, rng: random.Random) -> list:
     return rows
 
 
-def controls(C, kind: str, energy: float, rng: random.Random, n: int) -> np.ndarray:
-    lo, hi = REPS.get(kind, (1, 2))
-    rows = bank(C, rng)
+def density(C, kind: str, energy: float) -> float:
     want = {"verse": 3.2, "prechorus": 3.4, "chorus": 3.9, "drop": 4.0, "bridge": 2.6, "riff": 3.8, "reply": 2.7}.get(kind, 2.4) + 1.2 * (energy - 0.6) + 0.8 * (C.complexity - 0.5) + 0.5 * max(-1.0, min(1.0, (105 - C.spec["bpm"] / stretch(C)) / 25))
     style = C.p.get("lead")
     if style in ("ballad", "theme"):
         want -= 0.9
+    return want
+
+
+def controls(C, kind: str, energy: float, rng: random.Random, n: int) -> np.ndarray:
+    lo, hi = REPS.get(kind, (1, 2))
+    rows = bank(C, rng)
+    want = density(C, kind, energy)
     ws = []
     for w, c in rows:
         fit = 0.45 ** abs(c[0] - want)
@@ -87,10 +93,13 @@ def controls(C, kind: str, energy: float, rng: random.Random, n: int) -> np.ndar
         ws.append(w ** 0.8 * fit * rep * wide)
     out = []
     dom = 0 if C.genre in ("ua_pop", "kpop", "ua_poprap", "ua_pophouse", "ballad", "rnb", "emorap", "dance_pop", "future_bass") else 1
+    own = ML.aim(C.spec["midi"], want) if C.spec.get("midi") else None
     picks = rng.choices([c for _, c in rows], weights=ws, k=max(1, n // 4 + 1))
     for i in range(n):
         c = picks[i % len(picks)]
         c = [*c[:3], min(4, c[3] + (rng.random() < 0.65)), *c[4:6]]
+        if own and rng.random() < C.spec["midi"]["share"]:
+            c = own[0]
         out.append([x + 1 for x in c[:6]] + [int(C.mode != "major") + 1, (dom if rng.random() < 0.7 else 1) + 1])
     return np.array(out, np.int64)
 
@@ -188,10 +197,12 @@ def phrase(C, kind: str, chords: list, lo: int, hi: int, center: float, seed, ba
         rng = random.Random(f"{seed}:{kind}:{C.genre}:tune")
         npr = np.random.default_rng(rng.getrandbits(63))
         n = TRIES if prefix is None and rhythm is None else 5
+        if C.spec.get("midi"):
+            n = n * 3 // 2
         rel = {(p - C.tonic) % 12 for p in C.scale}
         pull = 0.14 if C.spec.get("mood") in ("dark", "low") else 0.05
         a, b = max(0, lo - base), min(47, hi - base)
-        got = TM.sample(chords, controls(C, kind, energy, rng, n), npr, a, b, rel, prefix, rhythm=rhythm, stop=bars * 16)
+        got = TM.sample(chords, controls(C, kind, energy, rng, n), npr, a, b, rel, prefix, rhythm=rhythm, stop=bars * 16, guide=C.spec.get("midi"))
         rows = [(judge(o, chords, kind, bars, lp, C.mode == "major") - pull * abs(sum(p for _, _, p in o) / max(1, len(o)) + base - center) - _twin(o, unlike, base) if o else -99, i, o) for i, (o, lp) in enumerate(got)]
         rows = [(v - 0.7 * min(4, OR.matches([[a / 4, p] for a, _, p in o])) if v > -90 else v, i, o) for v, i, o in rows]
         own = C.spec.get("liking")
@@ -199,6 +210,9 @@ def phrase(C, kind: str, chords: list, lo: int, hi: int, center: float, seed, ba
             from . import liking as LK
 
             rows = [(v + LIKE * LK.score(own, o, chords, C.mode == "major") if v > -90 else v, i, o) for v, i, o in rows]
+        if C.spec.get("midi"):
+            goal = ML.aim(C.spec["midi"], density(C, kind, energy))
+            rows = [(v + ML.score(goal, o, chords, C.mode == "major") if v > -90 else v, i, o) for v, i, o in rows]
         rows.sort(key=lambda x: (-x[0], x[1]))
         memo[key] = tidy(rows[0][2], chords, bars, a, b, C.mode == "major", end)
     return [[a, d, p + base] for a, d, p in memo[key]]

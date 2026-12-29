@@ -2860,10 +2860,10 @@ def history_take():
 
 @app.get("/api/arrange/learn")
 def learn_get():
-    from .engine.arranger import learn as LN, profiles as APR
+    from .engine.arranger import learn as LN, midilearn as ML, profiles as APR
 
     jobs = [{"title": j.title, "genre": j.learn, "status": j.status, "progress": float(j.progress or 0), "stage": j.stage, "error": j.error, "song": getattr(j, "learn_song", None)} for j in _learn_jobs()]
-    return jsonify(dict(LN.status(), jobs=jobs, stopped=len(_learn_stopped()),
+    return jsonify(dict(LN.status(), midi=ML.status(), jobs=jobs, stopped=len(_learn_stopped()),
                         all=sorted(({"id": k, "name": v["name"]} for k, v in APR.PROFILES.items()), key=lambda x: x["name"])))
 
 
@@ -2884,6 +2884,11 @@ def learn_post():
         return _bg(_learn_auto)
     if genre not in APR.PROFILES and genre != "auto":
         return jsonify({"error": "Виберіть жанр."}), 400
+    if data.get("midi"):
+        from .engine.arranger import midilearn as ML
+
+        ML.remove(genre, None if data["midi"] is True else str(data["midi"]))
+        return jsonify(dict(LN.status(), midi=ML.status()))
     if data.get("move"):
         try:
             return jsonify(LN.move(str(data["move"]), genre))
@@ -2908,6 +2913,43 @@ def learn_post():
         if len(bad) == len(pids):
             raise ValueError(bad[0]["error"])
         return dict(LN.status(), failed=bad)
+
+    return _bg(run)
+
+
+@app.post("/api/arrange/learn/midi")
+def learn_midi():
+    from .engine.arranger import midilearn as ML, midiread as MR, profiles as APR
+
+    genre = str(request.form.get("genre") or "")
+    files = [f for f in request.files.getlist("files") if f.filename and Path(f.filename).suffix.lower() in MR.SUFFIX + (".zip",)]
+    if genre not in APR.PROFILES:
+        return jsonify({"error": "Виберіть жанр: для MIDI його треба вказати самому."}), 400
+    if not files:
+        return jsonify({"error": "Виберіть файли MIDI."}), 400
+    folder = P.workspace() / "_uploads" / uuid.uuid4().hex[:10]
+    folder.mkdir(parents=True, exist_ok=True)
+    todo = []
+    for i, f in enumerate(files[:ML.MAX_FILES]):
+        name = Path(f.filename.replace("\\", "/")).name
+        dest = folder / f"{i}{Path(name).suffix.lower()}"
+        f.save(str(dest))
+        todo.append((dest, Path(name).stem))
+
+    def run(progress):
+        got = {"ok": 0, "same": 0, "bad": []}
+        try:
+            for i, (dest, name) in enumerate(todo):
+                try:
+                    r = ML.add(genre, dest, lambda f, m=None, i=i: progress((i + f) / len(todo), m), "" if dest.suffix == ".zip" else name)
+                    got["ok"] += r["ok"]
+                    got["same"] += r["same"]
+                    got["bad"] += r["bad"]
+                except ValueError as e:
+                    got["bad"].append({"title": name, "error": str(e)})
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+        return dict(got, bad=got["bad"][:40], failed=len(got["bad"]), midi=ML.status())
 
     return _bg(run)
 

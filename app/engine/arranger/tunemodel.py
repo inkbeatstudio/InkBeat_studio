@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import random
 import threading
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -199,7 +200,19 @@ def _logp(lg):
     return lg - m - np.log(np.exp(lg - m).sum(-1, keepdims=True))
 
 
-def sample(chords: list, ctrl: np.ndarray, rng, lo: int, hi: int, scale: set, prefix: list | None = None, temp=(1.0, 0.95, 0.92), top: float = 0.98, rhythm: list | None = None, stop: int = TOP) -> list:
+@lru_cache(maxsize=1)
+def mark() -> str:
+    import hashlib
+
+    try:
+        return hashlib.sha256((DATA / "tune_model.npz").read_bytes()).hexdigest()[:10]
+    except OSError:
+        return ""
+
+
+def sample(chords: list, ctrl: np.ndarray, rng, lo: int, hi: int, scale: set, prefix: list | None = None, temp=(1.0, 0.95, 0.92), top: float = 0.98, rhythm: list | None = None, stop: int = TOP, guide: dict | None = None) -> list:
+    lean_gap = np.array(guide["gap"], np.float32) if guide else None
+    lean_iv = np.array(guide["iv"], np.float32) if guide else None
     net = _load()
     d, layers, heads = net["cfg"]
     B = len(ctrl)
@@ -269,6 +282,8 @@ def sample(chords: list, ctrl: np.ndarray, rng, lo: int, hi: int, scale: set, pr
             lg = _lin(net, "g2", _gelu(_lin(net, "g1", np.concatenate([h] + refs, -1))))
             if i:
                 lg[:, 0] = -1e9
+                if guide:
+                    lg[:, :33] += lean_gap[t % 16]
             lg[t + 16 < stop - 32, END] = -1e9
             g = _pick(rng, lg, temp[0], top)
             lp += np.where(alive, _logp(lg)[np.arange(B), g], 0)
@@ -288,6 +303,8 @@ def sample(chords: list, ctrl: np.ndarray, rng, lo: int, hi: int, scale: set, pr
             y = _gelu(_lin(net, "p1", np.concatenate([u] + ref, -1)))
             iv = np.clip(np.arange(PITCH)[None] - pit[:, None], -12, 12) + 12
             lg = _lin(net, "p2", y) + np.take_along_axis(_lin(net, "pi", y), iv, -1) + allow[new // 8]
+            if guide and i:
+                lg = lg + lean_iv[iv]
             p = _pick(rng, lg, temp[1], top)
             lp += np.where(alive, _logp(lg)[np.arange(B), p], 0)
             if fr:

@@ -160,7 +160,7 @@ def plan(req: dict) -> dict:
                            "models": [], "fallbacks": []}}
     if r["mood"]:
         spec["mood"] = r["mood"]
-    for k in ("manner", "fit", "ctrls", "cycles", "liking"):
+    for k in ("manner", "fit", "ctrls", "cycles", "liking", "midi"):
         if req.get(k) and isinstance(req[k], (dict, list)):
             spec[k] = req[k]
     spec = _to_real(spec, num) if den == 8 else spec

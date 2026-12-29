@@ -34,6 +34,15 @@ async function mysRefresh() {
   MYS.count = r.style || 0;
   mysPlace();
 }
+async function mysMidi(files, genre, step) {
+  const good = [...files].filter((f) => /\.(mid|midi|zip)$/i.test(f.name) && !f.name.startsWith("."));
+  if (!good.length) return null;
+  if (!genre || genre === "auto") throw new Error("Виберіть жанр: для MIDI його треба вказати самому.");
+  const fd = new FormData();
+  fd.append("genre", genre);
+  good.slice(0, 200).forEach((f) => fd.append("files", f, f.name));
+  return sgJob("/api/arrange/learn/midi", fd, (p, j) => step(p, j.stage));
+}
 async function mysSend(files, genre, keep, step, known) {
   const good = [...files].filter((f) => LIKE_EXT.split(",").some((x) => f.name.toLowerCase().endsWith(x)) && !f.name.startsWith("."));
   const fresh = good.filter((f) => !known.has(f.name.replace(/\.[^.]+$/, "").toLowerCase())).slice(0, 60);

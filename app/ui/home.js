@@ -458,15 +458,16 @@ async function homeLearnOpen(genre) {
   const cur = (UIP.hmInst || {}).genre, byName = st.all.find((g) => g.name === cur);
   const pick = genre || "auto";
   const m = careModalBox("learn-modal", tr("Мій стиль"), `<p class="muted">${escapeHtml(tr("Дайте програмі послухати ваші пісні: від 3, краще 10–30. Програма розпізнає жанр, темп, тональність, акорди, форму та інструменти й вивчить манеру мелодій, ритм, баланс і тембр. Самі мелодії не копіюються."))}</p>
-    <div class="ln-drop"><button class="btn primary" id="ln-dir">${escapeHtml(tr("Вибрати папку з піснями"))}</button><button class="btn" id="ln-file">${escapeHtml(tr("Вибрати файли"))}</button><button class="btn ghost" id="ln-duel" data-hint="${escapeHtml(tr("Програма грає два приспіви, ви вибираєте кращий. Так вона вчиться вашого смаку"))}">${escapeHtml(tr("Навчити слух"))}</button></div>
+    <div class="ln-drop"><button class="btn primary" id="ln-dir">${escapeHtml(tr("Вибрати папку з піснями"))}</button><button class="btn" id="ln-file">${escapeHtml(tr("Вибрати файли"))}</button><button class="btn" id="ln-midi" data-hint="${escapeHtml(tr("Точні ноти найкраще вчать мелодій. Підійдуть файли .mid або архів .zip із ними"))}">${escapeHtml(tr("Додати MIDI"))}</button><button class="btn ghost" id="ln-duel" data-hint="${escapeHtml(tr("Програма грає два приспіви, ви вибираєте кращий. Так вона вчиться вашого смаку"))}">${escapeHtml(tr("Навчити слух"))}</button></div>
     <label class="chk" data-hint="${escapeHtml(tr("Розібрані доріжки однієї пісні займають сотні мегабайтів. Без галочки після вивчення лишаються тільки знання, самі доріжки видаляються"))}"><input type="checkbox" id="ln-keep"> ${escapeHtml(tr("Залишати розібрані доріжки в проєктах"))}</label>
     <div class="arr-row"><label>${escapeHtml(tr("Жанр"))}<select id="ln-genre"><option value="auto">${escapeHtml(tr("Визначити автоматично"))}</option>${st.all.map((g) => `<option value="${g.id}" ${g.id === pick ? "selected" : ""}>${escapeHtml(tr(g.name))}</option>`).join("")}</select></label></div>
     <div id="ln-jobs" class="small" aria-live="polite"></div>
     <div id="ln-ask" class="small"></div>
     <div id="ln-have" class="small"></div>
+    <div id="ln-mid" class="small"></div>
     <details ${list.length ? "" : "hidden"}><summary>${escapeHtml(tr("Пісні, які вже розібрано"))}</summary>
     <div id="ln-list" class="ln-list">${list.length ? list.map((p) => `<label class="chk"><input type="checkbox" value="${escapeHtml(p.id)}"> <span data-notr>${escapeHtml(p.title)}</span></label>`).join("") : `<span class="muted small">${escapeHtml(tr("Ще немає розібраних пісень"))}</span>`}</div><div class="row-end"><button class="btn ghost" id="ln-auto" ${list.length ? "" : "disabled"} data-hint="${escapeHtml(tr("Програма сама визначить жанр кожної розібраної пісні й додасть її куди треба. Помилилася — приберіть пісню з жанру хрестиком"))}">${escapeHtml(tr("Вивчити всі"))}</button><button class="btn" id="ln-go">${escapeHtml(tr("Вивчити вибрані"))}</button></div></details>
-    <input type="file" id="ln-files" accept="${LIKE_EXT}" multiple hidden><input type="file" id="ln-folder" webkitdirectory multiple hidden>
+    <input type="file" id="ln-files" accept="${LIKE_EXT}" multiple hidden><input type="file" id="ln-folder" webkitdirectory multiple hidden><input type="file" id="ln-midis" accept=".mid,.midi,.zip" multiple hidden>
     <label class="chk" data-hint="${escapeHtml(tr("Точний розбір у кілька разів довший. Для навчання зазвичай досить швидкого"))}"><input type="checkbox" id="ln-exact" ${UIP.lnExact ? "checked" : ""}> ${escapeHtml(tr("Точніший, але повільніший розбір"))}</label>
     <label class="chk" data-hint="${escapeHtml(tr("Без галочки «Створити» працює за вбудованими правилами жанру"))}"><input type="checkbox" id="ln-on" ${st.on ? "checked" : ""}> ${escapeHtml(tr("Використовувати вивчене під час створення"))}</label>
     <p class="muted small">${escapeHtml(tr("Кожна пісня розбирається кілька хвилин або довше. Вікно можна закрити: робота триває, а якщо вимкнути програму, її можна буде продовжити."))}</p>
@@ -480,6 +481,11 @@ async function homeLearnOpen(genre) {
     if (n >= st.need) have.insertAdjacentHTML("beforeend", `<p>${escapeHtml(tr("Щоб створити пісню в цьому стилі, натисніть на головній «Мій стиль», а потім «Створити»."))}</p>`);
     have.querySelectorAll("[data-card]").forEach((b) => { b.onclick = () => songCard(b.dataset.card, st, (r) => { Object.assign(st, r); show(); }); });
     have.querySelectorAll("[data-del]").forEach((b) => { b.onclick = async () => { const r = await api.post("/api/arrange/learn", { genre: b.dataset.g, remove: b.dataset.del }).catch((e) => ({ error: e.message })); if (r.error) return toast(r.error, true); Object.assign(st, r); show(); }; });
+    const mg = (st.midi || []).filter((x) => gsel.value === "auto" || x.id === gsel.value), box = $("#ln-mid", m);
+    box.innerHTML = mg.length ? `<b>${escapeHtml(tr("Мелодії з MIDI"))}</b>` + mg.map((g) => `<div class="ln-g"><span class="muted">${escapeHtml(tr(g.name))} · ${g.count} · ${escapeHtml(g.active ? tr("враховується") : tr("потрібно від 3 файлів"))}</span> <button class="btn ghost sm" data-mg="${escapeHtml(g.id)}">${escapeHtml(tr("Забути всі"))}</button><details><summary>${escapeHtml(tr("Файли"))}</summary><div class="ln-songs">${g.files.map((x) => `<span class="chip"><span data-notr>${escapeHtml(x.title)}</span> <button class="x" data-g="${escapeHtml(g.id)}" data-mid="${escapeHtml(x.id)}" aria-label="${escapeHtml(tr("Прибрати"))}">&times;</button></span>`).join("")}</div></details></div>`).join("") : "";
+    const drop = async (genre2, id) => { const r = await api.post("/api/arrange/learn", { genre: genre2, midi: id }).catch((e) => ({ error: e.message })); if (r.error) return toast(tr(r.error), true); Object.assign(st, r); show(); };
+    box.querySelectorAll("[data-mid]").forEach((b) => { b.onclick = () => drop(b.dataset.g, b.dataset.mid); });
+    box.querySelectorAll("[data-mg]").forEach((b) => { b.onclick = () => drop(b.dataset.mg, true); });
     MYS.ready = !!st.style_ready;
     mysPlace();
     const run = (st.jobs || []).filter((j) => j.status === "queued" || j.status === "running"), bad = (st.jobs || []).filter((j) => j.status === "error");
@@ -524,6 +530,25 @@ async function homeLearnOpen(genre) {
     else toast(`${tr("Додано в чергу пісень")}: ${r.ok}.` + (r.same ? ` ${tr("Уже були або понад 60")}: ${r.same}.` : "") + (r.bad ? ` ${tr("Не вдалося прочитати")}: ${r.bad}.` : ""), !r.ok && !!r.bad);
     refresh();
   };
+  const midi = async (inp) => {
+    const files = [...inp.files];
+    inp.value = "";
+    if (!files.length || HLN.busy) return;
+    HLN.busy = true;
+    const line = $("#ln-mid", m);
+    try {
+      const r = await mysMidi(files, gsel.value, (p, s) => { line.textContent = `${tr(s || "Вивчаю MIDI…")} ${Math.round(p * 100)}%`; });
+      if (!r) toast(tr("Виберіть файли MIDI."), true);
+      else {
+        st.midi = r.midi;
+        toast(`${tr("Вивчено файлів MIDI")}: ${r.ok}.` + (r.same ? ` ${tr("Уже були")}: ${r.same}.` : "") + (r.failed ? ` ${tr("Не підійшло")}: ${r.failed}. ${tr(r.bad[0].error)}` : ""), !r.ok && !r.same);
+      }
+    } catch (e) { toast(tr(e.message), true); }
+    HLN.busy = false;
+    show();
+  };
+  $("#ln-midi", m).onclick = () => { if (gsel.value === "auto") { gsel.focus(); return toast(tr("Виберіть жанр: для MIDI його треба вказати самому."), true); } $("#ln-midis", m).click(); };
+  $("#ln-midis", m).onchange = (e) => midi(e.target);
   $("#ln-dir", m).onclick = () => $("#ln-folder", m).click();
   $("#ln-duel", m).onclick = () => { m.hidden = true; openDuel(); };
   $("#ln-file", m).onclick = () => $("#ln-files", m).click();

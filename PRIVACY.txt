@@ -1,7 +1,7 @@
 ПОЛІТИКА КОНФІДЕНЦІЙНОСТІ INKBEAT
 =================================
 
-Версія від 28 грудня 2026 року. Контакт: inkbeat.mail@gmail.com
+Версія від 29 грудня 2026 року. Контакт: inkbeat.mail@gmail.com
 
 1. Головне
    InkBeat працює на вашому комп'ютері. Ваші пісні, записи, проєкти, тексти й відео
@@ -43,6 +43,8 @@
         Music. Файл читається на вашому комп'ютері й нікуди не надсилається; до
         MusicBrainz ідуть лише імена до 180 виконавців, щоб дізнатися їхні жанри.
         Зберігаються тільки частки жанрів і загальні числа.
+   Файли MIDI, які ви додаєте у вікні «Мій стиль», нікуди не надсилаються. На
+   комп'ютері зберігаються назва файлу й підрахунки ритму та ходів, а не мелодія.
    Ці сервіси можуть бачити вашу IP-адресу, як і під час звичайного відвідування
    сайту; вони обробляють її за власними політиками.
 
@@ -81,7 +83,7 @@
 INKBEAT PRIVACY POLICY
 ======================
 
-Version of 28 December 2026. Contact: inkbeat.mail@gmail.com
+Version of 29 December 2026. Contact: inkbeat.mail@gmail.com
 
 1. In short
    InkBeat runs on your computer. Your songs, recordings, projects, lyrics and videos
@@ -122,6 +124,8 @@ Version of 28 December 2026. Contact: inkbeat.mail@gmail.com
         file. The file is read on your computer and is not sent anywhere; only the
         names of up to 180 artists go to MusicBrainz to look up their genres. Only
         genre shares and total counts are stored.
+   MIDI files you add in the “My style” window are sent nowhere. The computer keeps
+   the file name and counts of rhythm and steps, not the melody.
    These services can see your IP address, as with any website visit, and process
    it under their own policies.
 
