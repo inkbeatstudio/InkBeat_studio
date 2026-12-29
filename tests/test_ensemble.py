@@ -171,3 +171,47 @@ def test_shared_liking_needs_people_or_a_mentor(tmp_path):
             SV.answer(st, "/v1/know/liking", {"id": "a" * 32, **bad})
     SV.answer(st, "/v1/know/forget", {"id": f"{1:032x}"})
     assert ask() is None
+
+
+def test_new_song_takes_the_place_of_a_background_pair(tmp_path, monkeypatch):
+    import time
+
+    from app import server as SV
+    from app.engine.arranger import ideas as ID, liking as LK
+
+    monkeypatch.setattr(SV.P, "workspace", lambda: tmp_path)
+    monkeypatch.setattr(ID, "ready", lambda: True)
+
+    def slow(given, seed, prepare, folder, progress, cancel):
+        for _ in range(2000):
+            if cancel():
+                raise InterruptedError("cancelled")
+            time.sleep(0.01)
+        return {}
+
+    monkeypatch.setattr(LK, "make", slow)
+    c = SV.app.test_client()
+
+    def state(j):
+        return c.get(f"/api/process/{j}").get_json()["status"]
+
+    def until(j, *want):
+        for _ in range(500):
+            if state(j) in want:
+                return state(j)
+            time.sleep(0.01)
+        return state(j)
+
+    a = c.post("/api/arrange/duel", json={}).get_json()["job"]
+    time.sleep(0.1)
+    b = c.post("/api/arrange/duel", json={}).get_json()["job"]
+    assert until(a, "cancelled") == "cancelled" and state(b) == "running"
+    SV._arr_turn(lambda f, m=None: None)
+    try:
+        assert until(b, "cancelled") == "cancelled"
+        monkeypatch.setattr(SV, "ARR_WAIT", 0.2)
+        with pytest.raises(SV.Busy):
+            SV._arr_turn(lambda f, m=None: None)
+    finally:
+        SV.ARR_LOCK.release()
+    assert not SV.DUELS

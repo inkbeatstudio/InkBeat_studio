@@ -24,7 +24,8 @@ function duelPlay(i) {
 }
 function duelFetch(genre, say) {
   const run = DUEL.run;
-  return sgJob("/api/arrange/duel", { genre }, (f, j) => { if (say) say(f, j); }, (id) => { if (run === DUEL.run) DUEL.job = id; else api.post(`/api/process/${id}/cancel`, {}).catch(() => {}); }).finally(() => { if (run === DUEL.run) DUEL.job = null; });
+  let mine = null;
+  return sgJob("/api/arrange/duel", { genre }, (f, j) => { if (say) say(f, j); }, (id) => { mine = id; if (run === DUEL.run) DUEL.job = id; else api.post(`/api/process/${id}/cancel`, {}).catch(() => {}); }).finally(() => { if (run === DUEL.run && DUEL.job === mine) DUEL.job = null; });
 }
 function duelWords(st) {
   if (!st.n) return tr("Виберіть кращий із двох. Після 8 виборів програма почне враховувати ваш смак, а після 100 знатиме його добре.");
@@ -62,7 +63,7 @@ async function openDuel() {
     try {
       let n = DUEL.next;
       DUEL.next = null;
-      if (n && n.g !== gs.value) { await n.p.catch(() => {}); n = null; }
+      if (n && n.g !== gs.value) { if (DUEL.job) api.post(`/api/process/${DUEL.job}/cancel`, {}).catch(() => {}); n = null; }
       if (!live()) return;
       const d = await (n ? n.p : duelFetch(gs.value, (f) => { $("i", bar).style.width = Math.round(Math.max(3, f * 100)) + "%"; }));
       if (!live()) return;

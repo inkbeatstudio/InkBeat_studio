@@ -800,10 +800,17 @@ def project_process(pid):
             job["status"] = "cancelled"
             job["error"] = "Скасовано."
         except Exception as e:
+            if job["cancel"]:
+                job["status"] = "cancelled"
+                job["error"] = "Скасовано."
+                return
             job["status"] = "error"
             job["error"] = _friendly(e)
             job["trace"] = traceback.format_exc()[-1500:]
+        finally:
+            DUELS.pop(jid, None)
 
+    tick.stopped = lambda: bool(job["cancel"])
     threading.Thread(target=work, daemon=True).start()
     return jsonify({"job": jid})
 
@@ -1558,6 +1565,9 @@ def album_open():
     return jsonify({"ok": True})
 
 
+DUELS: dict = {}
+
+
 class JobCancelled(Exception):
     pass
 
@@ -1578,9 +1588,16 @@ def process_cancel(jid):
     return jsonify({"ok": bool(job)})
 
 
-def _bg(fn):
+class Busy(ValueError):
+    pass
+
+
+def _bg(fn, duel=False):
     jid = uuid.uuid4().hex[:10]
     job = _new_job(jid, cancellable=True)
+    if duel:
+        _duels_stop()
+        DUELS[jid] = job
 
     def tick(f, m=None):
         if job["cancel"]:
@@ -1600,10 +1617,17 @@ def _bg(fn):
             job["status"] = "cancelled"
             job["error"] = "Скасовано."
         except Exception as e:
+            if job["cancel"]:
+                job["status"] = "cancelled"
+                job["error"] = "Скасовано."
+                return
             job["status"] = "error"
             job["error"] = _friendly(e)
             job["trace"] = traceback.format_exc()[-1500:]
+        finally:
+            DUELS.pop(jid, None)
 
+    tick.stopped = lambda: bool(job["cancel"])
     threading.Thread(target=work, daemon=True).start()
     return jsonify({"job": jid})
 
@@ -2203,6 +2227,26 @@ def song_file(name):
 
 
 ARR_LOCK = threading.Semaphore(1)
+ARR_WAIT = 240.0
+
+
+def _duels_stop():
+    for job in list(DUELS.values()):
+        if job.get("status") == "running":
+            job["cancel"] = True
+
+
+def _arr_turn(progress, duel=False):
+    if not duel:
+        _duels_stop()
+    if ARR_LOCK.acquire(timeout=0.3):
+        return
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < ARR_WAIT * (4 if duel else 1):
+        progress(0.01, "Чекаю, поки завершиться попереднє створення…")
+        if ARR_LOCK.acquire(timeout=0.5):
+            return
+    raise Busy("Уже створюється інший проєкт. Дочекайтеся завершення.")
 
 
 @app.post("/api/arrange/sound_needs")
@@ -2352,8 +2396,7 @@ def arrange_ideas():
         return ID.flavored(r, genre, flavor, shift)
 
     def run(progress):
-        if not ARR_LOCK.acquire(timeout=12):
-            raise RuntimeError("Уже створюється інший проєкт. Дочекайтеся завершення.")
+        _arr_turn(progress)
         try:
             prof = TS.load() if req.get("taste", True) else None
             return {"ideas": ID.make(req, first["seed"], prepare, NV.load(), folder, max(2, min(4, int(data.get("count") or 3))), progress,
@@ -2391,14 +2434,13 @@ def arrange_duel():
         return LN.enrich(r, AR.plan(r)["genre"], r["seed"], False)
 
     def run(progress):
-        if not ARR_LOCK.acquire(timeout=60):
-            raise RuntimeError("Уже створюється інший проєкт. Дочекайтеся завершення.")
+        _arr_turn(progress, True)
         try:
-            return LK.make(str(data.get("genre") or "") or None, seed, prepare, folder, progress)
+            return LK.make(str(data.get("genre") or "") or None, seed, prepare, folder, progress, progress.stopped)
         finally:
             ARR_LOCK.release()
 
-    return _bg(run)
+    return _bg(run, True)
 
 
 @app.post("/api/arrange/duel/pick")
@@ -2459,8 +2501,7 @@ def arrange_generate():
     def run(progress):
         from .engine.arranger import novelty as NV
 
-        if not ARR_LOCK.acquire(timeout=12):
-            raise RuntimeError("Уже створюється інший проєкт. Дочекайтеся завершення.")
+        _arr_turn(progress)
         out, sigs, marks = [], [], []
         try:
             pool = NV.load() if use_hist else []
@@ -2612,8 +2653,7 @@ def arrange_reference():
     def run(progress):
         from .engine.arranger import novelty as NV
 
-        if not ARR_LOCK.acquire(timeout=12):
-            raise RuntimeError("Уже створюється інший проєкт. Дочекайтеся завершення.")
+        _arr_turn(progress)
         try:
             progress(0.02, "Слухаю пісню-зразок: темп, форма, акорди, ударні…")
             ref = REF.analyse(pid)
@@ -2710,8 +2750,7 @@ def songbuilder_generate():
         return jsonify({"error": str(e)}), 400
 
     def run(progress):
-        if not ARR_LOCK.acquire(timeout=12):
-            raise RuntimeError("Уже створюється інший проєкт. Дочекайтеся завершення.")
+        _arr_turn(progress)
         try:
             progress(0.05, "Розбираю текст: секції, склади, наголоси…")
             _, table = _sb_parse(text)
