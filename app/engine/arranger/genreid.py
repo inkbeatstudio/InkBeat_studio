@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import math
 import threading
 from pathlib import Path
@@ -120,6 +121,30 @@ def of_project(pid: str) -> dict | None:
     return hear(*got) if got else None
 
 
+def _centres() -> dict:
+    with _LOCK:
+        if "centres" not in _C:
+            try:
+                _C["centres"] = {g: np.array(e, np.float32) / (np.linalg.norm(e) + 1e-6) for g, e in json.loads(FILE.with_name("song_ears.json").read_text(encoding="utf-8"))["ears"].items()}
+            except Exception:
+                _C["centres"] = {}
+        return _C["centres"]
+
+
+def _pull(v: np.ndarray, pids: list) -> dict:
+    from . import profiles as PR
+
+    c = {g: float(e @ v / (np.linalg.norm(v) + 1e-6)) for g, e in _centres().items() if e.size == v.size}
+    if not c:
+        return {}
+    mid = sum(c.values()) / len(c)
+    out = {}
+    for p in pids:
+        kin = [x for g, x in c.items() if PR.PROFILES[g]["arch"] == PR.PROFILES[p]["arch"]]
+        out[p] = c[p] - mid if p in c else sum(kin) / len(kin) - mid if kin else 0.0
+    return out
+
+
 def rank(ref: dict, ear: dict | None = None, known: list | None = None, common: dict | None = None) -> list[tuple[str, float]]:
     from . import reference as REF
 
@@ -133,6 +158,9 @@ def rank(ref: dict, ear: dict | None = None, known: list | None = None, common: 
             s += 1.5 * math.log10(max(0.01, fam) / 0.1)
         out[pid] = s
     if v.size:
+        if int(ref.get("ear_v") or 1) == 2:
+            for g, x in _pull(v, list(out)).items():
+                out[g] += 1.5 * x
         near: dict = {}
         for g, e in known or []:
             e = np.array(e, np.float32)

@@ -635,7 +635,7 @@ Source: https://zenodo.org/records/3987831
 Q. Kong, Y. Cao, T. Iqbal, Y. Wang, W. Wang, M. D. Plumbley, "PANNs", IEEE/ACM TASLP 2020
 License: Creative Commons Attribution 4.0 International (CC BY 4.0)
 Used for: listening to songs when the genre is recognised (app/engine/data/song_ear.onnx).
-Changes: the classification layer is removed, the weights are stored in half precision, and a genre layer (song_ear.npz) is trained on FMA recordings under CC BY, CC BY-SA and public domain terms. No recordings are included.
+Changes: the classification layer is removed, the weights are stored in half precision, and a genre layer (song_ear.npz) is trained on FMA recordings under CC BY, CC BY-SA and public domain terms. Average sound fingerprints of 17 genres (song_ears.json) are computed from 293 full recordings under the same terms; titles, artists and licenses are listed in tools/base_songs.json in the source repository. No recordings are included.
 
 Lakh Pianoroll Dataset (cleansed)
 Source: https://zenodo.org/records/5646574

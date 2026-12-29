@@ -215,3 +215,18 @@ def test_new_song_takes_the_place_of_a_background_pair(tmp_path, monkeypatch):
     finally:
         SV.ARR_LOCK.release()
     assert not SV.DUELS
+
+
+def test_genre_centres_pull_only_known_sound():
+    import json
+
+    from app.engine.arranger import genreid as GI, profiles as PR
+
+    ears = json.loads(GI.FILE.with_name("song_ears.json").read_text(encoding="utf-8"))["ears"]
+    assert len(ears) >= 15 and set(ears) <= set(PR.PROFILES)
+    ok = 0
+    for g, e in ears.items():
+        got = GI._pull(np.array(e, np.float32), list(PR.PROFILES))
+        assert set(got) == set(PR.PROFILES)
+        ok += max(ears, key=got.get) == g
+    assert ok == len(ears)
