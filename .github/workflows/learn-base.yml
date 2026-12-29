@@ -1,0 +1,58 @@
+name: Learn base
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "tools/learn_request.txt"
+
+permissions:
+  contents: read
+
+jobs:
+  learn:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Dependencies
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ninja-build libsndfile1
+          grep -v -i "pywebview" requirements.txt > req-ci.txt
+          python -m pip install --upgrade pip
+          pip install -r req-ci.txt
+          pip install torch==2.6.0+cpu torchaudio==2.6.0+cpu --index-url https://download.pytorch.org/whl/cpu
+          pip install demucs==4.0.1
+
+      - name: Native renderer
+        run: |
+          cmake -S native -B /tmp/ibn -G Ninja -DCMAKE_BUILD_TYPE=Release
+          ninja -C /tmp/ibn inkbeat-render
+
+      - name: Models
+        run: python -c "from demucs.pretrained import get_model; get_model('htdemucs'); print('ok')"
+
+      - name: Learn
+        env:
+          INKBEAT_NATIVE_BIN: /tmp/ibn/inkbeat-render
+          INKBEAT_NO_FETCH: "1"
+        run: |
+          python tools/base_learn.py run --part ${{ matrix.part }}/10 --minutes 270 --out part_${{ matrix.part }}.json
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: part-${{ matrix.part }}
+          path: part_${{ matrix.part }}.json
