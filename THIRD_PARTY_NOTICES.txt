@@ -641,7 +641,7 @@ Lakh Pianoroll Dataset (cleansed)
 Source: https://zenodo.org/records/5646574
 H.-W. Dong, W.-Y. Hsiao, L.-C. Yang, Y.-H. Yang, "MuseGAN", AAAI 2018; based on the Lakh MIDI Dataset by C. Raffel
 License: Creative Commons Attribution 4.0 International (CC BY 4.0)
-Used for: statistics by genre only (app/engine/data/tune_styles.json): density, range and repetition of melodies, and chord loops found in at least three songs. Short one-way hashes of melody fragments are used to reject accidental matches. No melodies are included.
+Used for: statistics by genre only (app/engine/data/tune_styles.json) and numeric melody features without notes (app/engine/data/tune_aims.npz): density, range and repetition of melodies, and chord loops found in at least three songs. Short one-way hashes of melody fragments are used to reject accidental matches. No melodies are included.
 
 FMA: A Dataset for Music Analysis (metadata)
 Source: https://github.com/mdeff/fma

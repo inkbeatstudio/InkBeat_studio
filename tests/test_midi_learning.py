@@ -81,7 +81,7 @@ def test_archive_teaches_and_nothing_personal_stays(ml, tmp_path):
     assert (r["ok"], r["same"], len(r["bad"])) == (4, 0, 1)
     assert ml.add("rock", f)["same"] == 4
     g = ml.guide("rock")
-    assert g["n"] == 4 and np.array(g["gap"]).shape == (16, 33) and len(g["iv"]) == 25 and g["aims"] and ml.guide("rock", 1)["gap"] == g["gap"]
+    assert g["n"] == 4 and np.array(g["gap"]).shape == (16, 33) and len(g["iv"]) == 25 and ml.guide("rock", 1)["gap"] == g["gap"] and any(ml.guide("rock", i)["aims"] for i in range(20))
     assert np.array(g["iv"])[[4, 5, 6, 18, 19, 20]].mean() > np.array(g["iv"])[[10, 11, 13, 14]].mean()
     assert ml.status()[0]["active"]
     with pytest.raises(ValueError):
@@ -121,9 +121,29 @@ def test_short_phrases_do_not_break_the_score(ml, tmp_path):
         f = tmp_path / f"{i}.mid"
         f.write_bytes(midi(i))
         ml.add("rock", f)
-    goal = ml.aim(ml.guide("rock"), 3.0)
+    goal = ml.aim(next(g for g in (ml.guide("rock", i) for i in range(40)) if g["aims"]), 3.0)
     for o in ([], [[0, 4, 24]], [[0, 4, 24], [4, 4, 26]], [[0, 4, 24], [4, 4, 26], [8, 4, 24]]):
         assert np.isfinite(ml.score(goal, o, [(0, 1)] * 16, False))
+
+
+def test_learned_files_survive_a_new_network(ml, tmp_path, monkeypatch):
+    for i in range(3):
+        f = tmp_path / f"{i}.mid"
+        f.write_bytes(midi(i, wide=True))
+        ml.add("rock", f)
+    monkeypatch.setattr(ml.TM, "mark", lambda: "other")
+    got = [ml.guide("rock", i) for i in range(20)]
+    assert any(g["aims"] for g in got) and not np.any(got[0]["gap"]) and ml.status()[0]["active"]
+
+
+def test_every_genre_has_real_manners():
+    from app.engine.arranger import profiles as PR, tunemodel as TM
+
+    for g in PR.PROFILES:
+        a = TM.aims(g, 1)
+        assert a and len(a) == 2 and len(a[0][0]) == 6 and np.isfinite(a[0][1]).all()
+        assert str(a) == str(TM.aims(g, 1))
+    assert len({str(TM.aims("rock", s)) for s in range(40)}) > 25
 
 
 def test_upload_route(ml, tmp_path, monkeypatch):

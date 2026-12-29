@@ -61,7 +61,7 @@ def test_section_variant_changes_only_that_section():
         assert p["notes"] and all(sec["start_tick"] <= n[0] < sec["end_tick"] for n in p["notes"])
     was = {(round(a * 4), b) for a, b in dict(old)["lead"]}
     new = V._grid(next(p["notes"] for p in parts if p["role"] == "lead"), ppq)
-    assert V._same(was, new) < 0.8
+    assert V._same(was, new) < 0.6
     assert V.voice_ref("violin")["program"] == 40 and V.voice_ref("choir") and V.voice_ref("немає") is None
 
 

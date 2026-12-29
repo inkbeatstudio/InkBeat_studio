@@ -6,6 +6,7 @@ import os
 import random
 import threading
 import time
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -18,9 +19,10 @@ MIN_FILES = 3
 MAX_FILES = 200
 WINDOWS = 4
 RIVALS = 3
-PULL = 1.0
+PULL = 2.0
 SOFT = 0.5
 GAPS = 33
+FIRST = "980c937ab0"
 _LOCK = threading.RLock()
 
 
@@ -42,6 +44,16 @@ def _save(d: dict) -> None:
     tmp = p.with_suffix(".tmp")
     tmp.write_text(json.dumps(d, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     os.replace(tmp, p)
+
+
+@lru_cache(maxsize=1)
+def judge() -> str:
+    from . import tunecritic as TK
+
+    try:
+        return hashlib.sha256(TK.DATA.read_bytes()).hexdigest()[:10]
+    except OSError:
+        return ""
 
 
 def step_of(genre: str) -> int:
@@ -107,7 +119,7 @@ def study(song: dict, genre: str, seed: int) -> dict:
         k = [minor] + [[int(r), {1: 1, 4: 1, 6: 6}.get(int(q), 0)] for r, q in song["chords"][i:i + 8]]
         if len({tuple(x) for x in k[1:]}) >= 2 and k not in loops:
             loops.append(k)
-    return {"marks": marks, "gap": pack(a["gap"]), "iv": pack(a["iv"]), "gap0": pack(b["gap"]), "iv0": pack(b["iv"]), "ctrls": ctrls, "loops": loops[:4], "bars": song["bars"], "notes": len(song["mel"]), "minor": minor, "net": TM.mark()}
+    return {"marks": marks, "gap": pack(a["gap"]), "iv": pack(a["iv"]), "gap0": pack(b["gap"]), "iv0": pack(b["iv"]), "ctrls": ctrls, "loops": loops[:4], "bars": song["bars"], "notes": len(song["mel"]), "minor": minor, "net": TM.mark(), "judge": judge()}
 
 
 def add(genre: str, file: Path, progress=None, name: str = "") -> dict:
@@ -180,14 +192,18 @@ def _lean(a: np.ndarray, b: np.ndarray, k: float, top: float) -> np.ndarray:
 
 
 def build(rows: list) -> dict | None:
+    n = len(rows)
+    if n < MIN_FILES:
+        return None
+    out = {"n": n, "share": 0.8}
     rows = [r for r in rows if r.get("net") == TM.mark()]
     if len(rows) < MIN_FILES:
-        return None
+        return dict(out, gap=np.zeros((16, GAPS)).tolist(), iv=[0.0] * 25)
     n = len(rows)
     trust = n / (n + 3.0)
     gap = SOFT * trust * _lean(_sum(rows, "gap", 16 * GAPS).reshape(16, GAPS), _sum(rows, "gap0", 16 * GAPS).reshape(16, GAPS), 30.0, 1.4)
     iv = SOFT * trust * _lean(_sum(rows, "iv", 25)[None], _sum(rows, "iv0", 25)[None], 60.0, 1.2)[0]
-    return {"n": n, "share": round(n / (n + 8.0), 2), "gap": np.round(gap, 2).tolist(), "iv": np.round(iv, 2).tolist()}
+    return {**out, "gap": np.round(gap, 2).tolist(), "iv": np.round(iv, 2).tolist()}
 
 
 _C: dict = {}
@@ -205,10 +221,14 @@ def guide(genre: str, seed: int = 0) -> dict | None:
     if not _C["got"]:
         return None
     size = LK.size()
-    fit = [k for k in sorted(rows) if rows[k].get("net") == TM.mark() and rows[k].get("marks") and len(rows[k]["marks"][0]) == size]
+    fit = [k for k in sorted(rows) if rows[k].get("judge", FIRST) == judge() and rows[k].get("marks") and len(rows[k]["marks"][0]) == size]
     if not fit:
         return None
-    r = rows[random.Random(f"{seed}:{genre}:midi").choice(fit)]
+    rng = random.Random(f"{seed}:{genre}:midi")
+    own = rng.random() < len(fit) / (len(fit) + 3.0)
+    r = rows[rng.choice(fit)]
+    if not own:
+        return dict(_C["got"], aims=None)
     return dict(_C["got"], aims=[[list(c), m] for c, m in zip(r["ctrls"], r["marks"])])
 
 
@@ -216,12 +236,12 @@ def aim(g: dict, want: float) -> list:
     return min(g["aims"], key=lambda x: abs(x[0][0] - want))
 
 
-def score(target: list, o: list, chords: list, major: bool) -> float:
+def score(target: list, o: list, chords: list, major: bool, pull: float = PULL) -> float:
     from . import liking as LK
 
     if len(o) < 4:
-        return -3.0 * PULL
-    return -PULL * float(np.mean(np.minimum(9.0, (LK.scaled(o, chords, major) - np.array(target[1], np.float32)) ** 2)))
+        return -3.0 * pull
+    return -pull * float(np.mean(np.minimum(9.0, (LK.scaled(o, chords, major) - np.array(target[1], np.float32)) ** 2)))
 
 
 def extras(genre: str) -> tuple[list, list]:

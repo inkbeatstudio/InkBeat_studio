@@ -18,6 +18,8 @@ THEME = ("intro", "outro", "breakdown")
 SHARE = {"hypno": 0.5, "phonk": 0.8}
 TRIES = 12
 LIKE = 0.8
+PULL = 2.0
+TIED = 0.8
 REPS = {"chorus": (2, 3), "drop": (2, 3), "riff": (3, 3), "verse": (1, 2), "prechorus": (1, 2), "bridge": (0, 2), "reply": (2, 3)}
 
 
@@ -81,6 +83,16 @@ def density(C, kind: str, energy: float) -> float:
     return want
 
 
+def goal(C, want: float, bars: int = 8):
+    if (C.spec.get("midi") or {}).get("aims"):
+        return ML.aim(C.spec["midi"], want), C.spec["midi"]["share"], ML.PULL
+    if bars < 8 or not PULL:
+        return None
+    if "aims" not in C.__dict__:
+        C.aims = TM.aims(C.genre, C.spec["seed"], C.spec.get("ctrls"))
+    return (ML.aim({"aims": C.aims}, want), TIED, PULL) if C.aims else None
+
+
 def controls(C, kind: str, energy: float, rng: random.Random, n: int) -> np.ndarray:
     lo, hi = REPS.get(kind, (1, 2))
     rows = bank(C, rng)
@@ -93,13 +105,13 @@ def controls(C, kind: str, energy: float, rng: random.Random, n: int) -> np.ndar
         ws.append(w ** 0.8 * fit * rep * wide)
     out = []
     dom = 0 if C.genre in ("ua_pop", "kpop", "ua_poprap", "ua_pophouse", "ballad", "rnb", "emorap", "dance_pop", "future_bass") else 1
-    own = ML.aim(C.spec["midi"], want) if C.spec.get("midi") else None
+    own = goal(C, want)
     picks = rng.choices([c for _, c in rows], weights=ws, k=max(1, n // 4 + 1))
     for i in range(n):
         c = picks[i % len(picks)]
         c = [*c[:3], min(4, c[3] + (rng.random() < 0.65)), *c[4:6]]
-        if own and rng.random() < C.spec["midi"]["share"]:
-            c = own[0]
+        if own and rng.random() < own[1]:
+            c = own[0][0]
         out.append([x + 1 for x in c[:6]] + [int(C.mode != "major") + 1, (dom if rng.random() < 0.7 else 1) + 1])
     return np.array(out, np.int64)
 
@@ -210,9 +222,9 @@ def phrase(C, kind: str, chords: list, lo: int, hi: int, center: float, seed, ba
             from . import liking as LK
 
             rows = [(v + LIKE * LK.score(own, o, chords, C.mode == "major") if v > -90 else v, i, o) for v, i, o in rows]
-        if C.spec.get("midi"):
-            goal = ML.aim(C.spec["midi"], density(C, kind, energy))
-            rows = [(v + ML.score(goal, o, chords, C.mode == "major") if v > -90 else v, i, o) for v, i, o in rows]
+        own = goal(C, density(C, kind, energy), bars)
+        if own:
+            rows = [(v + ML.score(own[0], o, chords, C.mode == "major", own[2]) if v > -90 else v, i, o) for v, i, o in rows]
         rows.sort(key=lambda x: (-x[0], x[1]))
         memo[key] = tidy(rows[0][2], chords, bars, a, b, C.mode == "major", end)
     return [[a, d, p + base] for a, d, p in memo[key]]
@@ -288,7 +300,7 @@ def melody(C, s: dict, style: str, lo: int, hi: int, memory: dict) -> list:
 def reply(C, s: dict, lo: int, hi: int, line: list) -> list:
     k = stretch(C)
     size = TM.BARS * k
-    seed = C.spec["seed"] ^ 0x3A17
+    seed = getattr(C, "reply_seed", C.spec["seed"]) ^ 0x3A17
     center = (lo + hi) / 2 + 1
     home = C.__dict__.setdefault("reply_home", {})
     first = s.get("index", 1) == 1

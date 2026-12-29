@@ -67,6 +67,28 @@ def styles() -> dict:
         return _C["st"]
 
 
+def aims(genre: str, seed: int, own: list | None = None) -> list | None:
+    with _LOCK:
+        if "aims" not in _C:
+            try:
+                with np.load(DATA / "tune_aims.npz") as z:
+                    _C["aims"] = {k: z[k] for k in z.files}
+            except Exception:
+                _C["aims"] = {}
+        z = _C["aims"]
+    rng = random.Random(f"{seed}:{genre}:aims")
+    gs = [g for g in GROUPS.get(genre, ("pop909", "pop")) if g + ".m" in z]
+    if not gs:
+        return None
+    g = rng.choices(gs, weights=[3, 2, 1][:len(gs)])[0]
+    i = rng.randrange(len(z[g + ".m"]))
+    if own:
+        like = np.array(rng.choices([k for _, k in own], weights=[w for w, _ in own])[0][:6], float)
+        g, i = min(((x, int(j)) for x in z if x.endswith(".c") for j in (np.abs(z[x].astype(float) - like).sum(-1).mean(1)).argsort(kind="stable")[:1]), key=lambda v: (float(np.abs(z[v[0]][v[1]].astype(float) - like).sum(-1).mean()), v[0]))
+        g = g[:-2]
+    return [[c.tolist(), m.astype(np.float32) / 40] for c, m in zip(z[g + ".c"][i], z[g + ".m"][i])]
+
+
 def group(genre: str, rng: random.Random) -> str | None:
     gs = [g for g in GROUPS.get(genre, ("pop909", "pop")) if g in styles()]
     return rng.choices(gs, weights=[3, 2, 1][:len(gs)])[0] if gs else None
