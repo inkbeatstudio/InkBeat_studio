@@ -76,6 +76,8 @@ def chord_label(root: int, kind: str) -> tuple[str, str]:
 
 def voice(root: int, kind: str, prev: list[int] | None, lo: int = 52, hi: int = 76, size: int = 4) -> list[int]:
     ivs = QUALITY.get(kind, QUALITY[""])
+    if len(ivs) > size > 3:
+        ivs = [i for i in ivs if i != 7]
     pcs = [(root + i) % 12 for i in ivs]
     if len(pcs) < size:
         pcs = pcs + [pcs[0]]

@@ -352,7 +352,7 @@ def get(pid: str) -> dict:
 FLUTE, VIOLIN, CELLO, SAX, HORN = gm(73, 0, "Flute"), gm(40, 0, "Violin"), gm(42, 0, "Cello"), gm(65, 0, "Alto Sax"), gm(60, 0, "French Horns")
 PIANO, CLEAN, NYLON, JAZZ = gm(0, 0, "Grand Piano"), gm(27, 0, "Clean Guitar"), gm(24, 0, "Nylon Guitar"), gm(26, 0, "Jazz Guitar")
 VOX, SYNC, SAW = syn("Вокальний синт"), syn("Синк-лід"), syn("Суперсо-лід")
-VOICES = {"flute": [FLUTE], "violin": [VIOLIN], "cello": [CELLO], "sax": [SAX], "piano": [PIANO], "guitar": [CLEAN, NYLON, JAZZ], "vox": [VOX],
+VOICES = {"flute": [FLUTE], "violin": [VIOLIN], "cello": [CELLO], "sax": [SAX], "piano": [PIANO], "guitar": [CLEAN, NYLON, JAZZ], "vox": [{"engine": "synth", "preset": "Вокальний синт", "pack": ["fxkit", "chop"]}],
           "synth": [SYNC, SAW, syn("Синтвейв-лід"), syn("Квадрат-лід")], "bells": [syn("Дзвіночок (FM)"), gm(11, 0, "Vibraphone"), gm(12, 0, "Marimba"), syn("Плак")]}
 LEADS = {
     "ua_poprap": [VOX, FLUTE, VIOLIN, CLEAN], "ua_pophouse": [VOX, SAX, VIOLIN, SYNC], "ua_slap": [VOX, SYNC, SAW], "ua_wave": [CLEAN, syn("Синтвейв-лід"), VOX],
@@ -364,6 +364,11 @@ LEADS = {
     "edm": [SYNC, SAW, VOX], "future_bass": [SAW, VOX], "melodic_bass": [SAW, VOX], "dnb": [SAW, VOX, SYNC], "liquid": [FLUTE, VOX, VIOLIN], "synthwave": [syn("Синтвейв-лід"), syn("Гувер"), SAX],
     "reggaeton": [FLUTE, VOX, CLEAN, gm(56, 0, "Trumpet")], "afrobeats": [FLUTE, SAX, CLEAN, gm(12, 0, "Marimba")],
 }
+BRIGHT = {"engine": "synth", "preset": "Суперсо-лід", "pack": ["obx", "heverlybills"]}
+CHOPS = {"engine": "synth", "preset": "Вокальний синт", "pack": ["fxkit", "chop"]}
+SUNG = ("ua_pophouse", "ua_slap", "house", "deephouse", "dance_pop", "future_bass", "edm", "kpop", "techhouse", "ukgarage", "trap", "drill", "phonk", "emorap", "ua_poprap", "ua_rap", "afrohouse")
+for _g, _v in LEADS.items():
+    LEADS[_g] = [(CHOPS if _g in SUNG else BRIGHT) if a is VOX else a for a in _v if a.get("preset") != "Трап-флейта"]
 for _g, _v in LEADS.items():
     if _g in PROFILES:
         PROFILES[_g]["alts"] = {**(PROFILES[_g].get("alts") or {}), "lead": copy.deepcopy(_v)}
@@ -410,7 +415,7 @@ def obx(inst, preset):
 ANALOG = {
     "Теплий пад": ["rich", "vintageswell", "settling"], "Темний пад": ["wastelandtwo", "cythrata"], "Ембієнт": ["unfolding", "waveling"], "Скляний пад": ["justapad", "unfolding"], "Свіп-пад": ["sweeprise"],
     "Ностальгійний пад": ["vintageswell", "waveling"], "Лоу-фай пад": ["waveling", "settling"], "Хор (ааа)": ["choiraah2", "tremolochoir"], "Плак": ["j60sawpluck", "riffstructure"], "Фьюче-плак": ["j60pwmpluck", "smallsteps"],
-    "Полісинт 80-х": ["j60neonmain", "santoritime"], "Теплі клавіші": ["epiano4", "spacekies"], "Синтвейв-лід": ["streethawk"], "Синк-лід": ["halogenic"], "Аналоговий бас": ["backtothefuture", "rollingbass"],
+    "Полісинт 80-х": ["j60neonmain", "santoritime"], "Теплі клавіші": ["epiano4", "spacekies"], "Синтвейв-лід": ["streethawk", "heverlybills"], "Синк-лід": ["halogenic", "heverlybills"], "Аналоговий бас": ["backtothefuture", "rollingbass"],
 }
 CHOP = {"engine": "synth", "preset": "Вокальний синт", "pack": ["fxkit", "chop"]}
 CHOP_GENRES = ("ua_pophouse", "ua_slap", "house", "deephouse", "dance_pop", "future_bass", "edm", "kpop", "techhouse", "ukgarage")

@@ -228,7 +228,7 @@ def score_spec(spec: dict, work_dir: Path | None = None, cancel=None, timeout: f
 
 BAL_REF = -15.0
 BAL_MIX = -17.0
-BAL_MAX = 4.0
+BAL_MAX = 14.0
 BAL_PERC_GAP = 6.0
 BAL_BUDGET = 150.0
 

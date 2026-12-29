@@ -10,7 +10,7 @@ ROLE_MIX = {
     "chords": {"vol": -7.0, "pan": -0.12, "rev": -18, "dly": -60},
     "pad": {"vol": -11.0, "pan": 0.0, "rev": -13, "dly": -60},
     "arp": {"vol": -12.0, "pan": 0.35, "rev": -18, "dly": -17},
-    "lead": {"vol": -5.0, "pan": 0.0, "rev": -18, "dly": -21},
+    "lead": {"vol": -5.0, "pan": 0.0, "rev": -14, "dly": -16},
     "counter": {"vol": -10.0, "pan": -0.3, "rev": -15, "dly": -60},
     "fx": {"vol": -13.0, "pan": 0.0, "rev": -20, "dly": -60},
 }
@@ -26,6 +26,19 @@ def room_send(role: str, arch: str) -> float:
 
 
 TARGET_DB = {"drums": 0.0, "bass": -1.5, "chords": -7.0, "pad": -11.0, "lead": -4.0, "arp": -10.0, "counter": -10.0, "perc": -11.0, "fx": -12.0}
+
+
+BED = {"pop": 3.0, "rnb": -2.0, "lofi": 0.0, "rock": 6.0, "folk": 5.0, "ballad": 4.0, "cine": 2.0, "house": -5.5, "techno": -4.0, "trance": -1.0, "dnb": 0.0, "dubstep": 0.5, "trap": 0.5, "latin": 0.5, "afro": 0.5}
+
+
+def targets(arch: str, riff: bool = False) -> dict:
+    b = BED.get(arch, -0.5)
+    out = {"chords": b - 2.5, "pad": b - 6.5, "arp": b - 9.0, "counter": b - 9.5, "lead": max(-4.5, min(-1.5, b - 2.0))}
+    if riff:
+        out.update(chords=b - 1.0, pad=b - 8.5, lead=-6.0)
+    elif arch in ("house", "techno"):
+        out["lead"] = -5.5
+    return {k: round(v, 1) for k, v in out.items()}
 
 
 DULL = (0, 4, 26, 42, 60)

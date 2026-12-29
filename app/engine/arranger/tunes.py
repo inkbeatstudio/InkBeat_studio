@@ -20,6 +20,7 @@ TRIES = 12
 LIKE = 0.8
 PULL = 2.0
 TIED = 0.8
+TURN = 0.6
 REPS = {"chorus": (2, 3), "drop": (2, 3), "riff": (3, 3), "verse": (1, 2), "prechorus": (1, 2), "bridge": (0, 2), "reply": (2, 3)}
 
 
@@ -216,7 +217,7 @@ def phrase(C, kind: str, chords: list, lo: int, hi: int, center: float, seed, ba
         a, b = max(0, lo - base), min(47, hi - base)
         got = TM.sample(chords, controls(C, kind, energy, rng, n), npr, a, b, rel, prefix, rhythm=rhythm, stop=bars * 16, guide=C.spec.get("midi"))
         rows = [(judge(o, chords, kind, bars, lp, C.mode == "major") - pull * abs(sum(p for _, _, p in o) / max(1, len(o)) + base - center) - _twin(o, unlike, base) if o else -99, i, o) for i, (o, lp) in enumerate(got)]
-        rows = [(v - 0.7 * min(4, OR.matches([[a / 4, p] for a, _, p in o])) if v > -90 else v, i, o) for v, i, o in rows]
+        rows = [(v - 1.6 * min(4, OR.matches([[a / 4, p] for a, _, p in o])) if v > -90 else v, i, o) for v, i, o in rows]
         own = C.spec.get("liking")
         if own:
             from . import liking as LK
@@ -338,6 +339,10 @@ def riff(C, s: dict, lo: int, hi: int, center: float, seed) -> list:
     cells = [[[a - x, min(d, x + unit - a)] for a, d, _ in got if x <= a < x + unit] for x in marks]
     best = max(cells, key=lambda c: (min(len(c), 14 * unit // 32), bool(c) and c[0][0] == 0))
     beat = [[a + x, d] for x in marks for a, d in best]
+    if random.Random(f"{seed}:turn").random() < TURN:
+        own = [[a, min(d, TM.TOP - a)] for a, d, _ in got if a >= TM.TOP - 32]
+        if len(own) >= 2 and [[a - TM.TOP + 32, d] for a, d in own] != [[a - unit + 32, d] for a, d in best if a >= unit - 32]:
+            beat = [[a, min(d, max(1, TM.TOP - 32 - a))] for a, d in beat if a < TM.TOP - 32] + own
     got = phrase(C, "riff", ch, lo, hi, center, f"{seed}:c", rhythm=beat, energy=0.75, end=False)
     out = []
     for b0 in range(0, s["bars"], size):

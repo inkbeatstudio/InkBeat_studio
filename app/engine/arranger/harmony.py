@@ -16,6 +16,27 @@ SUBS = {
     "minor": {"VI": ["iv"], "VII": ["v"], "III": ["VII"], "iv": ["VI"]},
     "major": {"IV": ["ii"], "vi": ["iii"], "V": ["iii"], "iii": ["V"]},
 }
+COLOURS = {
+    "minor": {(0, "m"): ("m7", "madd9", "m9"), (5, "m"): ("m7", "m9", "madd9"), (7, "m"): ("m7",), (3, ""): ("maj7", "add9"), (8, ""): ("maj7", "add9", "maj9"), (10, ""): ("add9", "7")},
+    "major": {(0, ""): ("add9", "maj7"), (2, "m"): ("m7", "m9"), (4, "m"): ("m7",), (5, ""): ("maj7", "add9", "maj9"), (7, ""): ("add9", "7"), (9, "m"): ("m7", "madd9", "m9")},
+}
+RICH = {"rnb": 0.95, "lofi": 0.95, "ballad": 0.65, "house": 0.75, "pop": 0.6, "trap": 0.55, "afro": 0.75, "latin": 0.45, "cine": 0.45, "dnb": 0.6, "dubstep": 0.5, "trance": 0.4, "techno": 0.35, "folk": 0.4}
+PLAIN = {"power", "strum"}
+
+
+def enrich(chords: list, tonic: int, mode: str, arch: str, style: str, seed: int) -> None:
+    p = 0.0 if style == "power" else RICH.get(arch, 0.0) * (0.6 if style in PLAIN else 1.0)
+    table = COLOURS.get(mode)
+    if not p or not table:
+        return
+    rng = random.Random(f"{seed}:colour")
+    pick = {k: rng.choice(v if arch in ("rnb", "lofi", "house", "afro") else v[:2]) if rng.random() < p else k[1] for k, v in table.items()}
+    for c in chords:
+        k = ((c["root"] - tonic) % 12, c["quality"])
+        if k in pick:
+            c["quality"] = pick[k]
+
+
 BORROW = {"minor": ("V", 0.25), "major": ("iv", 0.18)}
 
 
@@ -110,6 +131,7 @@ def build_chords(sections: list[dict], profile: dict, tonic: int, mode: str, bpb
             merged[-1]["end_tick"] = c["end_tick"]
         else:
             merged.append(c)
+    enrich(merged, tonic, mode, str(profile.get("arch")), str(profile.get("chords")), seed)
     prev = None
     for c in merged:
         c["voicing"] = T.voice(c["root"], c["quality"], prev, 53, 77, 4)

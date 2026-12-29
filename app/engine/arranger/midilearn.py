@@ -22,6 +22,7 @@ RIVALS = 3
 PULL = 2.0
 SOFT = 0.5
 GAPS = 33
+TONAL = [*range(47, 59), 62]
 FIRST = "980c937ab0"
 _LOCK = threading.RLock()
 
@@ -241,7 +242,11 @@ def score(target: list, o: list, chords: list, major: bool, pull: float = PULL) 
 
     if len(o) < 4:
         return -3.0 * pull
-    return -pull * float(np.mean(np.minimum(9.0, (LK.scaled(o, chords, major) - np.array(target[1], np.float32)) ** 2)))
+    goal = np.array(target[1], np.float32)
+    gap = np.minimum(9.0, (LK.scaled(o, chords, major) - goal) ** 2)
+    if (goal[TM.MODE] > 0) != major:
+        gap = np.delete(gap, TONAL)
+    return -pull * float(gap.mean())
 
 
 def extras(genre: str) -> tuple[list, list]:

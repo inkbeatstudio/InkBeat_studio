@@ -252,7 +252,7 @@ const ARG_REF = {
   afro: { lufs: -10.5, style: "warm", c: [[25, -4], [40, 2], [60, 4], [100, 4], [200, 1.5], [400, 0.5], [1000, -1.5], [2500, -4], [5000, -6], [10000, -9], [16000, -13]] },
 };
 
-const ARG_PEAK_GAP = { perc: 8, fx: 6, counter: 5, pad: 5, arp: 5, chords: 3, lead: 2 };
+const ARG_PEAK_GAP = { perc: 8, fx: 6, counter: 4, pad: 3, arp: 3, chords: 0, lead: 1 };
 
 function arrRefCurve(arch) {
   const R = ARG_REF[arch] || ARG_REF.pop, c = R.c;
@@ -412,7 +412,7 @@ function arrTonalFit(vols, vol0, spec, target, gens) {
   if (ids.length < 2) return {};
   const lo = 2, hi = THIRD.length - 1;
   const role = Object.fromEntries(gens.map((g) => [g.id, g.arr.role]));
-  const vr = (id) => ({ drums: [-0.5, 2], bass: [-3, 1], fx: [-2, 1], perc: [-3, 0], counter: [-3, 0], pad: [-3, 2], lead: [-1, 3] })[role[id]] || [-3, 3];
+  const vr = (id) => ({ drums: [-0.5, 2], bass: [-3, 1], fx: [-2, 1], perc: [-3, 0], counter: [-3, 0], pad: [-1.5, 2], chords: [-1, 3], arp: [-1.5, 3], lead: [-1, 2] })[role[id]] || [-3, 3];
   const SL = THIRD.map((f) => 1 / (1 + Math.pow(f / 120, 2))), SH = THIRD.map((f) => 1 / (1 + Math.pow(5500 / f, 2)));
   const SM = THIRD.map((f) => Math.exp(-0.5 * Math.pow(Math.log2(f / 280) / 0.7, 2)));
   const P = Object.fromEntries(ids.map((id) => [id, spec[id].map((p) => p * Math.pow(10, (vols[id] - vol0[id]) / 10))]));

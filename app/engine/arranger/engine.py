@@ -273,6 +273,8 @@ def active_roles(spec: dict, prof: dict) -> dict:
                     roles.append(r)
         if prof.get("counter") == "none":
             roles = [r for r in roles if r != "counter"]
+        if s["kind"] in ("verse", "drop", "postchorus") and "pad" in have and "pad" not in roles and prof["arch"] not in ("rock", "folk") and not _riffy(spec, prof):
+            roles.append("pad")
         if _riffy(spec, prof) and s["kind"] in ("intro", "verse", "outro"):
             roles = [r for r in roles if r != "lead"]
         out[s["id"]] = [r for r in roles if r not in spec["exclude"]]
@@ -667,6 +669,9 @@ def _pick_inst(prof: dict, role: str, seed: int) -> dict:
     if role == "lead" and "chords" in prof.get("inst", {}):
         busy = _voice_id(_pick_inst(prof, "chords", seed))
         alts = [a for a in alts if _voice_id(a) != busy] or alts
+    if role == "arp" and "lead" in prof.get("inst", {}):
+        busy = _voice_id(_pick_inst(prof, "lead", seed))
+        alts = [a for a in alts if _voice_id(a) != busy] or alts
     return alts[k % len(alts)]
 
 
@@ -701,10 +706,7 @@ def generate(req: dict) -> dict:
                        "fx": MP.chain(r, prof["arch"], inst), "mix": {"vol": mix["vol"], "pan": mix["pan"]},
                        "sends": {"bus_rev": mix["rev"], "bus_room": MP.room_send(r, prof["arch"]), "bus_dly": mix["dly"]}, "automation": MP.automation(spec, r, prof["arch"], prof.get(r) if r in ("bass", "chords", "lead") else None), "glide": r == "bass" and str(prof["bass"]).startswith("808")})
     spec["tracks"] = tracks
-    if prof["arch"] in ("house", "techno"):
-        spec["role_targets"] = {"lead": -7.0}
-    if _riffy(spec, prof):
-        spec["role_targets"] = {"chords": -5.0, "lead": -7.5, "pad": -15.0, "counter": -13.0}
+    spec["role_targets"] = MP.targets(prof["arch"], _riffy(spec, prof))
     if isinstance(req.get("reference"), dict):
         from . import reference as REF
 

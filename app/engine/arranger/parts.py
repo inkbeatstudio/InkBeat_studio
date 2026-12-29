@@ -636,11 +636,17 @@ def pad(C: Ctx, s: dict) -> list:
         if c["end_tick"] <= a or c["start_tick"] >= z:
             continue
         t0 = max(a, c["start_tick"])
-        vo = T.voice(c["root"], c["quality"], prev, 48, 72, 4)
+        vo = T.voice(c["root"], c["quality"], prev, 50, 74, 4)
         prev = vo
         end = min(c["end_tick"], (s["start_bar"] + s["bars"]) * C.bar)
+        v = 64 + int(18 * s["energy"])
         for p in vo:
-            _n(out, t0, end - t0 - 15, p, 64 + int(18 * s["energy"]))
+            _n(out, t0, end - t0 - 15, p, v)
+        low = 40 + (c["root"] - 40) % 12
+        if low < min(vo) - 2:
+            _n(out, t0, end - t0 - 15, low, v - 4)
+        if s["kind"] in ("chorus", "drop", "postchorus") and s["energy"] >= 0.8:
+            _n(out, t0, end - t0 - 15, sorted(vo)[1] + 12, v - 10)
     return out
 
 

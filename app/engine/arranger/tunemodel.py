@@ -22,6 +22,7 @@ GROUPS = {"ua_pop": ("pop909", "pop", "dance"), "kpop": ("pop909", "dance", "pop
           "ua_poprap": ("rnb", "pop909", "rap"), "ua_pophouse": ("house", "pop909", "dance"), "ua_slap": ("dance", "house"), "ua_wave": ("indie", "electronic", "pop"), "house": ("house", "dance"), "techhouse": ("house", "techno"), "deephouse": ("house", "chill"),
           "afrohouse": ("house", "chill"), "ukgarage": ("rnb", "house"), "edm": ("dance", "trance"), "trance": ("trance",), "melodic_techno": ("trance", "techno"), "techno": ("techno",), "dubstep": ("electronic", "dance"), "future_bass": ("dance", "pop909"),
           "melodic_bass": ("trance", "pop909"), "dnb": ("electronic", "trance"), "liquid": ("chill", "soul"), "neuro": ("techno", "electronic"), "breakbeat": ("electronic", "soul"), "reggaeton": ("latin", "rnb", "dance"), "afrobeats": ("reggae", "rnb"), "ethno": ("folk", "house")}
+MODE = 62
 _LOCK = threading.RLock()
 
 
