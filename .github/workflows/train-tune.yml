@@ -1,0 +1,104 @@
+name: Train tune
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "tools/train_request.txt"
+
+permissions:
+  contents: read
+
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: |
+          pip install numpy mido pandas
+          curl -sSfL --retry 5 -o PDMX.csv "https://zenodo.org/api/records/15571083/files/PDMX.csv/content"
+          curl -sSfL --retry 5 -o mid.tar.gz "https://zenodo.org/api/records/15571083/files/mid.tar.gz/content"
+          git clone -q https://github.com/music-x-lab/pop909-dataset pop
+          git -C pop checkout -q d83e6edba6872a704f5d3b8b32f5cb540088dae6
+          python tools/tune_data.py --csv PDMX.csv --tar mid.tar.gz --pop909 pop/POP909 --out songs.pkl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: songs
+          path: songs.pkl
+
+  first:
+    needs: data
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: small, d: 192, layers: 4, heads: 4, drop: "0.2" }
+          - { name: mid, d: 256, layers: 6, heads: 4, drop: "0.15" }
+          - { name: wide, d: 320, layers: 6, heads: 5, drop: "0.2" }
+          - { name: deep, d: 256, layers: 8, heads: 8, drop: "0.2" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy && pip install torch==2.6.0+cpu --index-url https://download.pytorch.org/whl/cpu
+      - uses: actions/download-artifact@v4
+        with:
+          name: songs
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: net-${{ matrix.name }}-first
+      - run: |
+          set -o pipefail
+          TUNE_THREADS=$(nproc) python tools/tune_train.py songs.pkl --out net.pt --minutes 325 --hours 10.7 --d ${{ matrix.d }} --layers ${{ matrix.layers }} --heads ${{ matrix.heads }} --drop ${{ matrix.drop }} | tee log_${{ github.job }}.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: net-${{ matrix.name }}-${{ github.job }}
+          path: |
+            net.pt
+            log_*.txt
+
+  second:
+    needs: first
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: small, d: 192, layers: 4, heads: 4, drop: "0.2" }
+          - { name: mid, d: 256, layers: 6, heads: 4, drop: "0.15" }
+          - { name: wide, d: 320, layers: 6, heads: 5, drop: "0.2" }
+          - { name: deep, d: 256, layers: 8, heads: 8, drop: "0.2" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy && pip install torch==2.6.0+cpu --index-url https://download.pytorch.org/whl/cpu
+      - uses: actions/download-artifact@v4
+        with:
+          name: songs
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: net-${{ matrix.name }}-first
+      - run: |
+          set -o pipefail
+          TUNE_THREADS=$(nproc) python tools/tune_train.py songs.pkl --out net.pt --minutes 325 --hours 10.7 --d ${{ matrix.d }} --layers ${{ matrix.layers }} --heads ${{ matrix.heads }} --drop ${{ matrix.drop }} | tee log_${{ github.job }}.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: net-${{ matrix.name }}-${{ github.job }}
+          path: |
+            net.pt
+            log_*.txt

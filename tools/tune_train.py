@@ -89,7 +89,7 @@ def collate(ws, rng=None, drop=0.15):
 
 
 class Net(nn.Module):
-    def __init__(self, d=192, layers=4, heads=4):
+    def __init__(self, d=192, layers=4, heads=4, drop=0.1):
         super().__init__()
         self.cfg = dict(d=d, layers=layers, heads=heads)
         self.gap, self.pit, self.dur = nn.Embedding(GAPS, d), nn.Embedding(PITCH + 1, d), nn.Embedding(DURS + 1, d)
@@ -109,7 +109,7 @@ class Net(nn.Module):
         self.g1, self.g2 = nn.Linear(d + 144, d), nn.Linear(d, GAPS)
         self.p1, self.p2, self.pi = nn.Linear(d + 144, d), nn.Linear(d, PITCH), nn.Linear(d, 25)
         self.d1, self.d2 = nn.Linear(d, d), nn.Linear(d, DURS + 1)
-        self.drop = nn.Dropout(0.1)
+        self.drop = nn.Dropout(drop)
         for m in self.modules():
             if isinstance(m, nn.Embedding):
                 nn.init.normal_(m.weight, std=0.02)
@@ -166,6 +166,27 @@ class Net(nn.Module):
         return lossg, lossp, lossd
 
 
+def held_loss(net, va, size=64):
+    net.eval()
+    out = {}
+    with torch.no_grad():
+        for dom in range(4):
+            x = [z for z in va if z[2][-1] == dom][:384]
+            if x:
+                r = [[float(q) for q in net(*collate(x[i:i + size]))] for i in range(0, len(x), size)]
+                out[dom] = np.mean(r, 0)
+    return out
+
+
+def digest(songs):
+    import hashlib
+
+    h = hashlib.sha256()
+    for s in songs:
+        h.update(repr((s["dom"], s["bars"], s["tonic"], [tuple(map(int, n)) for n in s["mel"][:40]])).encode())
+    return h.hexdigest()[:16]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("songs")
@@ -175,29 +196,36 @@ def main():
     ap.add_argument("--total", type=int, default=14000)
     ap.add_argument("--d", type=int, default=192)
     ap.add_argument("--layers", type=int, default=4)
+    ap.add_argument("--heads", type=int, default=4)
+    ap.add_argument("--drop", type=float, default=0.1)
+    ap.add_argument("--hours", type=float, default=0)
     A = ap.parse_args()
     songs = pickle.load(open(A.songs, "rb"))
+    print("набір", len(songs), digest(songs), flush=True)
     random.Random(1).shuffle(songs)
     held, train = songs[::25], [s for i, s in enumerate(songs) if i % 25]
     tr, va = windows(train), windows(held, 8)
     del songs, held, train
     w = np.array([{0: 4.0, 1: 2.5, 2: 1.5, 3: 0.6}[int(x[2][-1])] for x in tr])
     w /= w.sum()
-    net = Net(A.d, A.layers)
+    net = Net(A.d, A.layers, A.heads, A.drop)
     opt = torch.optim.AdamW(net.parameters(), lr=1e-3, betas=(0.9, 0.95), weight_decay=0.05)
-    step, ema = 0, None
+    step, ema, spent, best = 0, None, 0.0, None
     f = Path(A.out)
     if f.exists():
         s = torch.load(f, weights_only=True)
         net.load_state_dict(s["net"])
         opt.load_state_dict(s["opt"])
-        step, ema = s["step"], s["ema"]
+        step, ema, spent, best = s["step"], s["ema"], s.get("spent", 0.0), s.get("best")
     if ema is None:
         ema = {k: v.clone() for k, v in net.state_dict().items()}
     print("вікон", len(tr), len(va), "параметрів", sum(p.numel() for p in net.parameters()), "крок", step, flush=True)
     rng, t0, acc = np.random.default_rng(step + 5), time.time(), []
-    while time.time() - t0 < A.minutes * 60 and step < A.total:
-        lr = 1e-3 * min(1, (step + 1) / 400) * (0.04 + 0.96 * 0.5 * (1 + math.cos(math.pi * step / A.total)))
+    shadow = Net(A.d, A.layers, A.heads, 0.0)
+    pack = lambda: {"net": net.state_dict(), "opt": opt.state_dict(), "step": step, "ema": ema, "cfg": net.cfg, "spent": spent + time.time() - t0, "best": best}
+    part = lambda: (spent + time.time() - t0) / (A.hours * 3600) if A.hours else step / A.total
+    while time.time() - t0 < A.minutes * 60 and part() < 1:
+        lr = 1e-3 * min(1, (step + 1) / 400) * (0.04 + 0.96 * 0.5 * (1 + math.cos(math.pi * part())))
         for g in opt.param_groups:
             g["lr"] = lr
         pick = rng.choice(len(tr), 192, p=w)
@@ -217,14 +245,24 @@ def main():
                 ema[k].lerp_(v, 1 - d)
         acc.append([float(x.detach()) for x in ls])
         if step % 1000 == 0:
-            torch.save({"net": net.state_dict(), "opt": opt.state_dict(), "step": step, "ema": ema, "cfg": net.cfg}, f)
+            if A.hours:
+                shadow.load_state_dict(ema)
+                r = held_loss(shadow, va)
+                v = float(np.mean([x.sum() for x in r.values()]) + r[0].sum()) / 2
+                print("відкладені", step, {k: np.round(x, 3).tolist() for k, x in r.items()}, round(v, 4), f"{part():.2f}", flush=True)
+                if best is None or v < best["v"]:
+                    best = {"v": v, "step": step, "ema": {k: x.clone() for k, x in ema.items()}}
+            torch.save(pack(), f)
         if step % 250 == 0:
             print(step, np.round(np.mean(acc[-250:], 0), 3), f"{(time.time() - t0) / 60:.1f} хв", flush=True)
-    torch.save({"net": net.state_dict(), "opt": opt.state_dict(), "step": step, "ema": ema, "cfg": net.cfg}, f)
+    torch.save(pack(), f)
+    if best:
+        ema = best["ema"]
+        print("найкращий крок", best["step"], round(best["v"], 4), flush=True)
     if A.export:
         dest = Path(__file__).resolve().parents[1] / "app" / "engine" / "data" / "tune_model.npz"
         np.savez_compressed(dest, cfg=np.array([net.cfg["d"], net.cfg["layers"], net.cfg["heads"]]), **{k: v.numpy().astype(np.float16) for k, v in ema.items()})
-    test = Net(A.d, A.layers)
+    test = Net(A.d, A.layers, A.heads)
     test.load_state_dict(ema)
     test.eval()
     with torch.no_grad():
