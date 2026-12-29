@@ -15,7 +15,7 @@ ROLE_MIX = {
     "fx": {"vol": -13.0, "pan": 0.0, "rev": -20, "dly": -60},
 }
 ROOM_ARCH = {"rock", "folk", "ballad", "pop", "rnb", "lofi", "latin", "afro", "cine"}
-ROOM = {"drums": -17, "perc": -15, "chords": -24, "counter": -22, "lead": -27, "bass": -60, "pad": -60, "arp": -60, "fx": -60}
+ROOM = {"drums": -20, "perc": -15, "chords": -24, "counter": -22, "lead": -27, "bass": -60, "pad": -60, "arp": -60, "fx": -60}
 
 
 def room_send(role: str, arch: str) -> float:
@@ -47,9 +47,12 @@ DULL = (0, 4, 26, 42, 60)
 def chain(role: str, arch: str, inst: dict) -> list:
     acoustic = inst.get("engine") in ("gm", "gmkit")
     if role == "drums":
-        if acoustic:
-            return [["transient", "Більше кімнати" if arch in ("ballad", "folk", "cine") else "Панчеві барабани"], ["eq", "Барабани: чисто"], ["comp", "Барабани: удар"]]
-        return [["transient", "Панчеві барабани"], ["eq", "Барабани: чисто"], ["comp", "Барабани: удар"]] + ([["drive", "Барабани: агресія"]] if arch in ("dubstep", "dnb", "techno") else [])
+        dense = {"threshold": -30 if arch == "trap" else -27, "ratio": 5, "makeup": 6, "attack": 8, "release": 110}
+        live = acoustic and arch in ("ballad", "folk", "cine", "lofi")
+        c = [["transient", "Панчеві барабани", {"attack": 0.1, "sustain": 0.25, "out": -2}], ["eq", "Барабани: чисто"], ["comp", "Барабани: удар", dense]]
+        if arch != "trap":
+            c.append(["drive", "Барабани: агресія", {"drive": 5 if live else 7, "mix": 0.3 if live else 0.4, "output": -2}])
+        return c + [["reverb", "Кімната HD", {"mix": 0.18 if live else 0.14, "decay": 0.7 if live else 0.55}]]
     if role == "perc":
         return [["eq", "Барабани: чисто"]]
     if role == "bass":

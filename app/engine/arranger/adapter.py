@@ -89,6 +89,8 @@ PK_PACKS = {}
 PRO_KITS = {"trap": ("trap", 6), "drill": ("drill", 4), "phonk": ("phonk", 3), "rnb": ("rnb", 4), "pop": ("pop", 4), "house": ("house", 5), "techno": ("techno", 3),
             "dnb": ("dnb", 3), "synthwave": ("synthwave", 4), "boombap": ("boombap", 4), "lofi": ("boombap", 4), "reggaeton": ("reggaeton", 3), "afrobeat": ("afrobeat", 3),
             "amapiano": ("afrobeat", 3), "etno": ("pop", 4)}
+HATS = [(0, 1.0), (-14, 0.9), (9, 0.95), (-5, 0.86)]
+ALIVE = {36: [(0, 0.76)], 35: [(0, 0.76)], 42: HATS, 44: HATS, 46: HATS[:2], 38: [(0, 1.25), (-7, 1.18), (6, 1.21)], 40: [(0, 1.25), (-7, 1.18)], 39: [(0, 1.0), (-10, 0.94)], 37: HATS[:2]}
 DRUM_GROUPS = [[35, 36], [38, 40, 37], [42, 44], [46, 42], [41, 43, 45, 47, 48, 50], [49, 57, 52, 55], [51, 59, 53], [39, 37, 38], [54, 70, 69], [56, 75]]
 AMP = {29: [["eq", "Гітара: перед підсилювачем"], ["drive", "Гітара: овердрайв"], ["eq", "Гітарний кабінет"]],
        30: [["eq", "Гітара: перед підсилювачем"], ["drive", "Гітара: дисторшн"], ["eq", "Гітарний кабінет"]]}
@@ -321,6 +323,8 @@ def pro_kit(pk: str, take=0) -> tuple[str, list]:
         return "", []
     try:
         try:
+            if CT.outdated("prokits"):
+                CT.install("prokits", only=sorted(CT._installed("prokits") | {kid}))
             return kid, CT.pack_zones("prokits", kid)["zones"]
         except ValueError:
             CT.install("prokits", only=[kid])
@@ -329,13 +333,25 @@ def pro_kit(pk: str, take=0) -> tuple[str, list]:
         return "", []
 
 
+def _alive(zones: list) -> list:
+    out = []
+    for z in zones:
+        steps = ALIVE.get(z["lo"]) if z["lo"] == z["hi"] and z.get("seqn") in (None, 0, 1) else None
+        if not steps:
+            out.append(z)
+            continue
+        for k, (tune, gain) in enumerate(steps):
+            out.append({**z, **({"seq": k + 1, "seqn": len(steps)} if len(steps) > 1 else {}), "tune": float(z.get("tune") or 0) + tune, "gain": round(float(z.get("gain") or 1) * gain, 4)})
+    return out
+
+
 def genre_kit(pk: str, take=0) -> dict | None:
     base = _genre_kit(pk)
     kid, pro = pro_kit(pk, take)
     if not pro:
         return base
     have = {z["lo"] for z in pro}
-    zones = [dict(z) for z in pro] + [z for z in (base or {}).get("zones") or [] if z["lo"] not in have]
+    zones = _alive([dict(z) for z in pro]) + [z for z in (base or {}).get("zones") or [] if z["lo"] not in have]
     if base is None:
         zones = _drum_fill(zones)
     for z in zones:

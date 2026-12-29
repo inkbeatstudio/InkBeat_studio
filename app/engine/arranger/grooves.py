@@ -170,6 +170,14 @@ def lanes(style: str, bpm: float | None = None, num: int = 4, seed: int | None =
 
     import random
 
+    from . import beatbook as BB
+
+    book = BB.pats(style, seed) if num == 4 and seed is not None else None
+    if book:
+        own = OWN.get(style) or {}
+        g = next((x for x in genrebank.GENRES if x["id"] == (STYLE_GB.get(style) or own.get("gb"))), None) or {}
+        kind = own.get("perc") or (g.get("perc") or ["shaker"])[0]
+        return {"pats": book, "perc": kind, "perc_note": PERC.get(kind, 70), "soft": HUMAN_SOFT if style in HUMAN else None, "human": True, "book": True}
     first = LOOP_FIRST.get(style, 0) > random.Random(f"{seed}:first").random() if seed is not None else False
     hp = [] if first and loop_pats(style, bpm or 0, num, seed) else human_pats(style, bpm or 0, num, seed)
     if hp:
@@ -244,7 +252,7 @@ def _mutate_human(p: dict, rng, style: str | None) -> dict:
 
 
 def mutate(groove: dict, rng, style: str | None) -> dict:
-    if groove.get("human") and style in STRAIGHT:
+    if groove.get("book") or groove.get("human") and style in STRAIGHT:
         return groove
     if groove.get("human"):
         return {**groove, "pats": [_mutate_human(p, rng, style) for p in groove["pats"]]}

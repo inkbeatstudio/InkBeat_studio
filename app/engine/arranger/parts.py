@@ -4,6 +4,7 @@ import bisect
 import math
 import random
 
+from . import beatbook as BB
 from . import edmmodel as EM
 from . import genremodel as GM
 from . import popmodel as PM
@@ -60,7 +61,10 @@ def drums(C: Ctx, s: dict, nxt: dict | None, groove: dict, pick: int) -> list:
     kind = s["kind"]
     pats = groove["pats"]
     human = bool(groove.get("human"))
-    if human:
+    if groove.get("book"):
+        base = 2 if kind in ("chorus", "drop", "postchorus") and e >= 0.66 else 0
+        pat, alt = pats[base], pats[base + 1]
+    elif human:
         n = len(pats)
         lo_i = max(0, int((min(0.999, e) - 0.3) * n))
         hi_i = max(lo_i, min(n - 1, int((min(0.999, e) + 0.3) * n)))
@@ -126,7 +130,14 @@ def drums(C: Ctx, s: dict, nxt: dict | None, groove: dict, pick: int) -> list:
                 _n(out, at, ln, note, v)
                 if lane == "k":
                     kicks.append(at)
-        if style in ("trap", "trap_slow", "drill", "phonk") and e >= 0.6 and b % 2 == 1 and C.complexity > 0.25:
+        if groove.get("book") and style in BB.ROLLS and steps == 16 and e >= 0.5 and not lastbar and C.complexity > 0.25 and not sparse:
+            if C.rng.random() < (0.8 if b % 2 else 0.25):
+                hits = BB.roll(style, C.rng, st16, steps)
+                a, z = t0 + hits[0][0], t0 + hits[-1][0] + hits[-1][1]
+                out[:] = [x for x in out if not (x[2] in (42, 46) and a <= x[0] < z)]
+                for d, ln, v in hits:
+                    _n(out, t0 + d, ln, 42, int(v * (0.86 + 0.18 * e)))
+        elif style in ("trap", "trap_slow", "drill", "phonk") and not groove.get("book") and e >= 0.6 and b % 2 == 1 and C.complexity > 0.25:
             r = C.rng.random()
             start = t0 + (steps - 4) * st16 if r < 0.5 else t0 + (steps - 8) * st16
             div = 3 if r < 0.3 else 2
@@ -140,7 +151,14 @@ def drums(C: Ctx, s: dict, nxt: dict | None, groove: dict, pick: int) -> list:
             _n(out, t0 + (steps - 1) * st16, st16, 38, 84)
         C.kicks.setdefault(s["start_bar"] + b, kicks)
         if lastbar and nxt:
-            out.extend(_fill(C, t0, s, nxt, style))
+            if groove.get("book") and steps == 16 and kind not in ("build", "prechorus", "outro"):
+                a, hits = BB.fill(style, C.rng, nxt["kind"] in ("chorus", "drop"))
+                if not sparse:
+                    out[:] = [x for x in out if x[0] < t0 + a * st16 or x[0] >= t0 + C.bar]
+                    for i, note, v in hits:
+                        _n(out, t0 + i * st16, st16, note, int(v * (0.86 + 0.18 * e)))
+            else:
+                out.extend(_fill(C, t0, s, nxt, style))
     if kind not in ("intro",) or e > 0.45:
         _n(out, s["start_bar"] * C.bar, C.ppq * 2, 49, 96 if e > 0.7 else 78)
     if nxt is None and kind == "outro":

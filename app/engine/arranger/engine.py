@@ -4,6 +4,7 @@ import random
 import zlib
 import time
 
+from . import beatbook as BB
 from . import basslines as BL
 from . import beatriff as BR
 from . import candy as CY
@@ -314,7 +315,7 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
     C.riff_plucked = BR.plucked(next((t.get("instrument_ref") for t in spec.get("tracks") or [] if t.get("role") == "chords"), None) or _pick_inst(prof, "chords", spec["seed"]))
     C.bass_seed = seed if seed is not None and "bass" in want_roles(roles) else spec["seed"]
     beat = _riffy(spec, prof) and C.steps() == 16
-    C.human_drums = bool(groove.get("human"))
+    C.human_drums = bool(groove.get("human")) and not groove.get("book")
     act = active_roles(spec, prof)
     want = [r for r in K.ROLES if (roles is None or r in roles) and r not in spec["exclude"]]
     notes = {r: [] for r in K.ROLES}
@@ -467,6 +468,13 @@ def _events(C, prof: dict, secs: list, notes: dict, want: list, section_ids, sun
                 if sum(t0 <= t < t1 for t in sung) >= 3:
                     notes["drums"].append([t1 - 2 * s16, s16, 38, 84])
                     continue
+                if C.steps() == 16 and prof.get("drums") in BB.BOOK:
+                    for k, nt, v in BB.fill(prof["drums"], rng, False)[1]:
+                        if k >= 12:
+                            notes["drums"].append([t0 + (k - 12) * s16, s16, nt, int(v * 0.95)])
+                    if acoustic:
+                        notes["drums"].append([t1, ppq * 2, 49, 92])
+                    continue
                 seq = rng.choice([[38, 38, 47, 45], [50, 47, 45, 43], [38, 47, 38, 43]]) if acoustic else rng.choice([[38, 38, 38, 38], [39, 39, 38, 38], [38, 0, 38, 38]])
                 for k, nt in enumerate(seq):
                     if nt:
@@ -493,7 +501,10 @@ def _replies(C, prof: dict, secs: list, notes: dict, sung: list, section_ids) ->
             z = a + (b + 1) * bar
             if any(z - 4 * s16 <= t < z for t in sung) or not any(z - 2 * bar <= t < z for t in sung) or rng.random() > 0.65:
                 continue
-            seq = rng.choice([((-3, 38, 46), (-1, 38, 66)), ((-4, 38, 44), (-3, 38, 50), (-1, 36, 88)), ((-2, 47, 74), (-1, 45, 82)), ((-3, 36, 84), (-2, 38, 60))])
+            opts = [((-3, 38, 46), (-1, 38, 66)), ((-4, 38, 44), (-3, 38, 50), (-1, 36, 88)), ((-3, 36, 84), (-2, 38, 60))]
+            if prof.get("drums") in BB.LIVE:
+                opts.append(((-2, 47, 74), (-1, 45, 82)))
+            seq = rng.choice(opts)
             for k, p, v in seq:
                 if (z + k * s16) // s16 not in hit:
                     notes["drums"].append([z + k * s16, s16, p, v])
