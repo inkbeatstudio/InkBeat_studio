@@ -4,6 +4,7 @@ import random
 
 import numpy as np
 
+from . import hooks as HK
 from . import midilearn as ML
 from . import originality as OR
 from . import story as ST
@@ -46,6 +47,10 @@ def stretch(C) -> int:
     if C.p.get("arch") in HALF_ARCH or C.p.get("drums") in ("trap", "drill", "dnb", "dubstep", "phonk"):
         return 2 if C.spec["bpm"] >= 116 else 1
     return 2 if C.spec["bpm"] >= 150 and C.p.get("arch") != "rock" else 1
+
+
+def pace(C) -> int:
+    return 1 if HK.on(C) and C.p.get("drums") in ("trap", "drill", "phonk") and C.spec["bpm"] <= 168 else stretch(C)
 
 
 def _qual(q: str) -> int:
@@ -213,6 +218,9 @@ def phrase(C, kind: str, chords: list, lo: int, hi: int, center: float, seed, ba
         if C.spec.get("midi"):
             n = n * 3 // 2
         rel = {(p - C.tonic) % 12 for p in C.scale}
+        if HK.on(C):
+            memo[key] = _hook(C, kind, chords, max(0, lo - base), min(47, hi - base), center - base, rng, bars, prefix, rhythm, energy, rel, unlike, base)
+            return [[a, d, p + base] for a, d, p in memo[key]]
         pull = 0.14 if C.spec.get("mood") in ("dark", "low") else 0.05
         a, b = max(0, lo - base), min(47, hi - base)
         got = TM.sample(chords, controls(C, kind, energy, rng, n), npr, a, b, rel, prefix, rhythm=rhythm, stop=bars * 16, guide=C.spec.get("midi"))
@@ -231,6 +239,35 @@ def phrase(C, kind: str, chords: list, lo: int, hi: int, center: float, seed, ba
     return [[a, d, p + base] for a, d, p in memo[key]]
 
 
+def _manner(C, kind: str) -> list | None:
+    own = C.spec.get("ctrls")
+    rng = random.Random(f"{C.spec['seed']}:{kind}:manner")
+    if not own or rng.random() > 0.85:
+        return None
+    rows = sorted(own, key=lambda r: tuple(r[1]))
+    c = list(rng.choices([k for _, k in rows], weights=[w for w, _ in rows])[0])
+    if kind in ("chorus", "drop"):
+        c[0] = max(c[0], max((k[0] for w, k in rows if w >= 0.2 * max(x for x, _ in rows)), default=c[0]) - 1)
+    return c
+
+
+def _hook(C, kind, chords, lo, hi, center, rng, bars, prefix, src, energy, scale, unlike, base) -> list:
+    if src is not None:
+        return HK.fit(src, chords, scale, lo, hi, bars * 16)
+    if prefix:
+        whole = [[a, d, p - base] for a, d, p in unlike] if unlike else prefix
+        cut = max(x[0] for x in prefix) // 16 * 16 + 16
+        return HK.vary(whole, min(96, cut), chords, scale, lo, hi, center, kind, rng)
+    own = C.spec.get("liking")
+    extra = None
+    if own:
+        from . import liking as LK
+
+        def extra(o):
+            return LIKE * LK.score(own, o, chords, C.mode == "major")
+    return [x for x in HK.compose(chords, scale, lo, hi, center, kind, str(C.p.get("arch")), rng, energy, extra=extra, manner=_manner(C, kind)) if x[0] < bars * 16]
+
+
 def _twin(o: list, unlike: list | None, base: int) -> float:
     if not unlike:
         return 0.0
@@ -245,7 +282,7 @@ def _seed(C, memory: dict):
 
 
 def melody(C, s: dict, style: str, lo: int, hi: int, memory: dict) -> list:
-    k = stretch(C)
+    k = pace(C)
     deep = C.spec.get("mood") in ("dark", "low")
     lo, hi = lo - 3, hi + (0 if deep else 3)
     seed = _seed(C, memory)
@@ -271,7 +308,7 @@ def melody(C, s: dict, style: str, lo: int, hi: int, memory: dict) -> list:
         base = shift_of(C, lo, top, center)
         rel = [[a, d, p - base] for a, d, p in main]
         if ch[: bars * 2] != home["chords"][: bars * 2]:
-            rh = [x[:2] for x in rel if x[0] < bars * 16]
+            rh = [x[: 3 if HK.on(C) else 2] for x in rel if x[0] < bars * 16]
             got = phrase(C, src, ch, lo, top, center, f"{seed}:r", bars, rhythm=rh, energy=e)
         elif bars == TM.BARS and not theme and (again or final and b0 + n >= s["bars"] and s["bars"] > size):
             cut = 64 if again and j == 0 else 32 if again else 64
@@ -299,7 +336,7 @@ def melody(C, s: dict, style: str, lo: int, hi: int, memory: dict) -> list:
 
 
 def reply(C, s: dict, lo: int, hi: int, line: list) -> list:
-    k = stretch(C)
+    k = pace(C)
     size = TM.BARS * k
     seed = getattr(C, "reply_seed", C.spec["seed"]) ^ 0x3A17
     center = (lo + hi) / 2 + 1
@@ -313,7 +350,7 @@ def reply(C, s: dict, lo: int, hi: int, line: list) -> list:
         base = home.setdefault("chords", ch)
         got = phrase(C, "reply", base, lo, hi, center, seed, energy=0.7)
         if ch != base:
-            got = phrase(C, "reply", ch, lo, hi, center, f"{seed}:r", rhythm=[[a, d] for a, d, _ in got], energy=0.7)
+            got = phrase(C, "reply", ch, lo, hi, center, f"{seed}:r", rhythm=[[a, d, p - shift_of(C, lo, hi, center)][: 3 if HK.on(C) else 2] for a, d, p in got], energy=0.7)
         for a, d, p in got:
             at = t0 + a * C.s16 * k
             if at >= (s["start_bar"] + s["bars"]) * C.bar or (first and a // 16 % 4 < 2):
@@ -328,12 +365,18 @@ def reply(C, s: dict, lo: int, hi: int, line: list) -> list:
 
 
 def riff(C, s: dict, lo: int, hi: int, center: float, seed) -> list:
-    k = stretch(C)
+    k = pace(C)
     size = TM.BARS * k
     t0 = s["start_bar"] * C.bar
     ch = harmony(C, t0, k)
     memo = C.__dict__.setdefault("riff_home", {"chords": ch})
     got = phrase(C, "riff", memo["chords"], lo, hi, center, seed, energy=0.75, end=False)
+    if HK.on(C):
+        if ch != memo["chords"]:
+            b = shift_of(C, lo, hi, center)
+            got = phrase(C, "riff", ch, lo, hi, center, f"{seed}:c", rhythm=[[a, d, p - b] for a, d, p in got], energy=0.75, end=False)
+        return [[at, p, 88 if a % 16 == 0 else 80 if a % 4 == 0 else 72, d * C.s16 * k] for b0 in range(0, s["bars"], size) for a, d, p in got
+                for at in [(s["start_bar"] + b0) * C.bar + a * C.s16 * k] if at < (s["start_bar"] + s["bars"]) * C.bar]
     unit = 32 if k == 2 else 64
     marks = range(0, TM.TOP, unit)
     cells = [[[a - x, min(d, x + unit - a)] for a, d, _ in got if x <= a < x + unit] for x in marks]
