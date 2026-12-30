@@ -23,6 +23,9 @@ def test_laid_back_chords_in_soul_genres():
 def test_straight_genres_stay_on_grid():
     _, T = _tracks("pop")
     offs = [min(n["start_tick"] % 240, 240 - n["start_tick"] % 240) for n in T["chords"]["notes"]]
+    assert max(offs) <= 90 and sum(offs) / len(offs) < 30
+    _, T = _tracks("trance")
+    offs = [min(n["start_tick"] % 240, 240 - n["start_tick"] % 240) for n in T["chords"]["notes"]]
     assert sum(1 for o in offs if o <= 12) / len(offs) > 0.9
 
 

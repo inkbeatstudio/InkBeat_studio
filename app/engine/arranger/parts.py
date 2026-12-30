@@ -5,6 +5,7 @@ import math
 import random
 
 from . import beatbook as BB
+from . import hands as HA
 from . import edmmodel as EM
 from . import genremodel as GM
 from . import popmodel as PM
@@ -1145,8 +1146,10 @@ def humanize(C: Ctx, notes: list, role: str) -> list:
         for st, ps in groups.items():
             if len(ps) >= 3:
                 top[st] = (max(ps), min(ps))
-    for st, du, p, v in notes:
-        if st in top:
+    ref = (getattr(C, "refs", None) or {}).get(role)
+    felt = HA.feel(C, notes, role, ref) if h > 0 and role in ("chords", "pad", "arp", "counter") else {}
+    for i, (st, du, p, v) in enumerate(notes):
+        if st in top and not felt:
             v += int(round((5 if p == top[st][0] else 0 if p == top[st][1] else -3) * h))
         pos = (st // st16) % 2 if st % st16 == 0 else 0
         sw = int(C.swing * st16) if pos == 1 and not live else 0
@@ -1154,6 +1157,9 @@ def humanize(C: Ctx, notes: list, role: str) -> list:
         vel = v + int(rnd.uniform(-1, 1) * h * (8 if role != "drums" else 10) * (0.3 if live else 1.0))
         if role in ACCENT and h > 0:
             vel += int(round((4 if st % C.ppq == 0 else -3 if st % (2 * st16) else 0) * h))
+        if felt:
+            jitter = felt[i][0]
+            vel += felt[i][1]
         ns = max(0, st + sw + jitter + laid)
         if kicks:
             i = bisect.bisect_left(kicks, st - st16 // 2)

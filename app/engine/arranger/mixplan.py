@@ -145,6 +145,12 @@ def automation(spec: dict, role: str, arch: str, style: str | None = None) -> di
         if s["kind"] in ("build", "prechorus") and role != "fx" and i + 1 < len(secs):
             end = _lift(secs[i + 1]["energy"], role)
             vol.append([b - 0.25, end])
+        elif role in ("pad", "arp", "chords") and s["kind"] in ("verse", "bridge", "breakdown") and s["bars"] >= 4 and i + 1 < len(secs) and secs[i + 1]["kind"] in ("chorus", "drop"):
+            end = max(o, _lift(secs[i + 1]["energy"], role)) + (1.0 if role != "chords" else 0.0)
+            if end - o >= 0.5:
+                vol += [[b - 2 * bpb, o], [b - 0.25, end]]
+            else:
+                end = o
         if s["kind"] == "outro" and i == len(secs) - 1 and s["bars"] >= 2:
             fade = min(4, s["bars"]) * bpb
             vol += [[b - fade, o], [b, -40.0]]

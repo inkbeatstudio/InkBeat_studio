@@ -8,7 +8,7 @@ FILE = Path(__file__).resolve().parent.parent / "data" / "edm_model.json"
 _CACHE: dict = {}
 CHORDS = {"stab_sparse": (0, 6), "stab_offbeat": (2, 6, 10, 14), "stab_disco": (0, 3, 6, 10, 12), "supersaw": (0, 3, 6, 8, 11, 14), "futurebass": (0, 3, 6, 10, 12), "piano_house": (0, 3, 6, 10, 12), "rhodes_house": (0, 6, 10)}
 BASS = {"offbeat": (2, 6, 10, 14), "edm": (0, 2, 4, 6, 8, 10, 12, 14), "techhouse": (0, 3, 6, 10, 11, 14), "garage": (0, 6, 10, 14), "disco": (0, 2, 4, 6, 8, 10, 12, 14)}
-SHARE = 0.75
+SHARE = 1.0
 
 
 def cells() -> list:

@@ -5,6 +5,7 @@ import zlib
 import time
 
 from . import beatbook as BB
+from . import hands as HA
 from . import basslines as BL
 from . import beatriff as BR
 from . import candy as CY
@@ -313,6 +314,8 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
     C.riff_seed = seed if seed is not None and "chords" in want_roles(roles) else spec["seed"]
     C.reply_seed = seed if seed is not None and "lead" in want_roles(roles) else spec["seed"]
     C.riff_plucked = BR.plucked(next((t.get("instrument_ref") for t in spec.get("tracks") or [] if t.get("role") == "chords"), None) or _pick_inst(prof, "chords", spec["seed"]))
+    given = {t.get("role"): t.get("instrument_ref") for t in spec.get("tracks") or []}
+    C.refs = {r: given.get(r) or _pick_inst(prof, r, spec["seed"]) for r in ("chords", "pad", "arp", "counter") if prof["alts"].get(r)}
     C.bass_seed = seed if seed is not None and "bass" in want_roles(roles) else spec["seed"]
     beat = _riffy(spec, prof) and C.steps() == 16
     C.human_drums = bool(groove.get("human")) and not groove.get("book")
@@ -360,7 +363,15 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
             ear = lead_here or [n for n in heard or [] if s["start_tick"] <= n[0] < s["end_tick"]]
             notes["bass"] += BL.line(C, s, prof["bass"], ear, drum_notes) or PT.bass(C, s, prof["bass"])
         if "chords" in here and "chords" in want:
-            notes["chords"] += BR.chords(C, s) if _riffy(spec, prof) and C.steps() == 16 else PT.follow_chords(C, s, PT.chords(C, s, prof["chords"]))
+            if _riffy(spec, prof) and C.steps() == 16:
+                played = BR.chords(C, s)
+            else:
+                played = PT.follow_chords(C, s, PT.chords(C, s, prof["chords"]))
+                if C.human > 0 and C.complexity >= 0.3 and not spec.get("virtual_meter"):
+                    played = HA.phrase(C, s, played, prof["chords"], C.refs["chords"], nxt is None or nxt["kind"] in ("chorus", "drop"))
+            if prof["chords"] in HA.RING:
+                played = HA.ring(C, played, C.refs["chords"], s["end_tick"])
+            notes["chords"] += played
         if "pad" in here and "pad" in want:
             notes["pad"] += PT.pad(C, s)
         if "arp" in here and "arp" in want:
@@ -441,6 +452,17 @@ def _events(C, prof: dict, secs: list, notes: dict, want: list, section_ids, sun
                 if r == "fx" or (r == "drums" and not club):
                     continue
                 notes[r] = _cut(notes[r], end - gap, end)
+        if nxt and nxt["kind"] in ("chorus", "drop") and s["kind"] in ("verse", "bridge", "breakdown") and s["bars"] >= 4 and C.complexity >= 0.3 and C.steps() == 16 and not _riffy(C.spec, prof):
+            brk = random.Random(f"{C.spec['seed']}:breath:{s['start_bar']}")
+            if brk.random() < (0.3 if form in CALM_FORMS else 0.6):
+                hole = 2 * s16 if form in CALM_FORMS else brk.choice([2 * s16, ppq])
+                for r in ("bass", "chords", "pad", "arp"):
+                    if r in want:
+                        notes[r] = _cut(notes[r], end - hole, end)
+        if s["kind"] in ("chorus", "drop") and i and secs[i - 1]["kind"] not in ("chorus", "drop"):
+            for r in ("chords", "bass"):
+                if r in want:
+                    notes[r] = [[n[0], n[1], n[2], min(122, n[3] + 7)] if a <= n[0] < a + s16 // 2 else n for n in notes[r]]
         if _riffy(C.spec, prof) and s["kind"] == "verse" and s.get("index", 1) >= 2 and s["bars"] >= 8 and rng.random() < 0.4:
             hole = 2 * bar
             if "bass" in want:
