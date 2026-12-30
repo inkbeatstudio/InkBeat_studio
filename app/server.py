@@ -2218,6 +2218,73 @@ def song_upload():
     return jsonify({"id": name, "seconds": round(secs, 2)})
 
 
+@app.get("/api/song/src/<name>")
+def song_src(name):
+    f = P.workspace() / "_generated" / "_src" / Path(name).name
+    if not f.exists() or f.suffix.lower() != ".wav":
+        abort(404)
+    return send_file(f, mimetype="audio/wav", conditional=True)
+
+
+@app.post("/api/project/<pid>/living")
+def project_living(pid):
+    from .engine import compose as CM
+    from .engine import extra_models as XM
+    from .engine import living as LV
+
+    _pdir(pid)
+    data = request.get_json(force=True, silent=True) or {}
+    if XM.path("song") is None:
+        return jsonify({"error": "Потрібен модуль «Створення пісень». Встановіть його в цьому вікні або в Налаштування → Додаткові модулі."}), 400
+    v = Path(str(data.get("src_id") or "")).name
+    src = P.workspace() / "_generated" / "_src" / v
+    if not v or not src.exists():
+        return jsonify({"error": "Звук пісні не отримано. Спробуйте ще раз."}), 400
+    args = dict(LV.request(data, dict(data.get("meta") or {})), title=str(data.get("title") or "Живе звучання"), src=str(src))
+    folder = P.workspace() / "_generated"
+
+    def run(progress):
+        out = CM.song(args, folder, lambda f: progress(0.97 * f))
+        progress(0.98)
+        info = LV.finish(out, src)
+        return {"path": str(out), "name": out.stem, "url": "/api/song/file/" + out.name, "level": args["level"], **info}
+
+    return _bg(run)
+
+
+@app.post("/api/project/<pid>/living/track")
+def project_living_track(pid):
+    from .engine import extras as X
+
+    _pdir(pid)
+    data = request.get_json(force=True, silent=True) or {}
+    src = P.workspace() / "_generated" / Path(str(data.get("name") or "")).name
+    if src.suffix.lower() != ".wav" or not src.exists():
+        return jsonify({"error": "Готовий звук не знайдено. Створіть його ще раз."}), 400
+    tm = P.timing(P.load_project(pid))
+    return jsonify(X.add_recording(pid, src, -float(tm.get("pad") or 0), "Живе звучання", "other", False))
+
+
+@app.post("/api/song/reveal")
+def song_reveal():
+    import shutil
+
+    data = request.get_json(force=True, silent=True) or {}
+    src = P.workspace() / "_generated" / Path(str(data.get("name") or "")).name
+    if src.suffix.lower() != ".wav" or not src.exists():
+        return jsonify({"error": "Готовий звук не знайдено. Створіть його ще раз."}), 404
+    folder = P.workspace().parent / "InkBeat Музика"
+    folder.mkdir(parents=True, exist_ok=True)
+    out, n = folder / src.name, 2
+    while out.exists():
+        out = folder / f"{src.stem} ({n}).wav"
+        n += 1
+    shutil.copyfile(src, out)
+    if data.get("open", True):
+        _open_folder(folder)
+    return jsonify({"ok": True, "path": str(out)})
+
+
 @app.get("/api/song/file/<path:name>")
 def song_file(name):
     f = P.workspace() / "_generated" / Path(name).name

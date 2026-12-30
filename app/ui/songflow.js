@@ -131,6 +131,7 @@ function postCreateBar() {
   el.innerHTML = `<b>${escapeHtml(tr("Готово"))}: <span data-notr>${escapeHtml(last.title || "")}</span></b>
     <button class="btn sm primary" data-pc="play">▶ ${escapeHtml(tr("Слухати"))}</button>
     <button class="btn sm ghost" data-pc="alt" data-hint="${escapeHtml(tr("Ще одна композиція з тими самими налаштуваннями. Ця лишиться в проєктах"))}">${escapeHtml(tr("Інший варіант"))}</button>
+    <button class="btn sm" data-pc="living" data-hint="${escapeHtml(tr("Створити звук цієї пісні заново, наче її зіграли й записали в студії"))}">✨ ${escapeHtml(tr("Живе звучання"))}</button>
     <button class="btn sm ghost" data-pc="sing" data-hint="${escapeHtml(tr("Вставте текст, а програма заспіває його під цю музику окремою доріжкою"))}">${escapeHtml(tr("Заспівати мій текст"))}</button>
     <button class="btn sm ghost" data-pc="voice">${escapeHtml(tr("Записати голос"))}</button>
     ${typeof tasteRate === "function" ? `<button class="btn sm ghost" data-pc="up" aria-label="${escapeHtml(tr("Подобається"))}" data-hint="${escapeHtml(tr("Подобається: наступні композиції трохи частіше будуть схожими"))}">👍</button><button class="btn sm ghost" data-pc="down" aria-label="${escapeHtml(tr("Не подобається"))}" data-hint="${escapeHtml(tr("Не подобається: схожі варіанти траплятимуться рідше"))}">👎</button>` : ""}
@@ -158,6 +159,7 @@ function postCreateBar() {
       if (typeof proStats === "function" && proStats()) items.push(null, [proStats(), () => {}]);
       return menu(e, items);
     }
+    if (k === "living") { el.remove(); return openLiving(); }
     if (k === "sing") { el.remove(); return openSing(); }
     if (k === "voice") { el.remove(); FLOW.step = 1; flowRender(); return flowRecord(); }
     if (k === "edit") el.remove();

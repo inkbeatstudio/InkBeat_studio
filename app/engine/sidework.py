@@ -329,11 +329,127 @@ def _song_pipe(root: str, dev: str, plan: str):
         silence_latent_config=ModelConfig(model_id=SONG_REPO, origin_file_pattern="acestep-v15-turbo/silence_latent.pt", local_model_path=root, skip_download=True),
         vram_limit=None,
     )
+    if plan != "gpu" and getattr(pipe, "vae", None) is not None:
+        pipe.vae.encode = chunked(pipe.vae.encode)
     if plan not in ("gpu", "full"):
         cdt = _gpu_dtype(torch) if dev == "cuda" else torch.float32
         for v in pipe_models(pipe):
             fix_roots(v, dev, cdt)
     return pipe
+
+
+PARTS = {"text_encoder": ("ace_step_text_encoder", "Qwen3-Embedding-0.6B/model.safetensors"), "conditioner": ("ace_step_conditioner", "acestep-v15-turbo/model.safetensors"),
+         "dit": ("ace_step_dit", "acestep-v15-turbo/model.safetensors"), "tokenizer_model": ("ace_step_tokenizer", "acestep-v15-turbo/model.safetensors"),
+         "vae": ("ace_step_vae", "vae/diffusion_pytorch_model.safetensors")}
+
+
+def hollow(model) -> None:
+    import torch
+
+    for p in list(model.parameters()) + list(model.buffers()):
+        p.data = torch.empty(0)
+
+
+def give_back() -> None:
+    import ctypes
+    import gc
+
+    gc.collect()
+    if sys.platform.startswith("linux"):
+        try:
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
+        except Exception:
+            pass
+
+
+def staged(pipe, make) -> None:
+    keep = {"vae"}
+    pipe.vae = make("vae")
+
+    def run(names):
+        want = [n for n in names if n in PARTS]
+        for n in PARTS:
+            m = getattr(pipe, n, None)
+            if m is None or n in want or n in keep:
+                continue
+            if n == "conditioner" and want == ["text_encoder"]:
+                continue
+            hollow(m)
+            setattr(pipe, n, None)
+        give_back()
+        for n in want:
+            if getattr(pipe, n, None) is None:
+                setattr(pipe, n, make(n))
+        if "dit" in want:
+            give_back()
+
+    pipe.load_models_to_device = run
+
+
+def _song_pipe_staged(root: str, plan: str):
+    import torch
+    from diffsynth.core.loader.config import ModelConfig
+    from diffsynth.models import model_loader as ML
+    from diffsynth.pipelines.ace_step import AceStepPipeline
+
+    patch_safetensors()
+    patch_torch_devices()
+    pipe = AceStepPipeline.from_pretrained(
+        torch_dtype=torch.float32, device="cpu", model_configs=[],
+        text_tokenizer_config=ModelConfig(model_id=SONG_REPO, origin_file_pattern="Qwen3-Embedding-0.6B/", local_model_path=root, skip_download=True),
+        silence_latent_config=ModelConfig(model_id=SONG_REPO, origin_file_pattern="acestep-v15-turbo/silence_latent.pt", local_model_path=root, skip_download=True), vram_limit=None)
+    every = list(ML.MODEL_CONFIGS)
+
+    def make(part):
+        name, pat = PARTS[part]
+        c = ModelConfig(model_id=SONG_REPO, origin_file_pattern=pat, local_model_path=root, skip_download=True, **_vram(plan, "cpu", torch, part == "vae"))
+        c.download_if_necessary()
+        v = c.vram_config()
+        v["computation_dtype"], v["computation_device"] = v["computation_dtype"] or torch.float32, v["computation_device"] or "cpu"
+        ML.MODEL_CONFIGS = [x for x in every if x["model_name"] == name]
+        try:
+            pool = ML.ModelPool()
+            pool.auto_load_model(c.path, vram_config=v)
+            m = pool.fetch_model(name)
+        finally:
+            ML.MODEL_CONFIGS = every
+        if m is None:
+            raise RuntimeError(f"{name} missing")
+        if part == "vae":
+            m.remove_weight_norm()
+            m.encode = chunked(m.encode)
+        fix_roots(m, "cpu", torch.float32)
+        give_back()
+        return m
+
+    staged(pipe, make)
+    return pipe
+
+
+HOP = 1920
+
+
+def chunked(encode, seconds: float = 3.0, margin: int = 10):
+    import torch
+
+    step = int(seconds * 48000 / HOP)
+
+    def run(x, *args, **kw):
+        n = x.shape[-1] // HOP
+        if n <= step + 2 * margin:
+            return encode(x, *args, **kw)
+        out = []
+        for a in range(0, n, step):
+            b = n if n - a - step < margin else min(n, a + step)
+            lo, hi = max(0, a - margin), min(n, b + margin)
+            z = encode(x[..., lo * HOP:x.shape[-1] if hi == n else hi * HOP], *args, **kw)
+            out.append(z[..., a - lo:z.shape[-1] if hi == n else b - lo].clone())
+            del z
+            if b == n:
+                break
+        return torch.cat(out, dim=-1)
+
+    return run
 
 
 def low_memory(e: BaseException) -> bool:
@@ -397,7 +513,7 @@ def song(a: dict) -> dict:
         try:
             print(f"plan {step} on {sdev}", file=sys.stderr, flush=True)
             kw["tile_size"], kw["tile_stride"] = (512, 448) if step in ("gpu", "full") else (128, 96)
-            pipe = _song_pipe(root, sdev, step)
+            pipe = _song_pipe_staged(root, step) if sdev == "cpu" and step in ("half", "fp8") else _song_pipe(root, sdev, step)
             if ref_audio is not None:
                 import inspect
 

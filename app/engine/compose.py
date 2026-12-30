@@ -502,6 +502,8 @@ def song(args: dict, out_dir: Path, progress=None) -> Path:
                 payload["src"] = str(trim)
             payload["duration"] = int(max(10, min(285, round(secs))))
         payload["strength"] = float(args.get("strength", 0.6 if task == "cover" else 1.0))
+        if task == "cover" and args.get("denoise"):
+            payload["denoise"] = max(0.15, min(1.0, float(args["denoise"])))
     if task == "repaint":
         rngs = [[float(a), float(b)] for a, b in args.get("ranges") or [] if float(b) - float(a) >= 1.0]
         if not rngs:

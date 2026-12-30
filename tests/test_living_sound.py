@@ -1,0 +1,113 @@
+import io
+from pathlib import Path
+
+import numpy as np
+import pytest
+import soundfile as sf
+
+from app.engine import living as LV, sidework as SW
+from app.engine.arranger import profiles as PR
+
+UI = Path(__file__).resolve().parents[1] / "app" / "ui"
+
+
+def test_every_genre_has_a_description():
+    assert set(PR.PROFILES) <= set(LV.STYLE)
+    for g in PR.PROFILES:
+        t = LV.prompt(g, "dark", "live strings")
+        assert "dark moody" in t and "live strings" in t and "vocals," not in t and t.isascii()
+
+
+def test_request_keeps_the_song():
+    a = LV.request({"level": "soft", "genre": "hiphop", "bpm": 90, "seed": 4}, {"key": {"tonic": 9, "mode": "minor"}, "meter": {"numerator": 4}})
+    assert a["task"] == "cover" and a["instrumental"] and a["key"] == "A minor" and a["bpm"] == 90 and a["strength"] == 1.0
+    assert LV.LEVELS["soft"] < LV.LEVELS["live"] < LV.LEVELS["free"] < 0.8 and LV.request({"level": "x"}, {})["denoise"] == LV.LEVELS["live"]
+
+
+def test_finish_matches_loudness_and_length(tmp_path):
+    rng = np.random.default_rng(1)
+    src, made = tmp_path / "a.wav", tmp_path / "b.wav"
+    sf.write(src, rng.normal(0, 0.12, (44100 * 5, 2)).clip(-1, 1), 44100)
+    sf.write(made, rng.normal(0, 0.05, (48000 * 6, 2)), 48000)
+    r = LV.finish(made, src)
+    y, sr = sf.read(made)
+    from app.engine.album import lufs
+
+    x, xr = sf.read(src)
+    assert sr == 48000 and abs(len(y) / sr - 5) < 0.01 and np.abs(y).max() <= 0.98 and abs(lufs(y.T, sr) - lufs(x.T, xr)) < 1.0 and r["seconds"] == 5.0
+
+
+def test_long_sound_is_encoded_in_pieces_without_seams():
+    torch = pytest.importorskip("torch")
+    sizes = []
+
+    def encode(x):
+        sizes.append(x.shape[-1])
+        return x[..., : x.shape[-1] // SW.HOP * SW.HOP].reshape(1, 2, -1, SW.HOP).mean(-1)
+
+    for n in (SW.HOP * 20, SW.HOP * 501 + 700, SW.HOP * 1000):
+        x = torch.randn(1, 2, n)
+        whole = encode(x)
+        sizes.clear()
+        parts = SW.chunked(encode)(x)
+        assert parts.shape == whole.shape and torch.allclose(parts, whole) and max(sizes) <= SW.HOP * 110
+
+
+def test_denoise_reaches_the_module(monkeypatch, tmp_path):
+    from app.engine import compose as CM
+
+    src = tmp_path / "s.wav"
+    sf.write(src, np.zeros((44100 * 12, 2)), 44100)
+    seen = {}
+    monkeypatch.setattr(CM, "need", lambda k: None)
+    monkeypatch.setattr(CM, "models_dir", lambda k: tmp_path)
+    monkeypatch.setattr(CM, "_song_run", lambda payload, out, *a: seen.update(payload) or out)
+    CM.song(dict(LV.request({"level": "live"}, {}), src=str(src), title="x"), tmp_path)
+    assert seen["denoise"] == 0.5 and seen["task"] == "cover" and seen["duration"] == 12 and seen["lyrics"] == "[Instrumental]"
+
+
+def test_server_creates_and_adds_the_sound(monkeypatch, tmp_path):
+    import time
+
+    from app import server as SV
+    from app.engine import compose as CM, extra_models as XM, extras as X, project as P
+
+    monkeypatch.setattr(P, "workspace", lambda: tmp_path / "w")
+    (tmp_path / "w").mkdir()
+    pid = X.create_empty("Пісня", 120, 4, 0, "minor", 8)
+    c = SV.app.test_client()
+    head = {"X-InkBeat": "1"}
+    b = io.BytesIO()
+    sf.write(b, np.random.default_rng(0).normal(0, 0.1, (44100 * 6, 2)), 44100, format="WAV")
+    b.seek(0)
+    up = c.post("/api/song/upload", data={"file": (b, "s.wav")}, headers=head).get_json()
+    assert up["seconds"] == 6.0
+    monkeypatch.setattr(XM, "path", lambda k: None)
+    assert c.post(f"/api/project/{pid}/living", json={"src_id": up["id"]}, headers=head).status_code == 400
+    monkeypatch.setattr(XM, "path", lambda k: tmp_path)
+
+    def fake(args, folder, progress=None):
+        assert args["task"] == "cover" and args["denoise"] == 0.35
+        out = folder / "жива.wav"
+        sf.write(out, np.random.default_rng(1).normal(0, 0.05, (48000 * 6, 2)), 48000)
+        return out
+
+    monkeypatch.setattr(CM, "song", fake)
+    j = c.post(f"/api/project/{pid}/living", json={"src_id": up["id"], "level": "soft"}, headers=head).get_json()["job"]
+    for _ in range(100):
+        r = c.get(f"/api/process/{j}", headers=head).get_json()
+        if r["status"] != "running":
+            break
+        time.sleep(0.05)
+    assert r["status"] == "done", r
+    assert c.get(r["result"]["url"], headers=head).status_code == 200
+    t = c.post(f"/api/project/{pid}/living/track", json={"name": "жива.wav"}, headers=head).get_json()
+    assert any(x["id"] == t["track"] and x["name"] == "Живе звучання" for x in P.load_project(pid)["tracks"])
+    s = c.post("/api/song/reveal", json={"name": "жива.wav", "open": False}, headers=head).get_json()
+    assert Path(s["path"]).exists()
+    assert c.post("/api/song/reveal", json={"name": "../x.wav"}, headers=head).status_code == 404
+
+
+def test_button_is_in_the_interface():
+    assert "/ui/living.js" in (UI / "index.html").read_text(encoding="utf-8")
+    assert 'data-pc="living"' in (UI / "songflow.js").read_text(encoding="utf-8")

@@ -326,6 +326,7 @@ def test_song_memory_plans_and_fallback(tmp_path, monkeypatch):
         return Pipe()
 
     monkeypatch.setattr(W, "_song_pipe", fake_pipe)
+    monkeypatch.setattr(W, "_song_pipe_staged", lambda root, plan: W._song_pipe(root, "cpu", plan))
     monkeypatch.setattr(W, "song_device", lambda **kw: ("cpu", 0.0))
     monkeypatch.setattr(W, "ram_gb", lambda: 12.0)
     monkeypatch.setattr(W, "say", lambda f: None)
