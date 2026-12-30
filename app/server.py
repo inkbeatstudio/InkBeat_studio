@@ -2244,9 +2244,8 @@ def project_living(pid):
     folder = P.workspace() / "_generated"
 
     def run(progress):
-        out = CM.song(args, folder, lambda f: progress(0.97 * f))
-        progress(0.98)
-        info = LV.finish(out, src)
+        out, like = LV.create(args, folder, src, CM.song, progress)
+        info = dict(LV.finish(out, src), like=like)
         return {"path": str(out), "name": out.stem, "url": "/api/song/file/" + out.name, "level": args["level"], **info}
 
     return _bg(run)

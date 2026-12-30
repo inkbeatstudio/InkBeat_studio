@@ -2,7 +2,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-LEVELS = {"soft": 0.35, "live": 0.5, "free": 0.65}
+LEVELS = {"soft": -0.14, "live": 0.0, "free": 0.13}
+BASE = 0.5
+FORCE = {0.45: ("rock", "poprock", "hardrock", "indierock", "poppunk", "metal", "dnb", "liquid", "neuro", "breakbeat"), 0.42: ("cinematic",),
+         0.55: ("ua_pop", "dance_pop", "trap", "drill", "hiphop", "rnb", "house", "techhouse", "deephouse", "ua_pophouse", "ua_slap", "techno", "melodic_techno", "future_bass", "melodic_bass", "dubstep", "emorap", "ua_poprap")}
+RHYTHM, HARMONY = 0.42, 0.66
 TAIL = "professional studio recording, polished modern mix, rich warm sound"
 STYLE = {
     "ua_pop": "modern pop instrumental, catchy lead melody, warm piano, wide pads, punchy drums, deep bass", "dance_pop": "dance pop instrumental, bright hook, punchy drums, disco bass, glossy synths",
@@ -34,12 +38,54 @@ def prompt(genre: str | None, mood: str | None = None, extra: str = "") -> str:
     return ", ".join(p for p in parts if p)
 
 
+def force(genre: str | None, level: str) -> float:
+    base = next((v for v, gs in FORCE.items() if genre in gs), BASE)
+    return round(base + LEVELS[level], 2)
+
+
+def likeness(made: Path, src: Path, seconds: float = 60.0) -> dict:
+    import librosa
+    import numpy as np
+
+    a, b = [librosa.load(str(p), sr=22050, mono=True, duration=seconds)[0] for p in (src, made)]
+    n = min(len(a), len(b))
+    if n < 22050 * 4:
+        return {"harmony": 1.0, "rhythm": 1.0}
+    chroma = [librosa.feature.chroma_cens(y=librosa.effects.harmonic(x[:n]), sr=22050) for x in (a, b)]
+    up = (chroma[0] * chroma[1]).sum(0)
+    down = np.linalg.norm(chroma[0], axis=0) * np.linalg.norm(chroma[1], axis=0)
+    on = [librosa.onset.onset_strength(y=x[:n], sr=22050) for x in (a, b)]
+    on = [(x - x.mean()) / (x.std() + 1e-9) for x in on]
+    return {"harmony": round(float(np.mean(up / (down + 1e-9))), 3), "rhythm": round(float(np.mean(on[0] * on[1])), 3)}
+
+
+def lost(r: dict, level: str) -> bool:
+    slack = 0.12 if level == "free" else 0.0
+    return r["rhythm"] < RHYTHM - slack or r["harmony"] < HARMONY - slack
+
+
+def create(args: dict, folder: Path, src: Path, make, progress=None) -> tuple[Path, dict]:
+    say = progress or (lambda f: None)
+    out = make(args, folder, lambda f: say(0.6 * f))
+    like = likeness(out, src)
+    if lost(like, args.get("level") or "live"):
+        again = dict(args, denoise=round(max(0.25, args["denoise"] - 0.12), 2))
+        two = make(again, folder, lambda f: say(0.6 + 0.35 * f))
+        better = likeness(two, src)
+        if better["rhythm"] + better["harmony"] > like["rhythm"] + like["harmony"]:
+            out, two, like = two, out, better
+        for f in (two, two.with_suffix(".json")):
+            f.unlink(missing_ok=True)
+    say(0.97)
+    return out, like
+
+
 def request(data: dict, meta: dict) -> dict:
     spec = meta.get("spec") if isinstance(meta.get("spec"), dict) else meta
     key = spec.get("key") if isinstance(spec.get("key"), dict) else {}
     name = f"{ROOTS[int(key['tonic']) % 12]} {'major' if key.get('mode') == 'major' else 'minor'}" if key.get("tonic") is not None else None
     level = data.get("level") if data.get("level") in LEVELS else "live"
-    return {"task": "cover", "instrumental": True, "prompt": prompt(data.get("genre") or spec.get("genre"), spec.get("mood"), data.get("extra")), "strength": 1.0, "denoise": LEVELS[level],
+    return {"task": "cover", "instrumental": True, "prompt": prompt(data.get("genre") or spec.get("genre"), spec.get("mood"), data.get("extra")), "strength": 1.0, "denoise": force(data.get("genre") or spec.get("genre"), level),
             "bpm": data.get("bpm") or spec.get("bpm"), "key": data.get("key") or name, "ts": str((spec.get("meter") or {}).get("numerator") or 4), "seed": data.get("seed"), "steps": 8, "level": level}
 
 

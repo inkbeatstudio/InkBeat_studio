@@ -21,7 +21,39 @@ def test_every_genre_has_a_description():
 def test_request_keeps_the_song():
     a = LV.request({"level": "soft", "genre": "hiphop", "bpm": 90, "seed": 4}, {"key": {"tonic": 9, "mode": "minor"}, "meter": {"numerator": 4}})
     assert a["task"] == "cover" and a["instrumental"] and a["key"] == "A minor" and a["bpm"] == 90 and a["strength"] == 1.0
-    assert LV.LEVELS["soft"] < LV.LEVELS["live"] < LV.LEVELS["free"] < 0.8 and LV.request({"level": "x"}, {})["denoise"] == LV.LEVELS["live"]
+    for g in PR.PROFILES:
+        a, b, c = (LV.force(g, x) for x in ("soft", "live", "free"))
+        assert 0.25 <= a < b < c < 0.72
+    assert LV.request({"level": "x"}, {})["denoise"] == LV.BASE and all(g in PR.PROFILES for gs in LV.FORCE.values() for g in gs)
+    assert LV.force("rock", "live") < LV.force("kpop", "live") < LV.force("trap", "live")
+
+
+def _song(path, seed, shift=0):
+    sr, y = 22050, np.zeros(22050 * 12)
+    rng = np.random.default_rng(seed)
+    for k in range(24):
+        f = 220 * 2 ** (int(rng.integers(0, 12)) / 12)
+        a = int(k * 0.5 * sr) + shift
+        t = np.arange(int(0.45 * sr)) / sr
+        y[a:a + len(t)] += (np.sin(2 * np.pi * f * t) * np.exp(-5 * t))[: max(0, len(y) - a)]
+    sf.write(path, y * 0.5, sr)
+    return path
+
+
+def test_a_lost_song_is_made_again_more_carefully(tmp_path):
+    src = _song(tmp_path / "s.wav", 1)
+    assert not LV.lost(LV.likeness(src, src), "live")
+    calls = []
+
+    def make(a, folder, progress):
+        calls.append(a["denoise"])
+        return _song(folder / f"{len(calls)}.wav", 9 if len(calls) == 1 else 1, 5000 if len(calls) == 1 else 0)
+
+    out, like = LV.create({"denoise": 0.55, "level": "live"}, tmp_path, src, make)
+    assert calls == [0.55, 0.43] and out.name == "2.wav" and like["harmony"] > 0.95 and not (tmp_path / "1.wav").exists()
+    calls.clear()
+    out, _ = LV.create({"denoise": 0.5, "level": "live"}, tmp_path, src, lambda a, f, p: calls.append(1) or _song(f / "ok.wav", 1))
+    assert len(calls) == 1 and out.exists()
 
 
 def test_finish_matches_loudness_and_length(tmp_path):
@@ -87,9 +119,9 @@ def test_server_creates_and_adds_the_sound(monkeypatch, tmp_path):
     monkeypatch.setattr(XM, "path", lambda k: tmp_path)
 
     def fake(args, folder, progress=None):
-        assert args["task"] == "cover" and args["denoise"] == 0.35
+        assert args["task"] == "cover" and args["denoise"] == LV.force(None, "soft")
         out = folder / "жива.wav"
-        sf.write(out, np.random.default_rng(1).normal(0, 0.05, (48000 * 6, 2)), 48000)
+        sf.write(out, np.random.default_rng(0).normal(0, 0.05, (48000 * 6, 2)), 48000)
         return out
 
     monkeypatch.setattr(CM, "song", fake)
