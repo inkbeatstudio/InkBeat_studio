@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import random
 
+from . import chops as CH
 from . import theory as T
 
 RHYTHMS = [
@@ -168,7 +169,7 @@ def chords(C, s: dict) -> list:
             if big and not R.octave and s.get("index", 1) >= 2 and (at - t0) % (8 * C.s16) == 0 and p + 12 <= 91:
                 out.append([at + 6, max(C.s16, du - 12), p + 12, v - 20])
     lim = (s["start_bar"] + s["bars"]) * C.bar
-    return [[int(a), int(min(d, lim - a)), int(p), int(v)] for a, d, p, v in out if a < lim and d > 0]
+    return CH.cut(C, s, [[int(a), int(min(d, lim - a)), int(p), int(v)] for a, d, p, v in out if a < lim and d > 0])
 
 
 def answer(C, s: dict, lo: int, hi: int, line: list | None = None) -> list:

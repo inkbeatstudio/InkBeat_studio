@@ -10,7 +10,7 @@ import numpy as np
 FILE = Path(__file__).resolve().parent.parent / "data" / "genre_ear.npz"
 KINDS = ["mfcc", "spectral_contrast", "chroma_stft", "spectral_centroid", "spectral_bandwidth", "spectral_rolloff", "zcr"]
 FAMILIES = {
-    "rap": ("trap", "drill", "boombap", "ua_rap", "emorap", "lounge_rap", "phonk", "ua_poprap"), "house": ("house", "techhouse", "deephouse", "afrohouse", "ukgarage", "edm", "dance_pop", "ua_pophouse", "ua_slap"),
+    "rap": ("hiphop", "trap", "drill", "boombap", "ua_rap", "emorap", "lounge_rap", "phonk", "ua_poprap"), "house": ("house", "techhouse", "deephouse", "afrohouse", "ukgarage", "edm", "dance_pop", "ua_pophouse", "ua_slap"),
     "techno": ("techno", "melodic_techno", "trance", "techhouse"), "dnb": ("dnb", "liquid", "neuro", "breakbeat"), "dubstep": ("dubstep", "future_bass", "melodic_bass", "neuro", "phonk"), "breaks": ("breakbeat", "edm", "ukgarage"),
     "synth": ("synthwave", "ua_wave", "dance_pop"), "chill": ("chillout", "lofi", "deephouse", "liquid", "lounge_rap"), "ambient": ("chillout", "cinematic"), "chip": ("edm", "synthwave"), "rock": ("rock", "poprock", "hardrock", "indierock"),
     "indie": ("indierock", "ua_wave", "poprock"), "punk": ("poppunk", "hardrock", "rock"), "metal": ("metal", "hardrock"), "folk": ("indie_folk", "ballad"), "pop": ("ua_pop", "kpop", "dance_pop", "ballad", "ua_poprap", "ua_pophouse", "poprock", "ua_wave"),

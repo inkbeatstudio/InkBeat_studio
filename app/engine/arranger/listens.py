@@ -17,7 +17,7 @@ API = "https://api.listenbrainz.org"
 FRESH = 7 * 86400
 SHARE = 0.75
 _LOCK = threading.RLock()
-TAGS = (("hyperpop", "dance_pop"), ("cloud rap", "emorap"), ("emo rap", "emorap"), ("pop rap", "ua_poprap"), ("trap", "trap"), ("drill", "drill"), ("phonk", "phonk"), ("boom bap", "boombap"), ("hip hop", "ua_rap"), ("hip-hop", "ua_rap"), ("rap", "ua_rap"),
+TAGS = (("hyperpop", "dance_pop"), ("cloud rap", "emorap"), ("emo rap", "emorap"), ("pop rap", "ua_poprap"), ("trap", "trap"), ("drill", "drill"), ("phonk", "phonk"), ("boom bap", "boombap"), ("hip hop", "hiphop"), ("hip-hop", "hiphop"), ("rap", "ua_rap"),
         ("deep house", "deephouse"), ("tech house", "techhouse"), ("afro house", "afrohouse"), ("uk garage", "ukgarage"), ("slap house", "ua_slap"), ("house", "house"), ("melodic techno", "melodic_techno"), ("techno", "techno"), ("trance", "trance"),
         ("liquid", "liquid"), ("neurofunk", "neuro"), ("drum and bass", "dnb"), ("drum & bass", "dnb"), ("dnb", "dnb"), ("future bass", "future_bass"), ("dubstep", "dubstep"), ("breakbeat", "breakbeat"), ("synthwave", "synthwave"), ("synth-pop", "synthwave"), ("synthpop", "synthwave"),
         ("dance-pop", "dance_pop"), ("k-pop", "kpop"), ("j-pop", "kpop"), ("edm", "edm"), ("electro", "edm"), ("electronic", "edm"), ("lo-fi", "lofi"), ("lofi", "lofi"), ("chillout", "chillout"), ("downtempo", "chillout"), ("ambient", "chillout"),

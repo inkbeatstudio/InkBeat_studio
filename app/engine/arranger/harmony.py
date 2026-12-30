@@ -11,6 +11,7 @@ from .profiles import PROG
 
 LOOPS, LOOPS_COLOUR = 0.8, 0.45
 WRITTEN, WRITTEN_OWN = 0.9, 0.35
+SOULFUL = ("hiphop", "boombap")
 SECTION_PROG = {"intro": 0, "verse": 0, "prechorus": 2, "build": 2, "chorus": 1, "postchorus": 1, "drop": 1, "breakdown": 2, "bridge": 3, "outro": 0}
 
 
@@ -97,7 +98,7 @@ def build_chords(sections: list[dict], profile: dict, tonic: int, mode: str, bpb
     if genre and bpb == 4 and random.Random(f"{seed}:loops").random() < (LOOPS_COLOUR if learned and genre in TM.COLOURED else LOOPS):
         learned = TM.loops(genre, mode, seed, cycles) or learned
     if genre and bpb == 4 and random.Random(f"{seed}:written").random() < (WRITTEN_OWN if cycles else WRITTEN):
-        learned = PG.loops(str(profile.get("arch")), mode, seed) or learned
+        learned = PG.loops("rnb" if genre in SOULFUL else str(profile.get("arch")), mode, seed) or learned
     picks = choose_progressions(profile, mode, rng, learned)
     hr = max(1, int(profile.get("hr") or 1))
     if learned:

@@ -44,16 +44,16 @@ OWN = {
     "cine": {"gb": "cinematic", "perc": "thump"},
 }
 
-STYLE_GB = {"pop": "pop", "house": "house", "techno": "techno", "trap": "trap", "drill": "drill", "phonk": "phonk", "boombap": "boombap", "lofi": "lofi",
+STYLE_GB = {"pop": "pop", "house": "house", "techno": "techno", "trap": "trap", "drill": "drill", "phonk": "phonk", "boombap": "boombap", "hiphop": "boombap", "lofi": "lofi",
             "rnb": "rnb", "dnb": "dnb", "dembow": "reggaeton", "afro": "afrobeat", "synthwave": "synthwave", "rock": "rock", "jazz": "jazz"}
 
 
 HUMAN = {"rock": ("rock",), "hardrock": ("rock", "halftime"), "indierock": ("indie", "rock"), "punk": ("punk",), "ballad": ("pop", "soul"),
-         "folk": ("country", "pop"), "boombap": ("hiphop",), "lofi": ("hiphop",), "rnb": ("soul", "hiphop"), "breaks": ("funk",), "chill": ("pop", "soul")}
+         "folk": ("country", "pop"), "boombap": ("hiphop",), "hiphop": ("hiphop",), "lofi": ("hiphop",), "rnb": ("soul", "hiphop"), "breaks": ("funk",), "chill": ("pop", "soul")}
 HUMAN_HALF = {"pop": ("pop", "funk"), "dnb": ("break",), "metal": ("metal",)}
 LOOPS = {"trap": ("trap",), "trap_slow": ("trap_slow",), "house": ("house", "edm", "trance"), "techhouse": ("house",), "techno": ("techno",), "synthwave": ("synthwave",),
          "dnb": ("dnb",), "halftime": ("halftime",), "breaks": ("breaks",), "garage": ("garage", "breaks"), "dembow": ("dembow",), "afro": ("afro",), "drill": ("drill",),
-         "phonk": ("phonk",), "boombap": ("boombap", "lofi"), "lofi": ("lofi",), "chill": ("lofi",), "pop": ("pop",),
+         "phonk": ("phonk",), "boombap": ("boombap", "lofi"), "hiphop": ("boombap", "trap_slow"), "lofi": ("lofi",), "chill": ("lofi",), "pop": ("pop",),
          "afrohouse": ("house",), "cine": ("cine",)}
 LOOP_FIRST = {"breaks": 0.6, "boombap": 0.5, "lofi": 0.6, "chill": 0.4}
 LOOP_SHARE = 0.75
@@ -215,7 +215,7 @@ def lanes(style: str, bpm: float | None = None, num: int = 4, seed: int | None =
     return {"pats": clean, "perc": perc, "perc_note": PERC.get(perc, 70), "soft": soft}
 
 
-GHOST_STYLES = ("pop", "rock", "hardrock", "indierock", "punk", "folk", "ballad", "rnb", "boombap", "lofi", "breaks", "garage", "dnb", "liquid", "afro", "afrohouse", "latin", "chill", "halftime")
+GHOST_STYLES = ("pop", "rock", "hardrock", "indierock", "punk", "folk", "ballad", "rnb", "boombap", "hiphop", "lofi", "breaks", "garage", "dnb", "liquid", "afro", "afrohouse", "latin", "chill", "halftime")
 STRAIGHT = ("house", "techno", "techhouse", "trance", "edm", "synthwave")
 
 

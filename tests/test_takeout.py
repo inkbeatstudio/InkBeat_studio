@@ -42,7 +42,7 @@ def test_html_and_cut_json_are_read(ls, tmp_path):
     a = tmp_path / "a.html"
     a.write_text("<html><body>" + CARD.format(h="YouTube Music", t="A &amp; B", w="Drake - Topic") * 3 + CARD.format(h="YouTube Music", t="Trap Man, Drake - Hit", w="Some Channel") + "</body></html>", encoding="utf-8")
     st = ls.take(a)
-    assert st["file"]["plays"] == 4 and [g["id"] for g in st["file"]["genres"]] == ["ua_rap", "trap"]
+    assert st["file"]["plays"] == 4 and [g["id"] for g in st["file"]["genres"]] == ["hiphop", "trap"]
     b = tmp_path / "b.json"
     b.write_text(json.dumps([play("Drake - Topic")] * 5)[:-60], encoding="utf-8")
     assert ls.take(b)["file"]["plays"] == 4
@@ -78,7 +78,7 @@ def test_wrong_files_and_no_network_are_explained(ls, tmp_path, monkeypatch):
         return ok(names)
 
     monkeypatch.setattr(TO, "_ask", busy)
-    assert ls.take(f)["file"]["genres"][0]["id"] == "ua_rap"
+    assert ls.take(f)["file"]["genres"][0]["id"] == "hiphop"
 
     def off(names):
         raise urllib.error.URLError("no")

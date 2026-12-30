@@ -42,8 +42,8 @@ def test_bass_locks_to_kick():
 
 
 def test_pad_opens_through_long_breakdown():
-    sp, T = _tracks("house", seed=1, seconds=150)
-    bd = next(s for s in sp["sections"] if s["kind"] == "breakdown")
+    sp, T = next((x for x in (_tracks("house", seed=k, seconds=170) for k in range(1, 20)) if any(s["kind"] == "breakdown" and s["bars"] >= 8 for s in x[0]["sections"])))
+    bd = next(s for s in sp["sections"] if s["kind"] == "breakdown" and s["bars"] >= 8)
     a = bd["start_bar"] * sp["meter"]["numerator"]
     cut = dict((round(t, 2), v) for t, v in T["pad"]["automation"]["cut"])
     assert cut[a] < 3000 and max(v for t, v in cut.items() if a < t < a + bd["bars"] * 4) >= 9000

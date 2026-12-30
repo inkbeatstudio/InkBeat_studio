@@ -18,7 +18,7 @@ for _i, _t in enumerate(((0, 4, 7), (0, 3, 7), (0, 4, 7, 10), (0, 4, 7, 11), (0,
 BINS = {"dens": [1.5, 2.5, 3.5, 4.5, 6, 8, 10.5], "off": [0.08, 0.25, 0.42, 0.6], "long": [0.1, 0.25, 0.45], "range": [5, 8, 11, 15], "leap": [0.12, 0.25, 0.4], "rep": [0.2, 0.4, 0.6]}
 GROUPS = {"ua_pop": ("pop909", "pop", "dance"), "kpop": ("pop909", "dance", "pop"), "dance_pop": ("dance", "pop"), "synthwave": ("electronic", "pop"), "rock": ("rock",), "poprock": ("rock", "pop"), "hardrock": ("rock", "metal"),
           "indierock": ("indie", "rock"), "poppunk": ("punk", "rock"), "metal": ("metal",), "indie_folk": ("folk", "indie"), "ballad": ("love", "pop909"), "cinematic": ("soundtrack",), "rnb": ("rnb", "soul"), "lofi": ("chill", "jazz", "rnb"),
-          "chillout": ("chill", "electronic"), "trap": ("rap", "rnb"), "drill": ("rap",), "boombap": ("rap", "soul", "jazz"), "ua_rap": ("rap", "rnb"), "emorap": ("rap", "indie", "pop909"), "lounge_rap": ("rap", "jazz", "chill"), "phonk": ("rap", "techno"),
+          "chillout": ("chill", "electronic"), "trap": ("rap", "rnb"), "drill": ("rap",), "boombap": ("rap", "soul", "jazz"), "hiphop": ("rap", "rnb", "soul"), "ua_rap": ("rap", "rnb"), "emorap": ("rap", "indie", "pop909"), "lounge_rap": ("rap", "jazz", "chill"), "phonk": ("rap", "techno"),
           "ua_poprap": ("rnb", "pop909", "rap"), "ua_pophouse": ("house", "pop909", "dance"), "ua_slap": ("dance", "house"), "ua_wave": ("indie", "electronic", "pop"), "house": ("house", "dance"), "techhouse": ("house", "techno"), "deephouse": ("house", "chill"),
           "afrohouse": ("house", "chill"), "ukgarage": ("rnb", "house"), "edm": ("dance", "trance"), "trance": ("trance",), "melodic_techno": ("trance", "techno"), "techno": ("techno",), "dubstep": ("electronic", "dance"), "future_bass": ("dance", "pop909"),
           "melodic_bass": ("trance", "pop909"), "dnb": ("electronic", "trance"), "liquid": ("chill", "soul"), "neuro": ("techno", "electronic"), "breakbeat": ("electronic", "soul"), "reggaeton": ("latin", "rnb", "dance"), "afrobeats": ("reggae", "rnb"), "ethno": ("folk", "house")}
@@ -97,7 +97,7 @@ def group(genre: str, rng: random.Random) -> str | None:
 
 UP = {0: "I", 1: "bII", 2: "II", 3: "III", 4: "III", 5: "IV", 6: "#IV", 7: "V", 8: "VI", 9: "VI", 10: "VII", 11: "VII"}
 FLAT = {3: "bIII", 8: "bVI", 10: "bVII"}
-COLOURED = {"lofi", "chillout", "boombap", "rnb", "liquid", "deephouse", "lounge_rap", "breakbeat"}
+COLOURED = {"lofi", "chillout", "boombap", "hiphop", "rnb", "liquid", "deephouse", "lounge_rap", "breakbeat"}
 
 
 def token(root: int, qual: int, minor: bool, colour: bool) -> str:

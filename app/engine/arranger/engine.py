@@ -14,6 +14,7 @@ from . import form as F
 from . import genremodel as GM
 from . import harmony as H
 from . import mixplan as MP
+from . import shape as SH
 from . import mood as MD
 from . import parts as PT
 from . import perform as PF
@@ -131,6 +132,8 @@ def plan(req: dict) -> dict:
     learned = GM.form(r["profile_id"], bars, r["energy"], r["seed"]) if free and bpb == 4 and den == 4 else None
     if learned:
         secs, want = F.exact_form(learned), -2
+    if den == 4 and not r["parsed"].get("drops"):
+        secs = F.exact_form(SH.apply(secs, bars, fk, prof["arch"], r["bpm"], bpb, r["seed"], not free))
     if isinstance(req.get("sections_exact"), list) and req["sections_exact"]:
         secs = F.exact_form(req["sections_exact"][:40])
         bars = sum(x["bars"] for x in secs)
@@ -383,7 +386,7 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
                 notes["lead"] += lead_here
         if "counter" in here and "counter" in want:
             notes["counter"] += PT.counter(C, s, prof["counter"], lead_here)
-            if s["id"] == tale["last"] and not _riffy(spec, prof) and prof["arch"] in SINGING and C.complexity >= 0.35:
+            if (s["id"] == tale["last"] or s["kind"] in ("chorus", "drop") and s.get("index", 1) >= 2) and not _riffy(spec, prof) and prof["arch"] in SINGING and C.complexity >= 0.35:
                 low = ST.thirds(C, s, lead_here)
                 if len(low) >= 6:
                     notes["counter"] = [n for n in notes["counter"] if n[0] < s["start_bar"] * C.bar] + low

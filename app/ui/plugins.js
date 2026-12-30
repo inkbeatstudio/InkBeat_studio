@@ -91,6 +91,20 @@ const Plugins = (() => {
           p.bands[2].f = 300;
           p.bands[2].q = 1.4;
         },
+        "Гармонія: тіло": (p) => {
+          p.bands[0] = { ...p.bands[0], on: true, f: 60 };
+          p.bands[2].g = -4;
+          p.bands[2].f = 230;
+          p.bands[2].q = 1;
+        },
+        "Бас: тіло": (p) => {
+          p.bands[0] = { ...p.bands[0], on: true, f: 28 };
+          p.bands[1].g = 1.5;
+          p.bands[1].f = 70;
+          p.bands[2].g = 2.5;
+          p.bands[2].f = 125;
+          p.bands[2].q = 0.9;
+        },
         "Бас: щільний низ": (p) => {
           p.bands[0] = { ...p.bands[0], on: true, f: 30 };
           p.bands[1].g = 3;

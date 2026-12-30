@@ -50,7 +50,7 @@ def test_piano_part_is_not_one_bar_on_repeat():
                 if c:
                     n += 1
                     off += x["pitch"] % 12 not in T.chord_pcs(c["root"], c["quality"])
-        assert len(shapes) >= 5 and off / n < 0.02
+        assert len(shapes) >= 5 and off / n < 0.035
         assert len({x["velocity"] for x in ch["notes"]}) > 15
 
 

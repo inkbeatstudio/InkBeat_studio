@@ -235,19 +235,19 @@ async function arrOpen(pid, m, st, name) {
 }
 
 const ARG_REF = {
-  pop: { lufs: -10.5, style: "neutral", c: [[25, -5], [40, 2], [60, 4.5], [100, 4.5], [200, 2.5], [400, 1], [1000, -1.5], [2500, -4.5], [5000, -7], [10000, -10], [16000, -14.5]] },
-  rnb: { lufs: -11, style: "warm", c: [[25, -3], [40, 4], [60, 6], [100, 5], [200, 2.5], [400, 0.5], [1000, -2], [2500, -5], [5000, -7.5], [10000, -11], [16000, -15]] },
-  rock: { lufs: -10.5, style: "neutral", c: [[25, -7], [40, 0], [60, 4], [100, 4], [200, 3], [400, 1.5], [1000, -1], [2500, -3.5], [5000, -6], [10000, -10], [16000, -15.5]] },
+  pop: { lufs: -10.5, style: "neutral", c: [[25, -6], [40, 0.5], [60, 4], [100, 4], [200, 2.5], [400, 2], [1000, -1.5], [2500, -5], [5000, -7.5], [10000, -11], [16000, -14.5]] },
+  rnb: { lufs: -11, style: "warm", c: [[25, -5], [40, 1.5], [60, 4.5], [100, 5.5], [200, 3], [400, 0.5], [1000, -2], [2500, -5], [5000, -7.5], [10000, -11], [16000, -14.5]] },
+  rock: { lufs: -10.5, style: "neutral", c: [[25, -7.5], [40, -0.5], [60, 3.5], [100, 4], [200, 2.5], [400, 0.5], [1000, -1], [2500, -2], [5000, -7], [10000, -11.5], [16000, -15.5]] },
   folk: { lufs: -13, style: "warm", c: [[25, -7], [40, 0], [60, 3], [100, 5], [200, 4], [400, 2], [1000, -1.5], [2500, -5], [5000, -8], [10000, -12], [16000, -17.5]] },
   ballad: { lufs: -13.5, style: "warm", c: [[25, -6], [40, 1], [60, 4], [100, 5], [200, 3.5], [400, 1.5], [1000, -1.5], [2500, -5], [5000, -8], [10000, -12], [16000, -17.5]] },
   cine: { lufs: -14, style: "wide", c: [[25, -2.5], [40, 3.5], [60, 5], [100, 5], [200, 3.5], [400, 1.5], [1000, -1.5], [2500, -5], [5000, -8], [10000, -12], [16000, -16.5]] },
-  lofi: { lufs: -12.5, style: "warm", c: [[25, -6], [40, 1], [60, 4], [100, 4], [200, 2.5], [400, 1], [1000, -1.5], [2500, -5], [5000, -8.5], [10000, -13], [16000, -19.5]] },
-  house: { lufs: -9, style: "dense", c: [[25, -4], [40, 2], [60, 4], [100, 3], [200, 0.5], [400, -0.5], [1000, -2], [2500, -4], [5000, -5.5], [10000, -7.5], [16000, -11]] },
-  techno: { lufs: -9, style: "dense", c: [[25, -3], [40, 2.5], [60, 4], [100, 3], [200, 0.5], [400, -0.5], [1000, -2], [2500, -4], [5000, -5.5], [10000, -7.5], [16000, -11]] },
-  trance: { lufs: -9, style: "wide", c: [[25, -4], [40, 2], [60, 3.5], [100, 2.5], [200, 0.5], [400, -0.5], [1000, -1.5], [2500, -3.5], [5000, -5], [10000, -7], [16000, -10.5]] },
-  trap: { lufs: -9.5, style: "dense", c: [[25, 0], [40, 5], [60, 6], [100, 4], [200, 0.5], [400, -0.5], [1000, -2.5], [2500, -4.5], [5000, -6], [10000, -8.5], [16000, -12]] },
-  dnb: { lufs: -9, style: "dense", c: [[25, -3], [40, 3], [60, 4], [100, 2.5], [200, 0], [400, -1], [1000, -2], [2500, -3.5], [5000, -5], [10000, -7], [16000, -10.5]] },
-  dubstep: { lufs: -8.5, style: "dense", c: [[25, -2], [40, 3.5], [60, 4.5], [100, 3], [200, 0.5], [400, -0.5], [1000, -1.5], [2500, -3], [5000, -4.5], [10000, -7], [16000, -10.5]] },
+  lofi: { lufs: -12.5, style: "warm", c: [[25, -6.5], [40, 1.5], [60, 4.5], [100, 6], [200, 4.5], [400, 3], [1000, -1.5], [2500, -5], [5000, -9.5], [10000, -15], [16000, -19]] },
+  house: { lufs: -9, style: "dense", c: [[25, -5], [40, 2], [60, 5], [100, 4.5], [200, 2.5], [400, 1.5], [1000, -2], [2500, -5], [5000, -6], [10000, -9], [16000, -11.5]] },
+  techno: { lufs: -9, style: "dense", c: [[25, -4], [40, 2.5], [60, 5.5], [100, 5], [200, 2], [400, -1], [1000, -2], [2500, -4], [5000, -5.5], [10000, -8], [16000, -11]] },
+  trance: { lufs: -9, style: "wide", c: [[25, -4.5], [40, 2], [60, 4], [100, 3.5], [200, 1.5], [400, 0.5], [1000, -1.5], [2500, -4], [5000, -5.5], [10000, -8], [16000, -10.5]] },
+  trap: { lufs: -9.5, style: "dense", c: [[25, -1], [40, 4.5], [60, 6], [100, 5], [200, 1.5], [400, 0], [1000, -2.5], [2500, -5], [5000, -6.5], [10000, -9], [16000, -12]] },
+  dnb: { lufs: -9, style: "dense", c: [[25, -3.5], [40, 3], [60, 6], [100, 5.5], [200, 3], [400, 0], [1000, -2], [2500, -3.5], [5000, -4.5], [10000, -6.5], [16000, -9.5]] },
+  dubstep: { lufs: -8.5, style: "dense", c: [[25, -3.5], [40, 2.5], [60, 4.5], [100, 3.5], [200, 1], [400, 0.5], [1000, -1.5], [2500, -3], [5000, -6], [10000, -7.5], [16000, -10.5]] },
   latin: { lufs: -10, style: "neutral", c: [[25, -3], [40, 3], [60, 5], [100, 4], [200, 1], [400, 0], [1000, -2], [2500, -4], [5000, -6], [10000, -9], [16000, -12.5]] },
   afro: { lufs: -10.5, style: "warm", c: [[25, -4], [40, 2], [60, 4], [100, 4], [200, 1.5], [400, 0.5], [1000, -1.5], [2500, -4], [5000, -6], [10000, -9], [16000, -13]] },
 };
@@ -310,10 +310,10 @@ async function arrMixRef(opts = {}) {
   const rawd = target.map((t, i) => t - mine[i]);
   const diff = rawd.map((_, i) => {
     let s = 0, n = 0;
-    for (let k = Math.max(0, i - 2); k <= Math.min(rawd.length - 1, i + 2); k++) { const w = k === i ? 2 : 1; s += rawd[k] * w; n += w; }
+    for (let k = Math.max(0, i - 1); k <= Math.min(rawd.length - 1, i + 1); k++) { const w = k === i ? 2 : 1; s += rawd[k] * w; n += w; }
     return Math.max(-9, Math.min(9, s / n));
   });
-  const amt = opts.amount ?? 0.6;
+  const amt = opts.amount ?? 0.75;
   const g = (f) => {
     const x = Math.log2(f / THIRD[0]) * 3, i = Math.max(0, Math.min(THIRD.length - 1, Math.floor(x))), t = Math.max(0, Math.min(1, x - i));
     const a = diff[i], b = diff[Math.min(THIRD.length - 1, i + 1)];
@@ -323,12 +323,15 @@ async function arrMixRef(opts = {}) {
   eq.preset = ref ? "Під зразок" : "Під жанр";
   eq.params.bands = [
     { type: "highpass", f: 25, g: 0, q: 0.71, on: true },
-    { type: "lowshelf", f: 70, g: +g(55).toFixed(1), q: 0.7, on: true },
-    { type: "peaking", f: 180, g: +g(180).toFixed(1), q: 0.9, on: true },
-    { type: "peaking", f: 500, g: +g(500).toFixed(1), q: 0.9, on: true },
+    { type: "lowshelf", f: 58, g: +g(48).toFixed(1), q: 0.7, on: true },
+    { type: "peaking", f: 105, g: +g(105).toFixed(1), q: 1.4, on: true },
+    { type: "peaking", f: 190, g: +g(190).toFixed(1), q: 1.4, on: true },
+    { type: "peaking", f: 320, g: +g(320).toFixed(1), q: 1.4, on: true },
+    { type: "peaking", f: 560, g: +g(560).toFixed(1), q: 1.1, on: true },
     { type: "peaking", f: 1400, g: +g(1400).toFixed(1), q: 0.9, on: true },
     { type: "peaking", f: 3500, g: +g(3500).toFixed(1), q: 0.9, on: true },
-    { type: "highshelf", f: 9000, g: +g(11000).toFixed(1), q: 0.7, on: true },
+    { type: "peaking", f: 7000, g: +g(7000).toFixed(1), q: 1, on: true },
+    { type: "highshelf", f: 11000, g: +g(12500).toFixed(1), q: 0.7, on: true },
   ];
   const pre = [eq].concat(keep);
   const base = await masterOver(raw, pre);
@@ -343,10 +346,10 @@ async function arrMixRef(opts = {}) {
     off = Math.max(-12, Math.min(14, off + (R.lufs - L1) * 0.95));
   }
   if (!Number.isFinite(L1)) { S.mix.master.vol = vol0; return null; }
-  const FQ = [0, 55, 180, 500, 1400, 3500, 11000];
+  const FQ = [0, 48, 105, 190, 320, 560, 1400, 3500, 7000, 12500];
   let devNow = arrCurveDev(target, thirdOctave(last, 30));
   for (let pass = 0; pass < 2; pass++) {
-    const fin = thirdOctave(last, 30), d2 = arrSmooth(target.map((t, i) => Math.max(-9, Math.min(9, t - fin[i]))));
+    const fin = thirdOctave(last, 30), d2 = arrSmooth(target.map((t, i) => Math.max(-9, Math.min(9, t - fin[i]))), 1);
     const m2 = d2.slice(6, 26).reduce((a, b) => a + b, 0) / 20;
     const at = (f) => {
       const x = Math.log2(f / THIRD[0]) * 3, i = Math.max(0, Math.min(THIRD.length - 1, Math.floor(x))), t = Math.max(0, Math.min(1, x - i));
@@ -369,13 +372,13 @@ async function arrMixRef(opts = {}) {
   S.mix.arr.mixref = Object.assign({ arch, lufs: +L1.toFixed(1), eq: eq.params.bands.map((b) => b.g) }, ref ? { ref: ref.name, ref_lufs: +ref.lufs.toFixed(1) } : {});
   saveMix();
   if (typeof renderDock === "function") renderDock();
-  return { lufs: L1, bands: eq.params.bands, low: eq.params.bands[1].g, mid: (eq.params.bands[3].g + eq.params.bands[4].g) / 2, high: eq.params.bands[6].g, dev0: arrCurveDev(target, mine), dev1: devNow };
+  return { lufs: L1, bands: eq.params.bands, low: eq.params.bands[1].g, mid: (eq.params.bands[5].g + eq.params.bands[6].g) / 2, high: eq.params.bands[9].g, dev0: arrCurveDev(target, mine), dev1: devNow };
 }
 
-function arrSmooth(v) {
+function arrSmooth(v, r = 2) {
   return v.map((_, i) => {
     let s = 0, n = 0;
-    for (let k = Math.max(0, i - 2); k <= Math.min(v.length - 1, i + 2); k++) { const w = k === i ? 2 : 1; s += v[k] * w; n += w; }
+    for (let k = Math.max(0, i - r); k <= Math.min(v.length - 1, i + r); k++) { const w = k === i ? 2 : 1; s += v[k] * w; n += w; }
     return s / n;
   });
 }

@@ -207,7 +207,7 @@ PERC_PATS = {
 }
 PERC_KIND = {70: "shaker", 54: "tamb", 56: "cowbell", 63: "conga", 64: "conga", 60: "bongo", 37: "click", 39: "click", 75: "click", 76: "click", 77: "click",
              81: "sparse", 41: "sparse"}
-PERC_SPARSE_STYLES = ("trap", "trap_slow", "drill", "phonk", "boombap", "halftime", "cine")
+PERC_SPARSE_STYLES = ("trap", "trap_slow", "drill", "phonk", "boombap", "hiphop", "halftime", "cine")
 
 
 def perc(C: Ctx, s: dict, groove: dict) -> list:

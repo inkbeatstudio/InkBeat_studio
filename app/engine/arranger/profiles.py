@@ -103,7 +103,7 @@ ACTIVE = {
     "song": {"intro": ["chords", "pad", "lead"], "verse": ["drums", "bass", "chords", "lead"], "prechorus": ["drums", "bass", "chords", "pad", "arp", "fx"],
              "chorus": ["drums", "perc", "bass", "chords", "pad", "lead", "arp", "counter", "fx"], "postchorus": ["drums", "perc", "bass", "chords", "pad", "lead", "arp"], "bridge": ["chords", "pad", "bass", "lead"],
              "outro": ["chords", "pad", "lead"]},
-    "club": {"intro": ["drums", "perc", "fx"], "build": ["drums", "perc", "chords", "pad", "arp", "fx"],
+    "club": {"intro": ["drums", "perc", "fx"], "verse": ["drums", "perc", "bass", "chords", "pad"], "build": ["drums", "perc", "chords", "pad", "arp", "fx"],
              "drop": ["drums", "perc", "bass", "chords", "lead", "arp", "fx"], "breakdown": ["pad", "chords", "lead", "fx"], "outro": ["drums", "perc", "bass"]},
     "bass": {"intro": ["pad", "arp", "fx"], "build": ["drums", "pad", "arp", "chords", "fx"], "drop": ["drums", "perc", "bass", "chords", "lead", "fx"],
              "breakdown": ["pad", "chords", "lead", "fx"], "outro": ["pad", "arp"]},
@@ -262,6 +262,11 @@ PROFILES = {
                lead="phonk", prog={"minor": "dark_minor", "major": "dark_minor"}),
     "boombap": P("trap", "Бум-бек", bpm=(86, 94), drums="boombap", bass="boombap", swing=0.16, chords="rhodes", inst={"chords": gm(4, 0, "Tine Electric Piano"), "bass": gm(32, 0, "Acoustic Bass"),
                                                                                                           "drums": kit("808", "boombap", 25), "lead": gm(56, 0, "Trumpet")}, lead="soul", prog={"minor": "jazzy_minor", "major": "jazzy"}),
+    "hiphop": P("trap", "Хіп-хоп", bpm=(84, 98), modes=("minor", "minor", "major"), keys=["A minor", "C minor", "D minor", "E minor", "F minor", "G minor", "Bb minor", "F major", "G major", "Bb major"], drums="hiphop", bass="boombap",
+                swing=0.1, chords="rhodes", lead="soul", chop=True, prog={"minor": "jazzy_minor", "major": "jazzy"},
+                inst={"chords": gm(0, 0, "Grand Piano"), "bass": gm(33, 0, "Finger Bass"), "drums": kit("808", "boombap", 25), "lead": gm(65, 0, "Alto Sax"), "counter": gm(49, 0, "Slow Strings"), "pad": syn("Хор (ааа)")},
+                alts={"drums": [kit("808", "boombap", 25), kit("808", "boombap", 25), kit("808", "rnb", 25)], "bass": [gm(33, 0, "Finger Bass"), gm(32, 0, "Acoustic Bass"), se1("round"), syn("808")],
+                      "pad": [syn("Хор (ааа)"), gm(49, 0, "Slow Strings"), syn("Лоу-фай пад")]}),
     "emorap": P("trap", "Емо-реп", keys=["E minor", "B minor"], chords="gtr_arp", inst={"chords": gm(25, 0, "Steel Guitar"), "lead": gm(27, 0, "Clean Guitar")}),
     "dnb": P("dnb", "Драм-енд-бейс"),
     "liquid": P("dnb", "Ліквід DnB", keys=["Eb major", "F minor", "Bb major"], modes=("major", "minor"), prog={"minor": "jazzy_minor", "major": "house_major"}, bass="sub_roll",
@@ -285,12 +290,13 @@ PRESET_MAP = {
     "Інді-фолк": "indie_folk", "Рок": "rock", "Хард-рок": "hardrock", "Інді-рок": "indierock", "Поп-панк": "poppunk", "Метал": "metal", "Світовий поп-хіт": "dance_pop", "Синтвейв 80-х": "synthwave", "Реггетон": "reggaeton", "Афробіти": "afrobeats",
     "K-pop": "kpop", "Клубний хаус": "house", "Тек-хаус": "techhouse", "Мелодик техно": "melodic_techno", "Техно": "techno", "Афро-хаус": "afrohouse",
     "Транс": "trance", "Фестивальний EDM": "edm", "Діп-хаус": "deephouse", "UK garage": "ukgarage", "Кальянний реп": "lounge_rap", "Трап": "trap",
-    "Дрилл": "drill", "Фонк": "phonk", "Бум-бек": "boombap", "Емо-реп": "emorap", "Драм-енд-бейс": "dnb", "Ліквід DnB": "liquid", "Нейрофанк": "neuro",
+    "Дрилл": "drill", "Фонк": "phonk", "Бум-бек": "boombap", "Хіп-хоп": "hiphop", "Емо-реп": "emorap", "Драм-енд-бейс": "dnb", "Ліквід DnB": "liquid", "Нейрофанк": "neuro",
     "Дабстеп": "dubstep", "Мелодик бас": "melodic_bass", "Фьюче бас": "future_bass", "Брейкбіт": "breakbeat", "Лоу-фай хіп-хоп": "lofi", "Чілаут": "chillout",
     "Кіно і трейлер": "cinematic",
 }
 
 KEYWORDS = [
+    (("лоу-фай", "лофай", "lo-fi", "lofi"), "lofi"), (("український реп", "українського репу", "ukrainian rap", "ukrainian hip"), "ua_rap"),
     (("поп-реп", "поп реп", "попреп", "pop rap", "pop-rap", "мелодійний реп", "ліричний реп", "сумний реп", "kavabanga", "кавабанга"), "ua_poprap"),
     (("поп-хаус", "поп хаус", "pop house", "pop-house", "сумний хаус", "меланхолійний хаус", "ліричний хаус"), "ua_pophouse"),
     (("ремікс", "remix", "слеп-хаус", "слеп хаус", "slap house", "slap-house", "bass house"), "ua_slap"),
@@ -298,7 +304,7 @@ KEYWORDS = [
     (("нейрофанк", "neurofunk", "neuro"), "neuro"), (("ліквід", "liquid"), "liquid"), (("драм-енд-бейс", "драм енд бейс", "драм-н-бейс", "drum and bass", "drum & bass", "dnb", "днб"), "dnb"),
     (("дабстеп", "dubstep"), "dubstep"), (("фьюче", "future bass"), "future_bass"), (("мелодик бас", "melodic bass"), "melodic_bass"), (("брейкбіт", "breakbeat", "breaks"), "breakbeat"),
     (("дрилл", "дріл", "drill"), "drill"), (("фонк", "phonk"), "phonk"), (("кальян",), "lounge_rap"), (("емо", "emo rap"), "emorap"), (("бум-бек", "бумбек", "boom bap", "boombap"), "boombap"),
-    (("трап", "trap"), "trap"), (("реп", "rap", "хіп-хоп", "hip hop", "hip-hop"), "ua_rap"), (("тек-хаус", "tech house", "techhouse"), "techhouse"),
+    (("трап", "trap"), "trap"), (("хіп-хоп", "хіп хоп", "хіпхоп", "хип-хоп", "хип хоп", "hip hop", "hip-hop", "hiphop", "олдскул", "old school"), "hiphop"), (("реп", "rap"), "ua_rap"), (("тек-хаус", "tech house", "techhouse"), "techhouse"),
     (("мелодик техно", "melodic techno"), "melodic_techno"), (("техно", "techno"), "techno"), (("афро-хаус", "afro house"), "afrohouse"), (("діп", "deep house"), "deephouse"),
     (("гараж", "garage", "2-step"), "ukgarage"), (("хаус", "house"), "house"), (("транс", "trance"), "trance"), (("edm", "фестиваль", "big room"), "edm"),
     (("синтвейв", "synthwave", "retrowave", "80-х", "80s"), "synthwave"), (("реггетон", "регетон", "reggaeton", "латин"), "reggaeton"), (("афро", "afrobeat"), "afrobeats"),
@@ -359,14 +365,14 @@ LEADS = {
     "ua_pop": [CLEAN, PIANO, FLUTE, SAW, VOX, VIOLIN], "dance_pop": [CLEAN, SAW, VOX, SAX, FLUTE], "kpop": [SYNC, SAW, VOX], "ballad": [FLUTE, VIOLIN, CELLO, SAX],
     "indie_folk": [FLUTE, VIOLIN, NYLON], "rnb": [FLUTE, JAZZ, SAX, VOX], "lofi": [JAZZ, SAX, FLUTE, PIANO, gm(11, 0, "Vibraphone")], "chillout": [FLUTE, SAX, NYLON],
     "trap": [FLUTE, VOX, syn("Трап-флейта"), PIANO, VIOLIN, syn("Касетний хор")], "ua_rap": [FLUTE, PIANO, VIOLIN, VOX, NYLON], "drill": [PIANO, VIOLIN, syn("Дрилл-стрінги"), VOX],
-    "phonk": [syn("Фонк-лід"), syn("Фонк-ковбел"), VOX], "emorap": [CLEAN, VOX, FLUTE], "boombap": [gm(56, 0, "Trumpet"), SAX, FLUTE], "lounge_rap": [FLUTE, syn("Дудук (синт)"), NYLON],
+    "phonk": [syn("Фонк-лід"), syn("Фонк-ковбел"), VOX], "emorap": [CLEAN, VOX, FLUTE], "boombap": [gm(56, 0, "Trumpet"), SAX, FLUTE], "hiphop": [VOX, SAX, FLUTE, gm(56, 0, "Trumpet"), VIOLIN], "lounge_rap": [FLUTE, syn("Дудук (синт)"), NYLON],
     "house": [VOX, SYNC, SAW], "techhouse": [SYNC, VOX], "ukgarage": [VOX, SYNC, syn("Хаус-орган")], "deephouse": [FLUTE, SAX, VOX], "afrohouse": [gm(75, 0, "Pan Flute"), VOX, SAX, gm(108, 0, "Kalimba")],
     "edm": [SYNC, SAW, VOX], "future_bass": [SAW, VOX], "melodic_bass": [SAW, VOX], "dnb": [SAW, VOX, SYNC], "liquid": [FLUTE, VOX, VIOLIN], "synthwave": [syn("Синтвейв-лід"), syn("Гувер"), SAX],
     "reggaeton": [FLUTE, VOX, CLEAN, gm(56, 0, "Trumpet")], "afrobeats": [FLUTE, SAX, CLEAN, gm(12, 0, "Marimba")],
 }
 BRIGHT = {"engine": "synth", "preset": "Суперсо-лід", "pack": ["obx", "heverlybills"]}
 CHOPS = {"engine": "synth", "preset": "Вокальний синт", "pack": ["fxkit", "chop"]}
-SUNG = ("ua_pophouse", "ua_slap", "house", "deephouse", "dance_pop", "future_bass", "edm", "kpop", "techhouse", "ukgarage", "trap", "drill", "phonk", "emorap", "ua_poprap", "ua_rap", "afrohouse")
+SUNG = ("ua_pophouse", "ua_slap", "house", "deephouse", "dance_pop", "future_bass", "edm", "kpop", "techhouse", "ukgarage", "trap", "drill", "phonk", "emorap", "ua_poprap", "ua_rap", "afrohouse", "hiphop")
 for _g, _v in LEADS.items():
     LEADS[_g] = [(CHOPS if _g in SUNG else BRIGHT) if a is VOX else a for a in _v if a.get("preset") != "Трап-флейта"]
 for _g, _v in LEADS.items():
@@ -401,6 +407,7 @@ RIFF_KEYS = {
     "lounge_rap": [NYLON, PIANO, CLEAN],
     "ua_rap": [PIANO, NYLON, CLEAN, gm(4, 0, "Tine Electric Piano")],
     "boombap": [PIANO, gm(4, 0, "Tine Electric Piano"), JAZZ],
+    "hiphop": [PIANO, gm(4, 0, "Tine Electric Piano"), NYLON, gm(48, 0, "Fast Strings"), PIANO, JAZZ],
 }
 for _g, _v in RIFF_KEYS.items():
     PROFILES[_g]["riff"] = True

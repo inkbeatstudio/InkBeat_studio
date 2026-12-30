@@ -56,25 +56,25 @@ def chain(role: str, arch: str, inst: dict) -> list:
     if role == "perc":
         return [["eq", "Барабани: чисто"]]
     if role == "bass":
-        c = [["eq", "Бас: щільний низ"], ["comp", "Бас: рівний"]]
+        c = [["eq", "Бас: тіло"], ["comp", "Бас: рівний"]]
         if arch in ("trap", "dubstep", "dnb", "techno") and not acoustic:
             c.append(["drive", "Теплий бас"])
         return c + [["stereo", "Моно"], ["duck", "Бас під бочку", "@drums"]]
     if role == "chords":
-        c = [["eq", "Прибрати каламуть"]] + ([["duck", "Пади: дихання", "@drums"]] if arch in PUMP else [])
+        c = [["eq", "Гармонія: тіло"]] + ([["duck", "Пади: дихання", "@drums"]] if arch in PUMP else [])
         if not acoustic:
             c.append(["chorus", "Легкий"])
         if inst.get("program") in (4, 5) or "Rhodes" in str(inst.get("preset", "")):
             c.append(["tremolo", "Rhodes"])
         return c + ([["stereo", "Широко"]] if not acoustic else [])
     if role == "pad":
-        return [["eq", "Прибрати каламуть"], ["chorus", "Широкий пад"], ["stereo", "Широко"]] + ([["duck", "EDM-помпа" if arch in ("house", "trance", "dubstep") else "Пади: дихання", "@drums"]] if arch in PUMP else [])
+        return [["eq", "Гармонія: тіло"], ["chorus", "Широкий пад"], ["stereo", "Широко"]] + ([["duck", "EDM-помпа" if arch in ("house", "trance", "dubstep") else "Пади: дихання", "@drums"]] if arch in PUMP else [])
     if role == "arp":
         return [["filter", "Тонкий (HP)", {"cutoff": 240}], ["stereo", "Широко"]]
     if role == "lead":
-        return [["eq", "Яскравіше" if inst.get("program") in DULL else "Прибрати каламуть"]] + ([["chorus", "Легкий"]] if not acoustic else [])
+        return [["eq", "Яскравіше" if inst.get("program") in DULL else "Гармонія: тіло"]] + ([["chorus", "Легкий"]] if not acoustic else [])
     if role == "counter":
-        return [["eq", "Прибрати каламуть"]]
+        return [["eq", "Гармонія: тіло"]]
     return []
 
 
@@ -161,6 +161,11 @@ def automation(spec: dict, role: str, arch: str, style: str | None = None) -> di
     d = dives(spec, role, arch)
     if d:
         auto["cut"] = [p for p in auto["cut"] if not any(d[i][0] <= p[0] <= d[i + 2][0] for i in range(0, len(d), 3))] + d
+    from .chops import muffle
+
+    m = muffle(spec, role)
+    if m:
+        auto["cut"] = m + [p for p in auto["cut"] if any(s["kind"] in ("build", "prechorus") and s["start_bar"] * bpb <= p[0] <= (s["start_bar"] + s["bars"]) * bpb for s in secs)]
     if role == "bass" and style == "wobble":
         w = _wobble(spec, bpb)
         if w:
