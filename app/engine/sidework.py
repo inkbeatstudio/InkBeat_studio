@@ -402,7 +402,10 @@ def _song_pipe_staged(root: str, plan: str):
 
     def make(part):
         name, pat = PARTS[part]
-        c = ModelConfig(model_id=SONG_REPO, origin_file_pattern=pat, local_model_path=root, skip_download=True, **_vram(plan, "cpu", torch, part == "vae"))
+        ram = _vram(plan, "cpu", torch, part == "vae")
+        if part == "tokenizer_model":
+            ram = {k: torch.float32 if k.endswith("dtype") else x for k, x in ram.items()}
+        c = ModelConfig(model_id=SONG_REPO, origin_file_pattern=pat, local_model_path=root, skip_download=True, **ram)
         c.download_if_necessary()
         v = c.vram_config()
         v["computation_dtype"], v["computation_device"] = v["computation_dtype"] or torch.float32, v["computation_device"] or "cpu"
@@ -497,6 +500,9 @@ def song(a: dict) -> dict:
               tiled=True, tile_size=512 if plan in ("gpu", "full") else 128, tile_stride=448 if plan in ("gpu", "full") else 96)
     if a.get("src"):
         kw["src_audio"] = torch.from_numpy(_load_audio(a["src"], 48000))
+    if a.get("codes"):
+        kw["task_type"] = "cover"
+        kw["audio_code_string"] = "".join(f"<|audio_code_{int(c)}|>" for c in a["codes"])
     ref_audio = None
     if a.get("ref") and os.path.exists(a["ref"]):
         r = _load_audio(a["ref"], 48000)
@@ -720,6 +726,180 @@ def plan(a: dict) -> dict:
     return best or {}
 
 
+COMPOSE_SYSTEM = "# Instruction\nGenerate audio semantic tokens based on the given conditions:\n\n"
+CODES = 64000
+HEAD_STEP = 16384
+
+
+def light_composer(root: str, say_part=None):
+    import warnings
+
+    import torch
+    from transformers import AutoConfig, AutoModelForCausalLM
+
+    warnings.filterwarnings("ignore")
+    files = [StFile(f) for f in sorted(Path(root).glob("*.safetensors"))]
+    where = {k: f for f in files for k in f.keys()}
+    cut = "" if any(k.startswith("model.") for k in where) else "model."
+
+    def load(name, dtype=torch.float32):
+        name = name[len(cut):] if cut else name
+        return where[name].get_tensor(name).to(dtype)
+
+    def pack(mod):
+        return torch.ao.quantization.quantize_dynamic(mod, {torch.nn.Linear}, dtype=torch.qint8, inplace=True)
+
+    def fill(mod, name):
+        for n, _ in list(mod.named_parameters()):
+            *path, last = n.split(".")
+            at = mod
+            for x in path:
+                at = getattr(at, x)
+            at._parameters[last] = torch.nn.Parameter(load(f"{name}.{n}"), requires_grad=False)
+
+    class Words(torch.nn.Module):
+        def __init__(self, w):
+            super().__init__()
+            self.w = w
+
+        def forward(self, ids):
+            return self.w[ids].to(torch.float32)
+
+    class Head(torch.nn.Module):
+        def __init__(self, parts):
+            super().__init__()
+            self.parts = torch.nn.ModuleList(parts)
+
+        def forward(self, x):
+            x = x[:, -1:]
+            return torch.cat([p(x) for p in self.parts], -1)
+
+    cfg = AutoConfig.from_pretrained(root)
+    with torch.device("meta"):
+        model = AutoModelForCausalLM.from_config(cfg)
+    words = load("model.embed_tokens.weight", torch.bfloat16)
+    parts = []
+    for a in range(0, words.shape[0], HEAD_STEP):
+        w = words[a:a + HEAD_STEP].to(torch.float32)
+        lin = torch.nn.Linear(w.shape[1], w.shape[0], bias=False, device="meta")
+        lin._parameters["weight"] = torch.nn.Parameter(w, requires_grad=False)
+        parts.append(pack(torch.nn.Sequential(lin))[0])
+        del w, lin
+        give_back()
+    model.lm_head = Head(parts)
+    model.model.embed_tokens = Words(words)
+    layers = model.model.layers
+    for i in range(len(layers)):
+        fill(layers[i], f"model.layers.{i}")
+        pack(layers[i])
+        give_back()
+        if say_part:
+            say_part((i + 1) / len(layers))
+    fill(model.model.norm, "model.norm")
+    model.model.rotary_emb = type(model.model.rotary_emb)(config=cfg)
+    return model.eval()
+
+
+def two_minds(model, tok, yes: str, no: str, gen, most: int, only=None, ban=None, stop=(), after=None, cfg: float = 2.0, temperature: float = 0.85, top_p: float = 0.9, tick=None) -> list[int]:
+    import torch
+
+    dev = next(iter(model.model.norm.parameters())).device
+    ids = [tok(x, add_special_tokens=False)["input_ids"] for x in (yes, no)]
+    size = max(len(x) for x in ids)
+    fill = tok.pad_token_id or 0
+    feed = torch.tensor([[fill] * (size - len(x)) + x for x in ids], device=dev)
+    mask = torch.tensor([[0] * (size - len(x)) + [1] * len(x) for x in ids], device=dev)
+    place = (mask.cumsum(-1) - 1).clamp(min=0)
+    past, out = None, []
+    with torch.inference_mode():
+        while len(out) < most:
+            r = model(input_ids=feed, attention_mask=mask, position_ids=place, past_key_values=past, use_cache=True)
+            past = r.past_key_values
+            a, b = r.logits[:, -1].float()
+            logits = b + cfg * (a - b)
+            if only:
+                keep = logits[only[0]:only[1]].clone()
+                logits = torch.full_like(logits, -1e9)
+                logits[only[0]:only[1]] = keep
+            if ban:
+                logits[ban[0]:ban[1]] = -1e9
+            probs = torch.softmax(logits / temperature, -1)
+            vals, order = torch.sort(probs, descending=True)
+            vals = vals * ((torch.cumsum(vals, 0) - vals) < top_p)
+            nxt = int(order[torch.multinomial((vals / vals.sum()).cpu(), 1, generator=gen)])
+            out.append(nxt)
+            if tick and len(out) % 8 == 0:
+                tick(len(out) / most)
+            if nxt in stop:
+                break
+            more = [nxt] + (after(out) if after else [])
+            out += more[1:]
+            feed = torch.tensor([more, more], device=dev)
+            mask = torch.cat([mask, torch.ones((2, len(more)), dtype=mask.dtype, device=dev)], -1)
+            place = place[:, -1:] + torch.arange(1, len(more) + 1, device=dev)[None]
+    return out
+
+
+def compose(a: dict) -> dict:
+    import torch
+    from transformers import AutoTokenizer
+
+    root = a["models"]
+    if not torch.cuda.is_available():
+        try:
+            torch.set_num_threads(max(2, min(8, (os.cpu_count() or 4) // 2)))
+        except Exception:
+            pass
+    say(0.02)
+    tok = AutoTokenizer.from_pretrained(root)
+    if a.get("full"):
+        dev, dtype = plan_device()
+        model = plan_model(root, dtype, dev)
+    else:
+        model = light_composer(root, lambda f: say(0.02 + 0.28 * f))
+    lo = tok.convert_tokens_to_ids("<|audio_code_0|>")
+    end = tok.convert_tokens_to_ids("</think>")
+    seconds = int(a["seconds"])
+    seed = int(a["seed"])
+    gen = torch.Generator().manual_seed(seed)
+    caption, words = str(a["caption"]), str(a.get("lyrics") or "[Instrumental]")
+
+    def chat(text):
+        return tok.apply_chat_template([{"role": "system", "content": COMPOSE_SYSTEM}, {"role": "user", "content": text}], tokenize=False, add_generation_prompt=True)
+
+    ask = f"# Caption\n{caption}\n\n# Lyric\n{words}\n"
+    force = {"duration": f" {seconds}\n", **{k: f" {a[k]}\n" for k in ("bpm", "keyscale") if a.get(k)}}
+    if a.get("opening"):
+        force["caption"] = " " + str(a["opening"]).strip()
+
+    def after(out):
+        text = tok.decode(out[-12:])
+        for k in list(force):
+            if text.endswith(k + ":"):
+                return tok(force.pop(k), add_special_tokens=False)["input_ids"]
+        return []
+
+    text = tok.decode(two_minds(model, tok, chat(ask), chat(f"# Lyric\n{words}\n"), gen, 380, ban=(lo, lo + CODES), stop=(end,), after=after, tick=lambda f: say(0.3 + 0.2 * f)))
+    got = {k: v for k, v in plan_parse(text if "</think>" in text else text + "</think>").items() if k in ("bpm", "caption", "keyscale", "timesignature")}
+    got["duration"] = str(seconds)
+    got["caption"] = re.sub(r"\s+", " ", got.get("caption") or caption).strip()[:1100]
+    if a.get("bpm"):
+        got["bpm"] = str(a["bpm"])
+    bpm = re.search(r"\d+", str(got.get("bpm") or ""))
+    got["bpm"] = str(max(40, min(220, int(bpm.group(0))))) if bpm else "120"
+    got["timesignature"] = "4"
+    tone = re.match(r"\s*([A-G][#b♯♭]?) (major|minor)", str(a.get("keyscale") or got.get("keyscale") or ""))
+    got["keyscale"] = f"{tone.group(1)} {tone.group(2)}" if tone else ""
+    body = [f"bpm: {got['bpm']}", "caption: " + json.dumps(got["caption"], ensure_ascii=False) if re.search(r":\s|#|^['\"]", got["caption"]) else "caption: " + got["caption"], f"duration: {seconds}"]
+    if got["keyscale"]:
+        body.append("keyscale: " + got["keyscale"])
+    body += ["language: unknown", f"timesignature: {got['timesignature']}"]
+    think = "<think>\n" + "\n".join(body) + "\n</think>\n\n"
+    codes = two_minds(model, tok, chat(ask) + think, chat("NO USER INPUT") + "<think>\n\n</think>\n\n", gen, 5 * seconds, only=(lo, lo + CODES), tick=lambda f: say(0.5 + 0.5 * f))
+    say(1.0)
+    return {"plan": got, "codes": [c - lo for c in codes]}
+
+
 def _clap(a: dict):
     import torch
     from transformers import ClapModel, ClapProcessor
@@ -905,7 +1085,7 @@ def probe(a: dict) -> dict:
     return {"modules": out}
 
 
-TASKS = {"probe": probe, "fetch": fetch, "song": song, "plan": plan, "clap_index": clap_index, "ear": ear, "styles": styles, "clap_text": clap_text, "clap_tags": clap_tags, "accomp": accomp}
+TASKS = {"probe": probe, "fetch": fetch, "song": song, "plan": plan, "compose": compose, "clap_index": clap_index, "ear": ear, "styles": styles, "clap_text": clap_text, "clap_tags": clap_tags, "accomp": accomp}
 
 
 def main():

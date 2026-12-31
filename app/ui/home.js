@@ -306,6 +306,11 @@ async function homeFromSong(req, show) {
 }
 async function homeRunArrange(req, url = "/api/arrange/generate") {
   if (HMJ.job) return toast(tr("Композиція вже створюється."), true);
+  if (makerFits(req, url)) {
+    const way = await makerNeed();
+    if (!way) return;
+    if (way === "live") url = "/api/make";
+  }
   const like = !!(req.like && typeof homeFromLike === "function" && LIKE.file);
   const song = !like && req.composer === "song";
   const t0 = performance.now();
@@ -319,7 +324,7 @@ async function homeRunArrange(req, url = "/api/arrange/generate") {
     txt.textContent = tr(t || "Створюю…");
   };
   const mode = req.quality || "studio";
-  prepOpen({ name: req.title || "", eta: !song && !like && url === "/api/arrange/generate" ? (UIP.hmTime || {})[mode] || 0 : 0, stages: song || like ? PREP_STAGES.map((x) => x[0] === "compose" ? [x[0], x[1], 300] : x) : PREP_STAGES,
+  prepOpen({ name: req.title || "", eta: !song && !like && url === "/api/arrange/generate" ? (UIP.hmTime || {})[mode] || 0 : 0, stages: song || like || url === "/api/make" ? PREP_STAGES.map((x) => x[0] === "compose" ? [x[0], x[1], 300] : x) : PREP_STAGES,
     stop: () => { HMJ.stop = true; if (HMJ.job && HMJ.job !== "song" && HMJ.job !== "like") api.post(`/api/process/${HMJ.job}/cancel`, {}).catch(() => {}); } });
   HMJ.stop = false;
   show(0.02, "Створюю композицію…");

@@ -1,5 +1,5 @@
 "use strict";
-const LIVING = { last: null };
+const LIVING = { last: null, saved: new Set() };
 const LIVING_LEVELS = [["soft", "Дбайливо", "Майже ті самі ноти й інструменти, звук стає м'якшим і злитим"], ["live", "Живо", "Темп, акорди й будова лишаються вашими, а виконання й тембри створюються заново"], ["free", "Вільно", "Програма більше імпровізує: деякі ноти й інструменти зміняться"]];
 const LIVING_MELODY = [["guide", "Жива за моїм мотивом", "Програма чує ваш мотив і грає його по-своєму, як живий музикант: із підтяжками, паузами й власними нотами. Звучить найприродніше"], ["new", "Зовсім нова", "Акорди, бас і ударні ваші, а мелодію програма вигадує сама"], ["mine", "Точно моя", "Мелодія лишається нота в ноту. Звучить рівніше й більш машинно"]];
 const LIVING_PLAYER = [["", "Під жанр"], ["guitar", "Електрогітара"], ["nylon", "Нейлонова гітара"], ["sax", "Саксофон"], ["flute", "Флейта"], ["violin", "Скрипка"], ["piano", "Піаніно"], ["chops", "Вокальні семпли"], ["synth", "Синтезатор"]];
@@ -165,6 +165,12 @@ async function homeAuto() {
   try {
     return await homeRunArrange({ ...(plain ? { surprise: true, prompt: "", preset: null, seconds: (UIP.hmInst || {}).dur || 120, sound: "best", taste: true, history: true } : req), quality: "ultimate", variants: 1 });
   } finally {
+    const p = HMJ.last && HMJ.last.info;
+    if (p && p.live && !LIVING.saved.has(p.song)) {
+      LIVING.saved.add(p.song);
+      const x = await api.post("/api/song/reveal", { name: `${p.song}`, open: false }).catch((e) => ({ error: e.message }));
+      toast(x.error || `${tr("Пісня готова й збережена")}: ${x.path}`, !!x.error);
+    }
     LIVING.force = false;
   }
 }
@@ -238,7 +244,7 @@ async function livingTrack(m, pid, r) {
   homeRunArrange = async function(req, url) {
     const was = HMJ.last;
     const x = await run.apply(this, arguments);
-    if (HMJ.last && HMJ.last !== was && HMJ.last.pid === S.pid && S.view === "project") livingAuto().catch((e) => toast(e.message, true));
+    if (HMJ.last && HMJ.last !== was && HMJ.last.pid === S.pid && S.view === "project" && !(HMJ.last.info && HMJ.last.info.live)) livingAuto().catch((e) => toast(e.message, true));
     return x;
   };
   const tools = MENUS["Інструменти"];

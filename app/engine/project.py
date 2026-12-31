@@ -16,7 +16,7 @@ from .jsonio import read_json, write_json
 from .transcribe import Note, Transcriber
 
 PAD_SNAP = 0.6
-VERSION = "6.8.0"
+VERSION = "7.0.0"
 ANALYSIS_SR = 22050
 
 GRIDS = {"off": 0, "1/4": 1.0, "1/8": 0.5, "1/16": 0.25, "1/32": 0.125, "1/8T": 1 / 3, "1/16T": 1 / 6}
@@ -114,6 +114,7 @@ class Job:
     forced_kinds: dict | None = None
     transform: dict | None = None
     batch: str | None = None
+    made: dict | None = None
 
     def say(self, msg: str):
         self.log.append(f"{time.strftime('%H:%M:%S')}  {msg}")
@@ -212,6 +213,10 @@ def analyze(job: Job) -> str:
             stems[k] = y
             kinds[k] = kind
         sr = msr
+        if job.made:
+            join_quiet(stems, kinds, job.say)
+            lift_quiet(stems, kinds, sr)
+            mix = sum(stems.values())
     else:
         sr = SR
         fnames, forced = {}, {}
@@ -248,6 +253,13 @@ def analyze(job: Job) -> str:
             job.say(f"Доріжка «{k}» майже порожня — пропускаю.")
             continue
         title_k, role, program, color = separation.STEM_INFO[kinds[k]]
+        if job.made:
+            from . import maker
+
+            title_k = maker.PLAIN.get(kinds[k], title_k)
+        if job.made and kinds[k] in ("other", "vocals"):
+            title_k, program = maker.voice(str(job.made.get("caption") or ""), kinds[k]) or (title_k, program)
+            role = "poly" if kinds[k] == "vocals" else role
         level_db = 20 * np.log10(rms / (max(float(np.sqrt(np.mean(v ** 2))) for v in stems.values()) + 1e-9) + 1e-9)
         if not mix_mode and len([1 for t in tracks if t["kind"] == kinds[k]]) > 0:
             title_k = f"{title_k} {len([1 for t in tracks if t['kind'] == kinds[k]]) + 1}"
@@ -365,6 +377,8 @@ def analyze(job: Job) -> str:
         "analysis": {"grid": grid, "downbeat": downbeat, "key": key, "chords": segs, "sections": sections},
         "settings": json.loads(json.dumps(DEFAULT_SETTINGS)),
     }
+    if job.made:
+        project["made"] = job.made
     if new_settings:
         project["settings"].update(new_settings)
     write_json(pdir / "project.json", project)
@@ -384,6 +398,49 @@ def analyze(job: Job) -> str:
     job.say(f"Готово за {time.time() - job.started:.0f} с.")
     job.status = "done"
     return pid
+
+
+QUIET = -17.0
+FLOOR = {"bass": -6.0, "other": -5.0}
+LIFT = 9.0
+
+
+def join_quiet(stems: dict, kinds: dict, log=None) -> None:
+    power = {k: float(np.mean(np.asarray(v, dtype=np.float64) ** 2)) + 1e-12 for k, v in stems.items()}
+    top = max(power.values())
+    if "other" not in stems:
+        return
+    for k in list(stems):
+        if k in ("other", "drums", "bass"):
+            continue
+        if 10 * np.log10(power[k] / top) < QUIET:
+            stems["other"] = stems["other"] + stems.pop(k)
+            kinds.pop(k, None)
+            if log:
+                log(f"Партія «{separation.STEM_INFO.get(k, (k,))[0]}» надто тиха для окремої доріжки, додаю її до мелодії.")
+    for k in ("drums", "bass"):
+        if k in stems and 10 * np.log10(power[k] / top) < -34:
+            stems["other"] = stems["other"] + stems.pop(k)
+            kinds.pop(k, None)
+
+
+def lift_quiet(stems: dict, kinds: dict, sr: int) -> None:
+    from .album import lufs
+
+    loud = {k: float(lufs(np.atleast_2d(v), sr)) for k, v in stems.items()}
+    base = loud.get("drums", max(loud.values()))
+    if base < -60:
+        return
+    for k in stems:
+        if k == "drums" or loud[k] < -60:
+            continue
+        need = base + FLOOR.get(k, -9.0) - loud[k]
+        if need > 0.5:
+            stems[k] = (stems[k] * 10 ** (min(LIFT, need) / 20)).astype(np.float32)
+    top = float(np.max(np.abs(sum(stems.values()))))
+    if top > 0.97:
+        for k in stems:
+            stems[k] = (stems[k] * (0.97 / top)).astype(np.float32)
 
 
 def smart_stems(job: Job, stems: dict, kinds: dict, fnames: dict, forced: dict, sr: int, progress=None):

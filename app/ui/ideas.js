@@ -3,7 +3,7 @@ const IDEA_KIND = { main: "Як у жанрі", drive: "Потужніший", d
 const IDEA = { job: null, stop: false, audio: null, playing: -1 };
 function ideasOn() { return UIP.ideas !== false; }
 function ideasFit(req, url) {
-  return ideasOn() && url === "/api/arrange/generate" && !req.pid && !req.composer && !(req.like && typeof LIKE !== "undefined" && LIKE.file) && req.seed == null;
+  return ideasOn() && !(typeof makerWay === "function" && makerWay() === "live") && url === "/api/arrange/generate" && !req.pid && !req.composer && !(req.like && typeof LIKE !== "undefined" && LIKE.file) && req.seed == null;
 }
 function ideasHush() {
   if (IDEA.audio) { IDEA.audio.pause(); IDEA.audio.removeAttribute("src"); IDEA.audio = null; }

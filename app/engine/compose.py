@@ -483,6 +483,8 @@ def song(args: dict, out_dir: Path, progress=None) -> Path:
                "lyrics": lyrics[:6000], "duration": dur, "bpm": int(args["bpm"]) if args.get("bpm") else None,
                "key": args.get("key") or None, "ts": str(args.get("ts") or "4"), "lang": args.get("lang") or "unknown",
                "seed": args.get("seed"), "steps": int(max(4, min(32, int(args.get("steps") or 8)))), "cfg": float(args.get("cfg") or 1.0)}
+    if args.get("codes"):
+        payload["codes"] = [int(c) for c in args["codes"]]
     ref = Path(str(args.get("ref") or ""))
     if args.get("ref") and ref.exists():
         payload["ref"] = str(ref)

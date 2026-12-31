@@ -2654,6 +2654,31 @@ def arrange_generate():
     return _bg(run)
 
 
+@app.get("/api/make/options")
+def make_options():
+    from .engine import extra_models as XM
+    from .engine import maker as MK
+
+    out = {"ready": MK.ready(), "need": []}
+    for k in ("song", "song_plan_17"):
+        if k == "song_plan_17" and MK.composer() is not None:
+            continue
+        if XM.path(k) is None:
+            st = XM.STATE.get(k) or {}
+            out["need"].append({"key": k, "size": XM.CATALOG[k]["approx"], "title": XM.CATALOG[k]["title"], "running": bool(st.get("running")), "progress": st.get("progress", 0.0), "error": st.get("error")})
+    return jsonify(out)
+
+
+@app.post("/api/make")
+def make_song():
+    from .engine import maker as MK
+
+    if not MK.ready():
+        return jsonify({"error": "Потрібні модулі «Створення пісень» і «Пісня з одного рядка». Встановіть їх: Налаштування → Додаткові модулі."}), 400
+    req = _arr_req(request.get_json(force=True) or {})
+    return _bg(lambda progress: {"projects": [MK.make(req, progress)]})
+
+
 def _reg_remember(rows: list) -> None:
     from .engine.arranger import originality as OR, registry as RG
 
