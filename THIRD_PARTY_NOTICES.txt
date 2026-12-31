@@ -430,6 +430,11 @@ piano_transcription_inference — MIT License, © Qiuqiang Kong.
 High-resolution piano transcription model (ByteDance) — Apache License 2.0.
 https://github.com/bytedance/piano_transcription
 
+Audiobox Aesthetics (code and model facebook/audiobox-aesthetics) — Creative Commons Attribution 4.0,
+© Meta Platforms, Inc. and affiliates; WavLM code © Microsoft — MIT License. Used unmodified.
+https://github.com/facebookresearch/audiobox-aesthetics
+https://creativecommons.org/licenses/by/4.0/
+
 CLAP model laion/clap-htsat-unfused — Apache License 2.0.
 https://github.com/LAION-AI/CLAP
 

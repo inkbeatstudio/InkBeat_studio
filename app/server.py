@@ -2247,7 +2247,7 @@ def project_living(pid):
         rows = []
         for x in LV.create(args, folder, src, CM.song, progress, data.get("takes")):
             out = x["path"]
-            rows.append({"path": str(out), "name": out.stem, "url": "/api/song/file/" + out.name, "level": args["level"], "like": x["like"], "ear": x["ear"], **LV.finish(out, src)})
+            rows.append({"path": str(out), "name": out.stem, "url": "/api/song/file/" + out.name, "level": args["level"], "like": x["like"], "ear": x["ear"], **LV.finish(out, src, args.get("arc"))})
         return dict(rows[0], takes=rows)
 
     return _bg(run)

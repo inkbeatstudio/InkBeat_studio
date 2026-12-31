@@ -763,6 +763,41 @@ def clap_index(a: dict) -> dict:
     return {"vectors": out}
 
 
+def ear(a: dict) -> dict:
+    import numpy as np
+    import torch
+    from audiobox_aesthetics.model.aes import AesMultiOutput
+    from safetensors.torch import load_file
+
+    root = a["model"]
+    with open(os.path.join(root, "config.json"), encoding="utf-8") as f:
+        cfg = json.load(f)
+    net = AesMultiOutput(**cfg)
+    net.load_state_dict(load_file(os.path.join(root, "model.safetensors")))
+    net.eval()
+    norm = cfg["target_transform"]
+    names = {"joy": "CE", "useful": "CU", "clean": "PQ"}
+    size = 160000
+    files = a.get("files") or []
+    out = {}
+    for i, name in enumerate(files):
+        y = _load_audio(name, 16000, mono=True)[0]
+        parts = [y[k:k + size] for k in range(0, max(1, y.size), size)]
+        parts = [p for p in parts if p.size > size // 2] or parts[:1]
+        rows = []
+        for p in parts[:24]:
+            x = np.zeros(size, "float32")
+            x[:p.size] = p
+            mask = np.zeros(size, bool)
+            mask[:p.size] = True
+            with torch.inference_mode():
+                r = net({"wav": torch.from_numpy(x)[None, None], "mask": torch.from_numpy(mask)[None, None]})
+            rows.append([float(r[k].reshape(-1)[0]) * norm[k]["std"] + norm[k]["mean"] for k in names.values()])
+        out[name] = {k: round(float(v), 3) for k, v in zip(names, np.mean(rows, 0))}
+        say((i + 1) / max(1, len(files)))
+    return {"scores": out}
+
+
 def clap_text(a: dict) -> dict:
     torch, model, proc = _clap(a)
     texts = [str(t) for t in a.get("texts") or []]
@@ -845,7 +880,7 @@ def probe(a: dict) -> dict:
     return {"modules": out}
 
 
-TASKS = {"probe": probe, "fetch": fetch, "song": song, "plan": plan, "clap_index": clap_index, "clap_text": clap_text, "clap_tags": clap_tags, "accomp": accomp}
+TASKS = {"probe": probe, "fetch": fetch, "song": song, "plan": plan, "clap_index": clap_index, "ear": ear, "clap_text": clap_text, "clap_tags": clap_tags, "accomp": accomp}
 
 
 def main():

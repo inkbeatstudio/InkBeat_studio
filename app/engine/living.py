@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 from pathlib import Path
 
+from . import arc as AC
 from .arranger import fusion as FU
 
 LEVELS = {"soft": -0.14, "live": 0.0, "free": 0.13}
@@ -13,6 +14,7 @@ RHYTHM, HARMONY = 0.42, 0.66
 MELODY = {"mine": 0.0, "guide": 0.2, "new": 0.22}
 CEILING = 0.8
 TAKES = 3
+SAME = 0.87
 FIRST = 17
 EAR = ("professional studio recording of a real band", "cheap midi music, video game soundtrack")
 CALM = {"cinematic": 0.58, "ballad": 0.58, "phonk": 0.58, "melodic_techno": 0.63, "liquid": 0.53, "ua_wave": 0.48}
@@ -129,6 +131,54 @@ def spans(meta: dict, beat: float) -> dict:
     return out if len(out) > 1 else {}
 
 
+def _alike(x, sr: int, a: float, b: float, size: float) -> float:
+    import librosa
+    import numpy as np
+
+    rows = []
+    for at in (a, b):
+        y = x[int(at * sr):int((at + size) * sr)].mean(1)
+        rows.append(librosa.feature.chroma_cens(y=librosa.effects.harmonic(librosa.resample(y, orig_sr=sr, target_sr=22050)), sr=22050))
+    n = min(c.shape[1] for c in rows)
+    p, q = rows[0][:, :n], rows[1][:, :n]
+    return float(np.mean((p * q).sum(0) / (np.linalg.norm(p, axis=0) * np.linalg.norm(q, axis=0) + 1e-9)))
+
+
+def refrain(y, sr: int, x, xr: int, form: list) -> list:
+    big = [(a, b) for k, a, b in form if k in AC.BIG and b <= len(y) / sr + 0.05 and b <= len(x) / xr + 0.05]
+    if len(big) < 2:
+        return []
+    best = max(range(len(big)), key=lambda i: (round(big[i][1] - big[i][0], 1), i))
+    p, q = big[best]
+    out = []
+    for i, (a, b) in enumerate(big):
+        size = min(q - p, b - a)
+        if i != best and size >= 4 and _alike(x, xr, p, a, size) >= SAME:
+            out.append((p, a, size))
+    return out
+
+
+def repeat(y, sr: int, rows: list):
+    import numpy as np
+
+    out = y.copy()
+    k = int(0.02 * sr)
+    for p, a, size in rows:
+        i, j, n = int(round(p * sr)), int(round(a * sr)), int(round(size * sr))
+        left = min(k, i, j)
+        n = min(n, len(y) - i, len(y) - j)
+        if n <= 4 * k:
+            continue
+        part = y[i - left:i + n].copy()
+        gain = np.ones(len(part), np.float32)
+        if left:
+            gain[:left] = np.linspace(0, 1, left)
+        if j + n < len(y):
+            gain[-k:] = np.linspace(1, 0, k)
+        out[j - left:j + n] = part * gain[:, None] + out[j - left:j + n] * (1 - gain)[:, None]
+    return out
+
+
 def _cut(x, sr: int, rows: list, pad: float):
     import numpy as np
 
@@ -211,7 +261,7 @@ def lost(r: dict, level: str, melody: str = "mine") -> bool:
     return r["rhythm"] < RHYTHM - slack or r["harmony"] < HARMONY - slack
 
 
-def listen(files: list[Path]) -> list[float] | None:
+def _timbre(files: list[Path]) -> list[float] | None:
     from . import compose as CM
     from . import extra_models as XM
     from . import sidecar
@@ -229,6 +279,16 @@ def listen(files: list[Path]) -> list[float] | None:
         return None
 
 
+def listen(files: list[Path]) -> list[float] | None:
+    from . import ear as EA
+
+    joy, real = EA.judge(files), _timbre(files)
+    if not joy:
+        return real
+    joy = [0.2 * (0.75 * x["joy"] + 0.25 * x["clean"] - 7.5) for x in joy]
+    return [round(a + b, 4) for a, b in zip(joy, real)] if real else [round(a, 4) for a in joy]
+
+
 def rank(rows: list, ears: list | None) -> list:
     for i, x in enumerate(rows):
         x["ear"] = ears[i] if ears else None
@@ -244,6 +304,25 @@ def create(args: dict, folder: Path, src: Path, make, progress=None, takes: int 
         args = {k: v for k, v in args.items() if k not in ("turns", "beat")}
     level, melody = args.get("level") or "live", args.get("melody") or "mine"
     seed = args.get("seed")
+    even = None
+    if args.get("arc"):
+        import soundfile as sf
+
+        y, sr = sf.read(str(src), dtype="float32", always_2d=True)
+        y = AC.level(y, sr, args["arc"], 1.0)
+        top = float(abs(y).max())
+        even = folder / f"_even_{uuid.uuid4().hex[:8]}.wav"
+        folder.mkdir(parents=True, exist_ok=True)
+        sf.write(str(even), y * min(1.0, 0.97 / max(top, 1e-6)), sr)
+        args = dict({k: v for k, v in args.items() if k != "arc"}, src=str(even))
+    try:
+        return _takes(args, folder, even or src, make, say, takes, level, melody, seed)
+    finally:
+        if even:
+            even.unlink(missing_ok=True)
+
+
+def _takes(args: dict, folder: Path, src: Path, make, say, takes: int, level: str, melody: str, seed) -> list[dict]:
     seed = int(seed) if seed not in (None, "") else FIRST
     part = 0.95 / takes
     rows = []
@@ -279,6 +358,9 @@ def request(data: dict, meta: dict) -> dict:
         beat = 0.0
     turns = [{"spans": v, "prompt": prompt(g, spec.get("mood"), data.get("extra"), solo), "denoise": force(g, level, melody)} for g, v in spans(dict(spec, genre=(_ids(genre) or [None])[0]), beat).items()]
     more = {"turns": turns, "beat": beat} if turns else {}
+    form = AC.spans(spec.get("sections"), spec.get("ppq"), beat) if beat else []
+    if len(form) > 1:
+        more.update(arc=form)
     out = {"task": "cover", "instrumental": True, "prompt": prompt(genre, spec.get("mood"), data.get("extra"), solo), "strength": 1.0, "denoise": force(genre, level, melody),
             "bpm": data.get("bpm") or spec.get("bpm"), "key": data.get("key") or name, "ts": str((spec.get("meter") or {}).get("numerator") or 4), "seed": data.get("seed"), "steps": 8, "level": level, "melody": melody}
     if turns:
@@ -286,7 +368,7 @@ def request(data: dict, meta: dict) -> dict:
     return dict(out, **more)
 
 
-def finish(made: Path, src: Path) -> dict:
+def finish(made: Path, src: Path, form: list | None = None) -> dict:
     import numpy as np
     import soundfile as sf
 
@@ -297,6 +379,8 @@ def finish(made: Path, src: Path) -> dict:
     x, xr = sf.read(str(src), dtype="float32", always_2d=True)
     n = min(len(y), int(len(x) / xr * sr))
     y = y[:n]
+    if form:
+        y = AC.level(repeat(y, sr, refrain(y, sr, x, xr, form)), sr, form)
     y = PO.master(y, sr)
     fade = min(n, int(0.03 * sr))
     if fade:

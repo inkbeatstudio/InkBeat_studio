@@ -593,6 +593,7 @@ def _clean(ns: list, role: str, total: int, ppq: int) -> list:
 
 CANDIDATES = {"fast": 1, "studio": 6, "ultimate": 14}
 AUDIO_TOP = {"fast": 0, "studio": 2, "ultimate": 3}
+EAR_TOP = {"fast": 0, "studio": 4, "ultimate": 8}
 AUDIO_WEIGHT = 0.5
 AUDIO_WORKERS = 3
 
@@ -688,6 +689,9 @@ def generate_best(req: dict, pool: list | None = None, candidates: int | None = 
             best = top[j]
             for (sp, _), r, f in zip(top, res, final):
                 heard.append({"seed": sp["seed"], "final": round(f, 4), **{key: float(v) for key, v in r.items() if key in ("score", "clarity", "low_end", "tilt", "contrast", "headroom", "peak")}})
+    judged = _judged(all_, top if heard else [], heard, best, quality, progress) if audio and len(all_) > 1 else None
+    if judged:
+        best = judged[0]
     spec, sc = best
     for (sp, _), r in zip(top if heard else [], res if heard else []):
         if sp is spec and r.get("loud"):
@@ -695,6 +699,8 @@ def generate_best(req: dict, pool: list | None = None, candidates: int | None = 
     spec["selection"] = {"candidates": tried, "chosen": spec["seed"], "hook": sc["hook"], "novelty": sc["novelty"], "contour": sc["contour"]}
     if "taste" in sc:
         spec["selection"]["taste"] = sc["taste"]
+    if judged:
+        spec["selection"]["ear"] = judged[1]
     if heard:
         spec["selection"]["audio"] = heard
         pk = next((h["peak"] for h in heard if h["seed"] == spec["seed"]), 0.0)
@@ -704,6 +710,35 @@ def generate_best(req: dict, pool: list | None = None, candidates: int | None = 
             spec["master_vol"] = round(20 * math.log10(0.89 / pk), 1)
     spec["signature"] = sc["sig"]
     return spec
+
+
+def _judged(all_: list, top: list, heard: list, best: tuple, quality: str, progress=None) -> tuple | None:
+    k = min(len(all_), EAR_TOP.get(quality, 4))
+    if k < 2:
+        return None
+    from .. import ear as EA
+
+    if not EA.ready():
+        return None
+    base = {id(sp): h["final"] for (sp, _), h in zip(top, heard)}
+    rows = [best] + [x for x in sorted(all_, key=lambda x: -x[1]["total"]) if x[0] is not best[0]][: k - 1]
+
+    def stop():
+        try:
+            if progress:
+                progress(1.0, msg)
+        except BaseException:
+            return True
+        return False
+
+    msg = f"Слухач порівнює {k} найкращих варіантів…"
+    got = EA.compare([sp for sp, _ in rows], stop, lambda f: progress(1.0, msg) if progress else None)
+    if not got:
+        return None
+    pts = EA.points(got)
+    final = [(base.get(id(sp), sc["total"]) + sc["total"]) / 2 + p for (sp, sc), p in zip(rows, pts)]
+    j = max(range(len(rows)), key=lambda i: final[i])
+    return rows[j], [{"seed": sp["seed"], "final": round(f, 4), **g} for (sp, _), g, f in zip(rows, got, final)]
 
 
 def _voice_id(ref: dict) -> tuple:

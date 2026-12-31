@@ -162,3 +162,42 @@ def test_every_player_is_offered():
     js = (UI / "living.js").read_text(encoding="utf-8")
     for k in list(LV.PLAYERS) + list(LV.MELODY):
         assert f'["{k}", "' in js
+
+
+FORM = [{"kind": k, "start_tick": a * 1920, "end_tick": b * 1920} for k, a, b in (("intro", 0, 4), ("verse", 4, 12), ("chorus", 12, 20), ("verse", 20, 28), ("chorus", 28, 36))]
+
+
+def _tone(hz, sec, sr, gain):
+    t = np.arange(int(sec * sr)) / sr
+    return np.stack([gain * np.sin(2 * np.pi * hz * t)] * 2, 1).astype("float32")
+
+
+def test_song_has_an_arc():
+    from app.engine import arc as AC
+    from app.engine.album import lufs
+
+    sr = 22050
+    rows = AC.spans(FORM, 960, 0.5)
+    y = np.concatenate([_tone(440, b - a, sr, {"intro": 0.01, "verse": 0.25, "chorus": 0.2}[k]) for k, a, b in rows])
+    z = AC.level(y, sr, rows)
+    now = [float(lufs(z[int(a * sr):int(b * sr)].T, sr)) for _, a, b in rows]
+    assert now[2] - now[1] > 1.2 and now[4] - now[3] > 0.8 and abs(now[2] - now[4]) < 0.3
+    assert now[2] - now[0] < 14 and now[0] - float(lufs(y[:int(rows[0][2] * sr)].T, sr)) > 10
+    assert AC.spans([{"kind": "verse"}], 960, 0.5) == [] and AC.level(y, sr, rows[:1]) is y
+
+
+def test_refrain_repeats_only_when_the_harmony_is_the_same():
+    sr = 22050
+    rows = [(s["kind"], s["start_tick"] / 1920, s["end_tick"] / 1920) for s in FORM]
+    src = np.concatenate([_tone({"chorus": 330}.get(k, 440), b - a, sr, 0.2) for k, a, b in rows])
+    other = src.copy()
+    other[28 * sr:] = _tone(466.16, 8, sr, 0.2)
+    assert LV.refrain(src, sr, src, sr, rows) == [(28.0, 12.0, 8.0)] and LV.refrain(src, sr, other, sr, rows) == []
+    made = np.random.default_rng(1).normal(0, 0.1, src.shape).astype("float32")
+    out = LV.repeat(made, sr, [(28.0, 12.0, 8.0)])
+    assert np.allclose(out[13 * sr:19 * sr], made[29 * sr:35 * sr]) and np.allclose(out[:11 * sr], made[:11 * sr]) and np.allclose(out[21 * sr:], made[21 * sr:])
+
+
+def test_request_knows_the_form():
+    a = LV.request({"genre": "rock", "bpm": 120}, {"ppq": 960, "sections": FORM})
+    assert a["arc"][2] == ("chorus", 12.0, 20.0) and "arc" not in LV.request({"genre": "rock"}, {})
