@@ -1,7 +1,9 @@
 from __future__ import annotations
 
-import random
+import uuid
 from pathlib import Path
+
+from .arranger import fusion as FU
 
 LEVELS = {"soft": -0.14, "live": 0.0, "free": 0.13}
 BASE = 0.5
@@ -11,6 +13,7 @@ RHYTHM, HARMONY = 0.42, 0.66
 MELODY = {"mine": 0.0, "guide": 0.2, "new": 0.22}
 CEILING = 0.8
 TAKES = 3
+FIRST = 17
 EAR = ("professional studio recording of a real band", "cheap midi music, video game soundtrack")
 CALM = {"cinematic": 0.58, "ballad": 0.58, "phonk": 0.58, "melodic_techno": 0.63, "liquid": 0.53, "ua_wave": 0.48}
 BEND = "expressive lead electric guitar melody with bends and vibrato"
@@ -102,6 +105,107 @@ def likeness(made: Path, src: Path, seconds: float = 60.0) -> dict:
     return {"harmony": round(float(np.mean(up / (down + 1e-9))), 3), "rhythm": round(float(np.mean(on[0] * on[1])), 3)}
 
 
+def spans(meta: dict, beat: float) -> dict:
+    ids = _ids([meta.get("genre")] + list(meta.get("fusion") or []))
+    rows, ppq = meta.get("sections"), float(meta.get("ppq") or 0)
+    if meta.get("fusion_way") != "turns" or len(ids) < 2 or not isinstance(rows, list) or ppq <= 0 or not 0.1 < beat < 3:
+        return {}
+    out: dict = {}
+    last = None
+    try:
+        for s in rows:
+            who = FU.owner(str(s["kind"]), ids)
+            a, b = float(s["start_tick"]) / ppq * beat, float(s["end_tick"]) / ppq * beat
+            if b <= a or out and a < max(y for v in out.values() for _, y in v) - 0.01:
+                return {}
+            mine = out.setdefault(who, [])
+            if last == who:
+                mine[-1][1] = b
+            else:
+                mine.append([a, b])
+            last = who
+    except (KeyError, TypeError, ValueError):
+        return {}
+    return out if len(out) > 1 else {}
+
+
+def _cut(x, sr: int, rows: list, pad: float):
+    import numpy as np
+
+    bits, where, at = [], [], 0
+    for a, b in rows:
+        i, j = max(0, int(round((a - pad) * sr))), min(len(x), int(round((b + pad) * sr)))
+        if j - i < sr // 4:
+            continue
+        bit = x[i:j].copy()
+        k = min(int(0.005 * sr), len(bit) // 4)
+        bit[:k] *= np.linspace(0, 1, k)[:, None]
+        bit[-k:] *= np.linspace(1, 0, k)[:, None]
+        bits.append(bit)
+        where.append((at / sr, i / sr, a, b))
+        at += j - i
+    if not bits:
+        return None, []
+    y = np.concatenate(bits)
+    while len(y) < 12 * sr:
+        y = np.concatenate([y, y])
+    return y, where
+
+
+def braid(make, turns: list, beat: float):
+    def run(one: dict, folder: Path, say) -> Path:
+        import numpy as np
+        import soundfile as sf
+
+        x, sr = sf.read(str(one["src"]), dtype="float32", always_2d=True)
+        x = x[: 285 * sr]
+        shift = one["denoise"] - sum(t["denoise"] for t in turns) / len(turns)
+        jobs = []
+        for t in turns:
+            y, where = _cut(x, sr, t["spans"], 2 * beat)
+            if y is not None:
+                jobs.append((t, y, where))
+        total, done, full, first, weight = sum(len(y) for _, y, _ in jobs), 0, None, None, None
+        for t, y, where in jobs:
+            tmp = folder / "_src" / f"_turn_{uuid.uuid4().hex[:8]}.wav"
+            tmp.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                sf.write(str(tmp), y, sr)
+                a, b = done / total, len(y) / total
+                out = make(dict(one, src=str(tmp), prompt=t["prompt"], denoise=round(max(0.25, t["denoise"] + shift), 2)), folder, lambda f: say(a + b * f))
+            finally:
+                tmp.unlink(missing_ok=True)
+            done += len(y)
+            z, zr = sf.read(str(out), dtype="float32", always_2d=True)
+            if full is None:
+                full = np.zeros((int(len(x) / sr * zr), z.shape[1]), np.float32)
+                weight = np.zeros(len(full), np.float32)
+                first = out
+            else:
+                for f in (out, out.with_suffix(".json")):
+                    f.unlink(missing_ok=True)
+            z *= min(4.0, float(np.sqrt((y ** 2).mean()) / (np.sqrt((z ** 2).mean()) + 1e-6)))
+            soft = int(0.03 * zr)
+            for at, real, p, q in where:
+                i, j = max(0, int(round(p * zr)) - soft), min(len(full), int(round(q * zr)))
+                k = int(round((at + i / zr - real) * zr))
+                n = min(j - i, len(z) - k)
+                if n <= soft * 2:
+                    continue
+                gain = np.ones(n, np.float32)
+                if i > 0:
+                    gain[:soft] = np.linspace(0, 1, soft)
+                if j < len(full):
+                    gain[-soft:] = np.linspace(1, 0, soft)
+                full[i:i + n] += z[k:k + n] * gain[:, None]
+                weight[i:i + n] += gain
+        full /= np.maximum(weight, 1.0)[:, None]
+        sf.write(str(first), full, zr, subtype="PCM_24")
+        return first
+
+    return run
+
+
 def lost(r: dict, level: str, melody: str = "mine") -> bool:
     slack = (0.12 if level == "free" else 0.0) + (0.0 if melody == "mine" else 0.12)
     return r["rhythm"] < RHYTHM - slack or r["harmony"] < HARMONY - slack
@@ -135,9 +239,12 @@ def rank(rows: list, ears: list | None) -> list:
 def create(args: dict, folder: Path, src: Path, make, progress=None, takes: int = 1) -> list[dict]:
     say = progress or (lambda f: None)
     takes = max(1, min(TAKES, int(takes or 1)))
+    if args.get("turns"):
+        make = braid(make, args["turns"], args["beat"])
+        args = {k: v for k, v in args.items() if k not in ("turns", "beat")}
     level, melody = args.get("level") or "live", args.get("melody") or "mine"
     seed = args.get("seed")
-    seed = int(seed) if seed not in (None, "") else random.randrange(1, 2 ** 31 - 1)
+    seed = int(seed) if seed not in (None, "") else FIRST
     part = 0.95 / takes
     rows = []
     for k in range(takes):
@@ -166,8 +273,17 @@ def request(data: dict, meta: dict) -> dict:
     genre = data.get("genre") or spec.get("genre")
     genre = [genre] + [g for g in spec.get("fusion") or [] if g in STYLE] if genre else genre
     solo = soloist(genre, data.get("player")) if melody != "mine" or data.get("player") in PLAYERS else ""
-    return {"task": "cover", "instrumental": True, "prompt": prompt(genre, spec.get("mood"), data.get("extra"), solo), "strength": 1.0, "denoise": force(genre, level, melody),
+    try:
+        beat = float(data.get("beat") or 60 / float(data.get("bpm") or spec.get("bpm") or 0))
+    except (TypeError, ValueError, ZeroDivisionError):
+        beat = 0.0
+    turns = [{"spans": v, "prompt": prompt(g, spec.get("mood"), data.get("extra"), solo), "denoise": force(g, level, melody)} for g, v in spans(dict(spec, genre=(_ids(genre) or [None])[0]), beat).items()]
+    more = {"turns": turns, "beat": beat} if turns else {}
+    out = {"task": "cover", "instrumental": True, "prompt": prompt(genre, spec.get("mood"), data.get("extra"), solo), "strength": 1.0, "denoise": force(genre, level, melody),
             "bpm": data.get("bpm") or spec.get("bpm"), "key": data.get("key") or name, "ts": str((spec.get("meter") or {}).get("numerator") or 4), "seed": data.get("seed"), "steps": 8, "level": level, "melody": melody}
+    if turns:
+        out["denoise"] = sum(t["denoise"] for t in turns) / len(turns)
+    return dict(out, **more)
 
 
 def finish(made: Path, src: Path) -> dict:

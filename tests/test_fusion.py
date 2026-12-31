@@ -106,3 +106,82 @@ def test_takes_are_made_and_the_best_is_first(tmp_path, monkeypatch):
     assert [r["path"].name for r in rows] == ["2.wav", "3.wav", "1.wav"] and len(set(seeds)) == 3
     monkeypatch.setattr(LV, "listen", lambda files: None)
     assert len(LV.create({"denoise": 0.6, "seed": None}, tmp_path, src, make, takes=2)) == 2
+
+
+def test_verse_and_chorus_can_be_different_genres():
+    q = {"genres": ["rnb", "house"], "seconds": 90, "seed": 4}
+    a, b = E.generate(dict(q, mix_way="turns")), E.generate(q)
+    assert a["fusion_way"] == "turns" and b["fusion_way"] == "blend"
+    beat = a["ppq"]
+    kicks = [n["start_tick"] for t in a["tracks"] if t["role"] == "drums" for n in t["notes"] if n["pitch"] in (35, 36)]
+    def four(kind):
+        s = next(x for x in a["sections"] if x["kind"] == kind)
+        bars = range(s["start_tick"], s["end_tick"] - beat * 4, beat * 4)
+        return sum(all(any(abs(k - (at + i * beat)) < beat / 8 for k in kicks) for i in range(4)) for at in bars) / max(1, len(bars))
+    assert four("chorus") > four("verse")
+    assert [FU.owner(k, ["a", "b", "c"]) for k in ("verse", "chorus", "bridge")] == ["a", "b", "c"]
+    assert FU.owner("bridge", ["a", "b"]) == "a"
+
+
+def test_turns_share_a_tempo_fair_to_both():
+    assert 100 <= sum(FU.meet(["hiphop", "house"])) / 2 <= 110
+    for a, b in itertools.permutations(PR.PROFILES, 2):
+        lo, hi = FU.meet([a, b])
+        at = (lo + hi) / 2
+        for g in (a, b):
+            mid = sum(PR.get(g)["bpm"]) / 2
+            assert min(max(at / (mid * k), mid * k / at) for k in (0.5, 1, 2)) < 1.27, (a, b, lo, hi)
+
+
+def test_way_and_roles_come_from_the_request():
+    assert FU.way({"prompt": "куплет хіп-хоп, приспів хаус"}) == "turns" and FU.way({"prompt": "хіп-хоп + трап"}) == "blend"
+    p = FU.fuse("hiphop", ["trap"], {"bass": "hiphop", "drums": "trap"})
+    assert p["bass"] == PR.get("hiphop")["bass"] and p["drums"] == PR.get("trap")["drums"] and p["arch"] == PR.get("hiphop")["arch"]
+    assert FU.roles({"mix_roles": {"bass": "Трап", "lead": "rock", "x": "trap"}}, ["hiphop", "trap"]) == {"bass": "trap"}
+    r = random.Random(11)
+    for i in range(24):
+        g = r.sample(list(PR.PROFILES), r.choice((2, 3)))
+        sp = E.generate({"genres": g, "seconds": 60, "seed": i, "mix_way": r.choice(("blend", "turns")), "mix_roles": {k: r.choice(g) for k in FU.SAY}})
+        assert not sp["report"]["issues"], g
+
+
+def _song(tmp_path, sr=22050):
+    t = np.arange(sr * 32) / sr
+    f = tmp_path / "s.wav"
+    sf.write(str(f), np.stack([0.2 * np.sin(2 * np.pi * 220 * t)] * 2, 1), sr)
+    return f
+
+
+def _meta():
+    kinds = [("verse", 0, 8), ("chorus", 8, 16), ("verse", 16, 24), ("chorus", 24, 32)]
+    return {"fusion": ["trap"], "fusion_way": "turns", "ppq": 960, "sections": [{"kind": k, "start_tick": a * 1920, "end_tick": b * 1920} for k, a, b in kinds]}
+
+
+def test_live_sound_takes_turns(tmp_path):
+    src = _song(tmp_path)
+    a = LV.request({"genre": "hiphop", "melody": "guide", "bpm": 120, "seed": 1}, _meta())
+    assert [t["spans"] for t in a["turns"]] == [[[0, 8], [16, 24]], [[8, 16], [24, 32]]]
+    assert "hip hop" in a["turns"][0]["prompt"] and "trap" in a["turns"][1]["prompt"]
+    seen = []
+
+    def make(args, folder, say):
+        x, sr = sf.read(args["src"], always_2d=True)
+        seen.append(len(x) / sr)
+        t = np.arange(int(len(x) / sr * 48000)) / 48000
+        f = folder / f"m{len(seen)}.wav"
+        sf.write(str(f), np.stack([0.2 * np.sin(2 * np.pi * (440 if "808" in args["prompt"] else 330) * t)] * 2, 1), 48000)
+        return f
+
+    out = LV.braid(make, a["turns"], a["beat"])(dict(a, src=str(src)), tmp_path, lambda f: None)
+    y, sr = sf.read(str(out), always_2d=True)
+    assert abs(len(y) / sr - 32) < 0.01 and sum(seen) < 32 * 1.3 and not list((tmp_path / "_src").glob("*"))
+    for at, hz in ((3, 330), (12, 440), (20, 330), (28, 440)):
+        z = np.abs(np.fft.rfft(y[at * sr:(at + 1) * sr, 0]))
+        assert abs(int(z.argmax()) - hz) <= 1
+    assert np.abs(y).max() < 0.45
+
+
+def test_turns_need_a_clear_form():
+    ok = _meta()
+    assert not LV.spans(dict(ok, genre="hiphop", fusion_way="blend"), 0.5) and not LV.spans(dict(ok, genre="hiphop", sections=[{"kind": "verse"}]), 0.5)
+    assert not LV.spans(dict(ok, genre="hiphop", sections=ok["sections"][:1]), 0.5) and "turns" not in LV.request({"genre": "hiphop"}, dict(ok, fusion_way=None))

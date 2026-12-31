@@ -2351,7 +2351,7 @@ def arrange_sound_needs():
 
 
 def _arr_req(data: dict) -> dict:
-    keys = ("prompt", "preset", "title", "bpm", "key", "meter", "seconds", "energy", "complexity", "humanize", "seed", "exclude", "pump", "sound", "surprise", "quality", "form_variant", "modulate", "postchorus", "taste", "voice", "default_seconds", "genres")
+    keys = ("prompt", "preset", "title", "bpm", "key", "meter", "seconds", "energy", "complexity", "humanize", "seed", "exclude", "pump", "sound", "surprise", "quality", "form_variant", "modulate", "postchorus", "taste", "voice", "default_seconds", "genres", "mix_way", "mix_roles")
     req = {k: data.get(k) for k in keys if data.get(k) not in (None, "")}
     if "genres" in req:
         req["genres"] = [str(x)[:80] for x in req["genres"]][:3] if isinstance(req["genres"], list) else []
@@ -2418,7 +2418,9 @@ def arrange_understand():
     ids = FU.wanted({"genres": data.get("genres"), "preset": preset, "prompt": text})
     pid = ids[0] if ids else PR.match(text, preset) if known or preset else None
     out["genre"] = PR.PROFILES[pid]["name"] if pid else None
-    out["fusion"] = FU.parts(ids)
+    how = FU.way({"mix_way": data.get("mix_way"), "prompt": text})
+    out["fusion"] = FU.parts(ids, how, FU.roles({"mix_roles": data.get("mix_roles")}, ids))
+    out["fusion_way"] = how if ids else None
     out["genre_id"] = pid
     return jsonify(out)
 

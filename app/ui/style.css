@@ -2662,6 +2662,8 @@ body.hm-on.hm-an .hm-anback { display: flex; }
 .gmx-row { display: flex; align-items: center; gap: 8px; }
 .gmx-row b { color: var(--amber); }
 .gmx-row i { font-style: normal; flex: 1; }
+.gmx-roles { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 8px; }
+.gmx-roles label { display: flex; align-items: center; gap: 6px; }
 .lv-take { padding: 8px 0; border-bottom: 1px solid var(--line); }
 .hm-know { min-height: 26px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--muted); }
 .hm-kn { padding: 3px 9px; border-radius: 999px; background: var(--panel2); color: var(--text); border: 1px solid var(--line); }

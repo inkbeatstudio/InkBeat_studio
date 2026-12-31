@@ -305,7 +305,7 @@ def test_song_memory_plans_and_fallback(tmp_path, monkeypatch):
 
     from app.engine import sidework as W
 
-    assert W.memory_plan("cpu", 0, 7.5) == "fp8" and W.memory_plan("cpu", 0, 12) == "half" and W.memory_plan("cpu", 0, 32) == "full"
+    assert W.memory_plan("cpu", 0, 6.5) == "fp8" and W.memory_plan("cpu", 0, 7.5) == "half" and W.memory_plan("cpu", 0, 12) == "half" and W.memory_plan("cpu", 0, 32) == "full"
     assert W.memory_plan("cuda", 8, 16) == "gpu_low" and W.memory_plan("cuda", 8, 6) == "gpu_fp8" and W.memory_plan("cuda", 24, 16) == "gpu" and W.memory_plan("cuda", 2, 16) == "gpu_low"
     assert W._vram("fp8", "cpu", torch)["offload_dtype"] == torch.float8_e4m3fn and W._vram("fp8", "cpu", torch, True)["offload_dtype"] == torch.bfloat16
     assert W._vram("half", "cpu", torch)["offload_dtype"] == torch.bfloat16 and W._vram("gpu_fp8", "cuda", torch)["computation_device"] == "cuda"

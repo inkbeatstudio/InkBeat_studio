@@ -24,7 +24,8 @@ async function livingRender(melody, end) {
 }
 function livingMinutes(sec, o) {
   const cores = navigator.hardwareConcurrency ? Math.max(2, Math.min(4, Math.floor(navigator.hardwareConcurrency / 2))) : 2;
-  return Math.max(1, Math.round(sec * (o.gpu ? 0.4 : 6.6 / cores) / 60 + 1.5));
+  const turns = (((S.mix || {}).arr || {}).meta || {}).fusion_way === "turns" ? 1.35 : 1;
+  return Math.max(1, Math.round(sec * turns * (o.gpu ? 0.4 : 6.6 / cores) / 60 + 1.5));
 }
 function livingTracks() {
   return tracksAll().filter((t) => t.recorded && String(t.name || "").startsWith("Живе звучання"));
@@ -111,10 +112,11 @@ async function openLiving(opts = {}) {
       sgBar(bar, 0, "Записую звук пісні…");
       const buf = await livingRender(st.melody, end);
       const up = await sgVoiceUpload(DSP.encodeWav(buf), "song.wav");
-      const seed = Math.floor(Math.random() * 1e9);
-      const r = await sgJob(`/api/project/${pid}/living`, { src_id: up.id, level: st.level, melody: st.melody, player: st.melody === "mine" ? "" : st.player, extra: $("#lv-extra", m).value.trim(), seed, bpm: Math.round(60 / period()), genre: meta.genre || "", meta: { key: meta.key || null, meter: meta.meter || null, mood: meta.mood || null, fusion: meta.fusion || null }, takes: st.takes, title: `${title} (${tr("живе звучання")})` },
+      const seed = LIVING.tried === pid ? Math.floor(Math.random() * 1e9) : null;
+      const r = await sgJob(`/api/project/${pid}/living`, { src_id: up.id, level: st.level, melody: st.melody, player: st.melody === "mine" ? "" : st.player, extra: $("#lv-extra", m).value.trim(), seed, bpm: Math.round(60 / period()), genre: meta.genre || "", meta: { key: meta.key || null, meter: meta.meter || null, mood: meta.mood || null, fusion: meta.fusion || null, fusion_way: meta.fusion_way || null, ppq: meta.ppq || null, sections: (meta.sections || []).map((s) => ({ kind: s.kind, start_tick: s.start_tick, end_tick: s.end_tick })) }, beat: period(), takes: st.takes, title: `${title} (${tr("живе звучання")})` },
         (f) => { stop.hidden = false; sgBar(bar, f, f < 0.15 ? "Готую модуль…" : f < 0.6 ? "Створюю живий звук…" : f < 0.97 ? "Перевіряю ритм і гармонію…" : "Зводжу гучність…"); }, (j) => { jid = j; stop.disabled = false; });
       LIVING.last = r;
+      LIVING.tried = pid;
       const res = $("#lv-res", m);
       res.hidden = false;
       const rows = r.takes && r.takes.length ? r.takes : [r];

@@ -132,7 +132,7 @@ def memory_plan(dev: str, vram_gb: float, ram: float) -> str:
         return "gpu_low" if ram >= 9 else "gpu_fp8"
     if ram >= 22:
         return "full"
-    if ram >= 9:
+    if ram >= (7 if dev == "cpu" else 9):
         return "half"
     return "fp8"
 
