@@ -7,6 +7,23 @@ BASE = 0.5
 FORCE = {0.45: ("rock", "poprock", "hardrock", "indierock", "poppunk", "metal", "dnb", "liquid", "neuro", "breakbeat"), 0.42: ("cinematic",),
          0.55: ("ua_pop", "dance_pop", "trap", "drill", "hiphop", "rnb", "house", "techhouse", "deephouse", "ua_pophouse", "ua_slap", "techno", "melodic_techno", "future_bass", "melodic_bass", "dubstep", "emorap", "ua_poprap")}
 RHYTHM, HARMONY = 0.42, 0.66
+MELODY = {"mine": 0.0, "guide": 0.2, "new": 0.22}
+CEILING = 0.8
+CALM = {"ballad": 0.58, "phonk": 0.58, "melodic_techno": 0.63, "liquid": 0.53, "ua_wave": 0.48}
+BEND = "expressive lead electric guitar melody with bends and vibrato"
+SAX = "soulful expressive saxophone melody"
+CHOP = "emotional vocal chop melody with glides"
+SYNTH = "expressive synth lead with glides and vibrato"
+KEYS = "expressive live piano melody with dynamics"
+FLUTE = "haunting expressive flute melody, breathy live performance"
+STRING = "expressive violin melody with vibrato"
+NYLON = "expressive nylon guitar melody, fingerpicked live"
+LEAD = {
+    BEND: ("ua_pop", "rock", "poprock", "hardrock", "indierock", "poppunk", "metal", "ua_wave", "emorap"), SAX: ("hiphop", "rnb", "chillout", "deephouse"), FLUTE: ("trap", "drill", "ethno", "afrohouse"),
+    CHOP: ("house", "ua_slap", "edm", "future_bass", "ukgarage", "techhouse", "dance_pop", "melodic_bass", "liquid"), KEYS: ("ua_poprap", "ua_pophouse", "ua_rap", "lofi", "ballad"),
+    STRING: ("cinematic", "indie_folk"), NYLON: ("reggaeton", "lounge_rap", "afrobeats"), "expressive jazz trumpet melody": ("boombap",),
+}
+PLAYERS = {"guitar": BEND, "nylon": NYLON, "sax": SAX, "flute": FLUTE, "violin": STRING, "piano": KEYS, "chops": CHOP, "synth": SYNTH}
 TAIL = "professional studio recording, polished modern mix, rich warm sound"
 STYLE = {
     "ua_pop": "modern pop instrumental, catchy lead melody, warm piano, wide pads, punchy drums, deep bass", "dance_pop": "dance pop instrumental, bright hook, punchy drums, disco bass, glossy synths",
@@ -33,14 +50,19 @@ MOOD = {"dark": "dark moody atmosphere", "low": "deep warm low register", "brigh
 ROOTS = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
 
 
-def prompt(genre: str | None, mood: str | None = None, extra: str = "") -> str:
-    parts = [STYLE.get(genre or "", "modern instrumental, expressive melody, punchy drums, deep bass"), MOOD.get(mood or "", ""), str(extra or "").strip()[:200], TAIL]
+def prompt(genre: str | None, mood: str | None = None, extra: str = "", solo: str = "") -> str:
+    parts = [solo, STYLE.get(genre or "", "modern instrumental, expressive melody, punchy drums, deep bass"), MOOD.get(mood or "", ""), str(extra or "").strip()[:200], TAIL]
     return ", ".join(p for p in parts if p)
 
 
-def force(genre: str | None, level: str) -> float:
+def force(genre: str | None, level: str, melody: str = "mine") -> float:
     base = next((v for v, gs in FORCE.items() if genre in gs), BASE)
-    return round(base + LEVELS[level], 2)
+    top = CALM.get(genre or "", CEILING) + max(0.0, LEVELS[level]) if melody != "mine" else CEILING
+    return round(min(CEILING, top, base + LEVELS[level] + MELODY[melody]), 2)
+
+
+def soloist(genre: str | None, player: str | None = None) -> str:
+    return PLAYERS.get(player or "") or next((t for t, gs in LEAD.items() if genre in gs), SYNTH)
 
 
 def likeness(made: Path, src: Path, seconds: float = 60.0) -> dict:
@@ -59,8 +81,8 @@ def likeness(made: Path, src: Path, seconds: float = 60.0) -> dict:
     return {"harmony": round(float(np.mean(up / (down + 1e-9))), 3), "rhythm": round(float(np.mean(on[0] * on[1])), 3)}
 
 
-def lost(r: dict, level: str) -> bool:
-    slack = 0.12 if level == "free" else 0.0
+def lost(r: dict, level: str, melody: str = "mine") -> bool:
+    slack = (0.12 if level == "free" else 0.0) + (0.0 if melody == "mine" else 0.12)
     return r["rhythm"] < RHYTHM - slack or r["harmony"] < HARMONY - slack
 
 
@@ -68,7 +90,7 @@ def create(args: dict, folder: Path, src: Path, make, progress=None) -> tuple[Pa
     say = progress or (lambda f: None)
     out = make(args, folder, lambda f: say(0.6 * f))
     like = likeness(out, src)
-    if lost(like, args.get("level") or "live"):
+    if lost(like, args.get("level") or "live", args.get("melody") or "mine"):
         again = dict(args, denoise=round(max(0.25, args["denoise"] - 0.12), 2))
         two = make(again, folder, lambda f: say(0.6 + 0.35 * f))
         better = likeness(two, src)
@@ -85,8 +107,11 @@ def request(data: dict, meta: dict) -> dict:
     key = spec.get("key") if isinstance(spec.get("key"), dict) else {}
     name = f"{ROOTS[int(key['tonic']) % 12]} {'major' if key.get('mode') == 'major' else 'minor'}" if key.get("tonic") is not None else None
     level = data.get("level") if data.get("level") in LEVELS else "live"
-    return {"task": "cover", "instrumental": True, "prompt": prompt(data.get("genre") or spec.get("genre"), spec.get("mood"), data.get("extra")), "strength": 1.0, "denoise": force(data.get("genre") or spec.get("genre"), level),
-            "bpm": data.get("bpm") or spec.get("bpm"), "key": data.get("key") or name, "ts": str((spec.get("meter") or {}).get("numerator") or 4), "seed": data.get("seed"), "steps": 8, "level": level}
+    melody = data.get("melody") if data.get("melody") in MELODY else "mine"
+    genre = data.get("genre") or spec.get("genre")
+    solo = soloist(genre, data.get("player")) if melody != "mine" or data.get("player") in PLAYERS else ""
+    return {"task": "cover", "instrumental": True, "prompt": prompt(genre, spec.get("mood"), data.get("extra"), solo), "strength": 1.0, "denoise": force(genre, level, melody),
+            "bpm": data.get("bpm") or spec.get("bpm"), "key": data.get("key") or name, "ts": str((spec.get("meter") or {}).get("numerator") or 4), "seed": data.get("seed"), "steps": 8, "level": level, "melody": melody}
 
 
 def finish(made: Path, src: Path) -> dict:

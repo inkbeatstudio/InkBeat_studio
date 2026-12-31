@@ -143,3 +143,21 @@ def test_server_creates_and_adds_the_sound(monkeypatch, tmp_path):
 def test_button_is_in_the_interface():
     assert "/ui/living.js" in (UI / "index.html").read_text(encoding="utf-8")
     assert 'data-pc="living"' in (UI / "songflow.js").read_text(encoding="utf-8")
+
+
+def test_the_melody_can_be_played_live():
+    for g in PR.PROFILES:
+        a = LV.request({"genre": g, "melody": "guide"}, {})
+        b = LV.request({"genre": g}, {})
+        assert b["melody"] == "mine" and (b["denoise"] < a["denoise"] or g in LV.CALM) and a["denoise"] <= LV.CEILING and a["prompt"].startswith(LV.soloist(g)) and not b["prompt"].startswith(LV.soloist(g))
+        assert a["prompt"].isascii()
+    assert "saxophone" in LV.request({"genre": "trap", "melody": "new", "player": "sax"}, {})["prompt"]
+    assert all(g in PR.PROFILES for gs in LV.LEAD.values() for g in gs)
+    r = {"harmony": 0.6, "rhythm": 0.4}
+    assert LV.lost(r, "live") and not LV.lost(r, "live", "guide")
+
+
+def test_every_player_is_offered():
+    js = (UI / "living.js").read_text(encoding="utf-8")
+    for k in list(LV.PLAYERS) + list(LV.MELODY):
+        assert f'["{k}", "' in js
