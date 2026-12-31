@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import random
 from pathlib import Path
 
 LEVELS = {"soft": -0.14, "live": 0.0, "free": 0.13}
@@ -9,7 +10,9 @@ FORCE = {0.45: ("rock", "poprock", "hardrock", "indierock", "poppunk", "metal", 
 RHYTHM, HARMONY = 0.42, 0.66
 MELODY = {"mine": 0.0, "guide": 0.2, "new": 0.22}
 CEILING = 0.8
-CALM = {"ballad": 0.58, "phonk": 0.58, "melodic_techno": 0.63, "liquid": 0.53, "ua_wave": 0.48}
+TAKES = 3
+EAR = ("professional studio recording of a real band", "cheap midi music, video game soundtrack")
+CALM = {"cinematic": 0.58, "ballad": 0.58, "phonk": 0.58, "melodic_techno": 0.63, "liquid": 0.53, "ua_wave": 0.48}
 BEND = "expressive lead electric guitar melody with bends and vibrato"
 SAX = "soulful expressive saxophone melody"
 CHOP = "emotional vocal chop melody with glides"
@@ -50,19 +53,37 @@ MOOD = {"dark": "dark moody atmosphere", "low": "deep warm low register", "brigh
 ROOTS = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
 
 
-def prompt(genre: str | None, mood: str | None = None, extra: str = "", solo: str = "") -> str:
-    parts = [solo, STYLE.get(genre or "", "modern instrumental, expressive melody, punchy drums, deep bass"), MOOD.get(mood or "", ""), str(extra or "").strip()[:200], TAIL]
+def prompt(genre, mood: str | None = None, extra: str = "", solo: str = "") -> str:
+    parts = [solo, style(genre), MOOD.get(mood or "", ""), str(extra or "").strip()[:200], TAIL]
     return ", ".join(p for p in parts if p)
 
 
-def force(genre: str | None, level: str, melody: str = "mine") -> float:
-    base = next((v for v, gs in FORCE.items() if genre in gs), BASE)
-    top = CALM.get(genre or "", CEILING) + max(0.0, LEVELS[level]) if melody != "mine" else CEILING
+def _ids(genre) -> list:
+    return [g for g in (genre if isinstance(genre, (list, tuple)) else [genre]) if g]
+
+
+def force(genre, level: str, melody: str = "mine") -> float:
+    ids = _ids(genre) or [""]
+    base = sum(next((v for v, gs in FORCE.items() if g in gs), BASE) for g in ids) / len(ids)
+    top = min(CALM.get(g, CEILING) for g in ids) + max(0.0, LEVELS[level]) if melody != "mine" else CEILING
     return round(min(CEILING, top, base + LEVELS[level] + MELODY[melody]), 2)
 
 
-def soloist(genre: str | None, player: str | None = None) -> str:
-    return PLAYERS.get(player or "") or next((t for t, gs in LEAD.items() if genre in gs), SYNTH)
+def soloist(genre, player: str | None = None) -> str:
+    last = (_ids(genre) or [""])[-1]
+    return PLAYERS.get(player or "") or next((t for t, gs in LEAD.items() if last in gs), SYNTH)
+
+
+def style(genre) -> str:
+    ids = [g for g in _ids(genre) if g in STYLE]
+    if not ids:
+        return "modern instrumental, expressive melody, punchy drums, deep bass"
+    if len(ids) == 1:
+        return STYLE[ids[0]]
+    rows = [[x.strip() for x in STYLE[g].split(",")] for g in ids]
+    names = [r[0].replace(" instrumental", "") for r in rows]
+    want = [2, 2] if len(ids) == 2 else [2, 1, 1]
+    return ", ".join([f"{' and '.join(names)} fusion instrumental, genre crossover"] + [x for r, n in zip(rows, want) for x in r[1:1 + n]])
 
 
 def likeness(made: Path, src: Path, seconds: float = 60.0) -> dict:
@@ -86,20 +107,54 @@ def lost(r: dict, level: str, melody: str = "mine") -> bool:
     return r["rhythm"] < RHYTHM - slack or r["harmony"] < HARMONY - slack
 
 
-def create(args: dict, folder: Path, src: Path, make, progress=None) -> tuple[Path, dict]:
+def listen(files: list[Path]) -> list[float] | None:
+    from . import compose as CM
+    from . import extra_models as XM
+    from . import sidecar
+
+    if XM.path("clap") is None or not sidecar.ready("clap"):
+        return None
+    try:
+        import numpy as np
+
+        model = str(CM.models_dir("clap"))
+        text = np.array(sidecar.run("clap", "clap_text", {"model": model, "texts": list(EAR)})["vectors"])
+        got = sidecar.run("clap", "clap_index", {"model": model, "files": [str(f) for f in files]})["vectors"]
+        return [round(float(np.array(got[str(f)]) @ (text[0] - text[1])), 4) for f in files]
+    except Exception:
+        return None
+
+
+def rank(rows: list, ears: list | None) -> list:
+    for i, x in enumerate(rows):
+        x["ear"] = ears[i] if ears else None
+        x["score"] = (4.0 * ears[i] if ears else 0.0) + 0.5 * min(0.6, x["like"]["rhythm"]) + 0.5 * min(0.8, x["like"]["harmony"]) - (0.6 if x["lost"] else 0.0)
+    return sorted(rows, key=lambda x: -x["score"])
+
+
+def create(args: dict, folder: Path, src: Path, make, progress=None, takes: int = 1) -> list[dict]:
     say = progress or (lambda f: None)
-    out = make(args, folder, lambda f: say(0.6 * f))
-    like = likeness(out, src)
-    if lost(like, args.get("level") or "live", args.get("melody") or "mine"):
-        again = dict(args, denoise=round(max(0.25, args["denoise"] - 0.12), 2))
-        two = make(again, folder, lambda f: say(0.6 + 0.35 * f))
-        better = likeness(two, src)
-        if better["rhythm"] + better["harmony"] > like["rhythm"] + like["harmony"]:
-            out, two, like = two, out, better
-        for f in (two, two.with_suffix(".json")):
-            f.unlink(missing_ok=True)
-    say(0.97)
-    return out, like
+    takes = max(1, min(TAKES, int(takes or 1)))
+    level, melody = args.get("level") or "live", args.get("melody") or "mine"
+    seed = args.get("seed")
+    seed = int(seed) if seed not in (None, "") else random.randrange(1, 2 ** 31 - 1)
+    part = 0.95 / takes
+    rows = []
+    for k in range(takes):
+        one = dict(args, seed=(seed + 7919 * k) % (2 ** 31 - 1))
+        at = k * part
+        out = make(one, folder, lambda f: say(at + part * (0.6 if takes == 1 else 1.0) * f))
+        like = likeness(out, src)
+        if lost(like, level, melody) and (takes == 1 or k == takes - 1 and all(x["lost"] for x in rows)):
+            two = make(dict(one, denoise=round(max(0.25, args["denoise"] - 0.12), 2)), folder, lambda f: say(at + part * (0.6 + 0.4 * f)))
+            better = likeness(two, src)
+            if better["rhythm"] + better["harmony"] > like["rhythm"] + like["harmony"]:
+                out, two, like = two, out, better
+            for f in (two, two.with_suffix(".json")):
+                f.unlink(missing_ok=True)
+        rows.append({"path": out, "like": like, "lost": lost(like, level, melody)})
+    say(0.96)
+    return rank(rows, listen([x["path"] for x in rows]) if takes > 1 else None)
 
 
 def request(data: dict, meta: dict) -> dict:
@@ -109,6 +164,7 @@ def request(data: dict, meta: dict) -> dict:
     level = data.get("level") if data.get("level") in LEVELS else "live"
     melody = data.get("melody") if data.get("melody") in MELODY else "mine"
     genre = data.get("genre") or spec.get("genre")
+    genre = [genre] + [g for g in spec.get("fusion") or [] if g in STYLE] if genre else genre
     solo = soloist(genre, data.get("player")) if melody != "mine" or data.get("player") in PLAYERS else ""
     return {"task": "cover", "instrumental": True, "prompt": prompt(genre, spec.get("mood"), data.get("extra"), solo), "strength": 1.0, "denoise": force(genre, level, melody),
             "bpm": data.get("bpm") or spec.get("bpm"), "key": data.get("key") or name, "ts": str((spec.get("meter") or {}).get("numerator") or 4), "seed": data.get("seed"), "steps": 8, "level": level, "melody": melody}
@@ -118,24 +174,14 @@ def finish(made: Path, src: Path) -> dict:
     import numpy as np
     import soundfile as sf
 
+    from . import polish as PO
     from .album import lufs
 
     y, sr = sf.read(str(made), dtype="float32", always_2d=True)
     x, xr = sf.read(str(src), dtype="float32", always_2d=True)
     n = min(len(y), int(len(x) / xr * sr))
     y = y[:n]
-    want, have = lufs(x.T, xr), lufs(y.T, sr)
-    if np.isfinite(want) and np.isfinite(have):
-        y = y * 10 ** (float(np.clip(want - have, -12, 12)) / 20)
-    peak = np.abs(y).max(axis=1)
-    top = 0.97
-    if peak.size and peak.max() > top:
-        from scipy.ndimage import maximum_filter1d, uniform_filter1d
-
-        w = max(3, int(0.004 * sr) | 1)
-        g = np.minimum(1.0, top / np.maximum(maximum_filter1d(peak, w), 1e-6))
-        y = y * uniform_filter1d(g, w)[:, None]
-        y = np.clip(y, -top, top)
+    y = PO.master(y, sr)
     fade = min(n, int(0.03 * sr))
     if fade:
         y[-fade:] *= np.linspace(1, 0, fade)[:, None]

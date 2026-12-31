@@ -2655,6 +2655,14 @@ body.hm-on.hm-an .hm-anback { display: flex; }
 .hm-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .hm-chips .chip { font-size: 13px; padding: 7px 11px; }
 .hm-chips .chip.on { background: var(--amber); color: var(--on-accent); border-color: var(--amber); }
+#hm-mix { display: grid; gap: 6px; margin: 10px 0 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel2); }
+#hm-mix[hidden], .hm-chips .chip[hidden] { display: none; }
+#hm-mix p { margin: 0; }
+#hm-mix select { max-width: 260px; }
+.gmx-row { display: flex; align-items: center; gap: 8px; }
+.gmx-row b { color: var(--amber); }
+.gmx-row i { font-style: normal; flex: 1; }
+.lv-take { padding: 8px 0; border-bottom: 1px solid var(--line); }
 .hm-know { min-height: 26px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--muted); }
 .hm-kn { padding: 3px 9px; border-radius: 999px; background: var(--panel2); color: var(--text); border: 1px solid var(--line); }
 .hm-go { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }

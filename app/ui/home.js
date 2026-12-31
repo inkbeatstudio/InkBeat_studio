@@ -195,7 +195,7 @@ async function homeUnderstand() {
   if (seq !== HMU.seq || !r || r.error) return;
   const out = [];
   mark(r.genre_id);
-  out.push(r.genre ? tr(r.genre) : tr("жанр вибере програма"));
+  out.push(r.fusion && r.fusion.length > 1 ? r.fusion.map((x) => tr(x.name)).join(" + ") : r.genre ? tr(r.genre) : tr("жанр вибере програма"));
   if (r.mode || st.key) out.push(st.key || tr(r.mode === "minor" ? "мінор" : "мажор"));
   else if (r.key) out.push(r.key);
   if (st.bpm || r.bpm) out.push(`${st.bpm || r.bpm} BPM`);

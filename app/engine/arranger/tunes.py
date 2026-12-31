@@ -34,10 +34,10 @@ def use(C, style: str, seed: int) -> bool:
 
 
 def stretch_of(spec: dict) -> int:
-    from . import mood as MD
+    from . import fusion as FU
 
     class V:
-        p = MD.profile(spec["genre"], spec.get("mood"))
+        p = FU.of(spec)
 
     V.spec = spec
     return stretch(V)

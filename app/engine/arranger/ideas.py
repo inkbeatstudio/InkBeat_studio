@@ -40,6 +40,7 @@ def _title(r: dict) -> str:
 
 def flavored(req: dict, genre: str, flavor: str, shift: int = 0) -> dict:
     from . import engine as EN
+    from . import fusion as FU
     from . import mood as MD
     from . import prompt as PP
 
@@ -57,7 +58,7 @@ def flavored(req: dict, genre: str, flavor: str, shift: int = 0) -> dict:
         elif own == "dark":
             out["complexity"] = 0.35
     if shift:
-        prof = MD.profile(genre, out.get("mood") or own)
+        prof = FU.profile(genre, FU.wanted(req)[1:], out.get("mood") or own)
         inst = dict(out.get("instruments") or {})
         for role in ("chords", "lead"):
             alts = (prof.get("alts") or {}).get(role) or []

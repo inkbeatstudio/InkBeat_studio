@@ -49,11 +49,12 @@ def test_a_lost_song_is_made_again_more_carefully(tmp_path):
         calls.append(a["denoise"])
         return _song(folder / f"{len(calls)}.wav", 9 if len(calls) == 1 else 1, 5000 if len(calls) == 1 else 0)
 
-    out, like = LV.create({"denoise": 0.55, "level": "live"}, tmp_path, src, make)
+    rows = LV.create({"denoise": 0.55, "level": "live"}, tmp_path, src, make)
+    out, like = rows[0]["path"], rows[0]["like"]
     assert calls == [0.55, 0.43] and out.name == "2.wav" and like["harmony"] > 0.95 and not (tmp_path / "1.wav").exists()
     calls.clear()
-    out, _ = LV.create({"denoise": 0.5, "level": "live"}, tmp_path, src, lambda a, f, p: calls.append(1) or _song(f / "ok.wav", 1))
-    assert len(calls) == 1 and out.exists()
+    rows = LV.create({"denoise": 0.5, "level": "live"}, tmp_path, src, lambda a, f, p: calls.append(1) or _song(f / "ok.wav", 1))
+    assert len(calls) == 1 and rows[0]["path"].exists()
 
 
 def test_finish_matches_loudness_and_length(tmp_path):
@@ -63,10 +64,10 @@ def test_finish_matches_loudness_and_length(tmp_path):
     sf.write(made, rng.normal(0, 0.05, (48000 * 6, 2)), 48000)
     r = LV.finish(made, src)
     y, sr = sf.read(made)
+    from app.engine import polish as PO
     from app.engine.album import lufs
 
-    x, xr = sf.read(src)
-    assert sr == 48000 and abs(len(y) / sr - 5) < 0.01 and np.abs(y).max() <= 0.98 and abs(lufs(y.T, sr) - lufs(x.T, xr)) < 1.0 and r["seconds"] == 5.0
+    assert sr == 48000 and abs(len(y) / sr - 5) < 0.01 and np.abs(y).max() <= 0.98 and abs(lufs(y.T, sr) - PO.LOUD) < 1.0 and r["seconds"] == 5.0
 
 
 def test_long_sound_is_encoded_in_pieces_without_seams():

@@ -13,6 +13,7 @@ from . import contracts as K
 from . import form as F
 from . import genremodel as GM
 from . import harmony as H
+from . import fusion as FU
 from . import mixplan as MP
 from . import shape as SH
 from . import mood as MD
@@ -39,9 +40,10 @@ def resolve(req: dict) -> dict:
     seed = int(req.get("seed") if req.get("seed") not in (None, "") else random.randrange(1, 2 ** 31 - 1)) & 0x7FFFFFFF
     surprise = bool(req.get("surprise")) and not PR.has_genre(text) and not (req.get("preset") or req.get("profile"))
     rs = random.Random(seed ^ 0x53555250)
-    pid = rs.choice(sorted(PR.PROFILES)) if surprise else PR.match(text, req.get("preset") or req.get("profile"))
+    mixed = [] if surprise else FU.wanted(req)
+    pid = rs.choice(sorted(PR.PROFILES)) if surprise else mixed[0] if mixed else PR.match(text, req.get("preset") or req.get("profile"))
     mood = req.get("mood") if req.get("mood") in ("dark", "low", "bright") else MD.parse(text)
-    prof = MD.profile(pid, mood)
+    prof = FU.profile(pid, mixed[1:], mood)
     if surprise:
         req = {**req, "energy": req.get("energy") if req.get("energy") is not None else parsed.get("energy", round(rs.uniform(0.5, 0.95), 2)),
                "complexity": req.get("complexity") if req.get("complexity") is not None else round(rs.uniform(0.35, 0.8), 2)}
@@ -88,7 +90,7 @@ def resolve(req: dict) -> dict:
     title = (str(req.get("title") or "").strip() or prof["name"])[: K.LIMITS["title"]]
     return {"profile_id": pid, "profile": prof, "seed": seed, "bpm": bpm, "tonic": tonic, "mode": mode, "meter": [num, den], "seconds": seconds,
             "energy": energy, "complexity": complexity, "humanize": human, "exclude": exclude, "title": title, "prompt": text, "sound": "light" if req.get("sound") == "light" else "best",
-            "pump": bool(req.get("pump", True)), "parsed": parsed, "mood": mood}
+            "pump": bool(req.get("pump", True)), "parsed": parsed, "mood": mood, "fusion": mixed[1:]}
 
 
 def plan(req: dict) -> dict:
@@ -154,7 +156,7 @@ def plan(req: dict) -> dict:
         locked = REF.locked_chords(rf, bpb, ppq, bars)
         for c in locked or []:
             c["section"] = next((x["id"] for x in secs if x["start_bar"] * bar <= c["start_tick"] < (x["start_bar"] + x["bars"]) * bar), secs[-1]["id"])
-    chords = H.build_chords(secs, prof, r["tonic"], r["mode"], bpb, ppq, rng, locked, r["profile_id"], r["seed"], r["bpm"], req.get("cycles"))
+    chords = H.build_chords(secs, prof, r["tonic"], r["mode"], bpb, ppq, rng, locked, FU.harmony(r["profile_id"], r["fusion"]), r["seed"], r["bpm"], req.get("cycles"))
     total = bars * bar
     spec = {"schema_version": K.SCHEMA_VERSION, "engine": K.ENGINE_VERSION, "title": r["title"], "seed": r["seed"], "prompt": r["prompt"],
             "genre": r["profile_id"], "genre_name": prof["name"], "arch": prof["arch"], "form_variant": want, "bpm": r["bpm"], "meter": {"numerator": bpb, "denominator": 4},
@@ -165,6 +167,8 @@ def plan(req: dict) -> dict:
                            "models": [], "fallbacks": []}}
     if r["mood"]:
         spec["mood"] = r["mood"]
+    if r["fusion"]:
+        spec["fusion"] = r["fusion"]
     for k in ("manner", "fit", "ctrls", "cycles", "liking", "midi"):
         if req.get(k) and isinstance(req[k], (dict, list)):
             spec[k] = req[k]
@@ -301,7 +305,7 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
         vk = [_unwarp(t, spec["ppq"]) for t in kicks] if kicks is not None else None
         parts = compose(v, roles, section_ids, seed, vk)
         return [{"role": p["role"], "notes": _clean(_warp_notes(p["notes"], spec["ppq"]), p["role"], spec["total_ticks"], spec["ppq"])} for p in parts]
-    prof = MD.profile(spec["genre"], spec.get("mood"))
+    prof = FU.of(spec)
     rng = random.Random(seed if seed is not None else spec["seed"])
     C = PT.Ctx(spec, prof, rng)
     if kicks is not None and (roles is None or "drums" not in roles):
@@ -314,6 +318,9 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
     keep_drums = roles is not None and "drums" not in roles
     drng = random.Random(spec["seed"] ^ 0x5bd1e995) if keep_drums else rng
     groove = mutate(lanes(prof["drums"], spec["bpm"], spec["meter"]["numerator"] if spec["meter"]["denominator"] == 4 and not spec.get("virtual_meter") else 0, spec["seed"]), random.Random(spec["seed"] ^ 0x67726F6F), prof.get("drums"))
+    mixed = groove
+    if prof.get("hats") and prof["hats"] != prof["drums"] and C.steps() == 16 and not spec.get("virtual_meter"):
+        mixed = FU.groove(groove, lanes(prof["hats"], spec["bpm"], 4, spec["seed"]))
     C.riff_seed = seed if seed is not None and "chords" in want_roles(roles) else spec["seed"]
     C.reply_seed = seed if seed is not None and "lead" in want_roles(roles) else spec["seed"]
     C.riff_plucked = BR.plucked(next((t.get("instrument_ref") for t in spec.get("tracks") or [] if t.get("role") == "chords"), None) or _pick_inst(prof, "chords", spec["seed"]))
@@ -340,7 +347,7 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
         here = act[s["id"]]
         inside = section_ids is None or s["id"] in section_ids
         C.rng, saved = drng, C.rng
-        drum_notes = PT.drums(C, s, nxt, groove, pick + (1 if s["kind"] in ("chorus", "drop", "postchorus") else 0))
+        drum_notes = PT.drums(C, s, nxt, mixed if s["kind"] in ("chorus", "drop", "postchorus", "prechorus", "build") or s.get("index", 1) >= 2 else groove, pick + (1 if s["kind"] in ("chorus", "drop", "postchorus") else 0))
         C.rng = saved
         if "drums" in here and "drums" in want and inside:
             notes["drums"] += drum_notes
@@ -713,7 +720,7 @@ def _pick_inst(prof: dict, role: str, seed: int) -> dict:
 
 def generate(req: dict) -> dict:
     spec = plan(req)
-    prof = MD.profile(spec["genre"], spec.get("mood"))
+    prof = FU.of(spec)
     overrides = dict(req.get("instruments") or {})
     voice = req.get("voice") or PP.parse(str(req.get("prompt") or "")[: K.LIMITS["prompt"]]).get("voice")
     if voice in PR.VOICES:

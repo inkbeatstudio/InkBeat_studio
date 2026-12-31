@@ -2244,9 +2244,11 @@ def project_living(pid):
     folder = P.workspace() / "_generated"
 
     def run(progress):
-        out, like = LV.create(args, folder, src, CM.song, progress)
-        info = dict(LV.finish(out, src), like=like)
-        return {"path": str(out), "name": out.stem, "url": "/api/song/file/" + out.name, "level": args["level"], **info}
+        rows = []
+        for x in LV.create(args, folder, src, CM.song, progress, data.get("takes")):
+            out = x["path"]
+            rows.append({"path": str(out), "name": out.stem, "url": "/api/song/file/" + out.name, "level": args["level"], "like": x["like"], "ear": x["ear"], **LV.finish(out, src)})
+        return dict(rows[0], takes=rows)
 
     return _bg(run)
 
@@ -2349,8 +2351,10 @@ def arrange_sound_needs():
 
 
 def _arr_req(data: dict) -> dict:
-    keys = ("prompt", "preset", "title", "bpm", "key", "meter", "seconds", "energy", "complexity", "humanize", "seed", "exclude", "pump", "sound", "surprise", "quality", "form_variant", "modulate", "postchorus", "taste", "voice", "default_seconds")
+    keys = ("prompt", "preset", "title", "bpm", "key", "meter", "seconds", "energy", "complexity", "humanize", "seed", "exclude", "pump", "sound", "surprise", "quality", "form_variant", "modulate", "postchorus", "taste", "voice", "default_seconds", "genres")
     req = {k: data.get(k) for k in keys if data.get(k) not in (None, "")}
+    if "genres" in req:
+        req["genres"] = [str(x)[:80] for x in req["genres"]][:3] if isinstance(req["genres"], list) else []
     if "taste" in req:
         req["taste"] = bool(req["taste"])
     if isinstance(req.get("exclude"), list):
@@ -2401,7 +2405,7 @@ def arrange_plan():
 
 @app.post("/api/arrange/understand")
 def arrange_understand():
-    from .engine.arranger import profiles as PR, prompt as PP
+    from .engine.arranger import fusion as FU, profiles as PR, prompt as PP
 
     data = request.get_json(force=True, silent=True) or {}
     text = str(data.get("prompt") or "")[:600]
@@ -2411,8 +2415,10 @@ def arrange_understand():
         out.update(genre="Мій стиль", genre_id="my_style")
         return jsonify(out)
     preset = None if known and data.get("soft_preset") else str(data.get("preset") or "") or None
-    pid = PR.match(text, preset) if known or preset else None
+    ids = FU.wanted({"genres": data.get("genres"), "preset": preset, "prompt": text})
+    pid = ids[0] if ids else PR.match(text, preset) if known or preset else None
     out["genre"] = PR.PROFILES[pid]["name"] if pid else None
+    out["fusion"] = FU.parts(ids)
     out["genre_id"] = pid
     return jsonify(out)
 
@@ -2420,6 +2426,8 @@ def arrange_understand():
 def _style(req: dict) -> tuple[dict, bool]:
     from .engine.arranger import learn as LN, listens as LS, profiles as APR
 
+    if len(req.get("genres") or []) > 1:
+        return req, False
     if req.get("surprise") and not req.get("preset") and not APR.has_genre(req.get("prompt")):
         seed = int(req["seed"]) if req.get("seed") not in (None, "") else random.randrange(1, 2 ** 31 - 1)
         genre = LS.pick(seed)

@@ -17,7 +17,7 @@ def history_path() -> Path:
 def riff_line(spec: dict) -> list | None:
     from . import profiles as PR
 
-    if not (PR.PROFILES.get(spec.get("genre")) or {}).get("riff") or spec.get("no_riff"):
+    if not (PR.PROFILES.get((spec.get("fusion") or [spec.get("genre")])[0]) or {}).get("riff") or spec.get("no_riff"):
         return None
     t = next((t for t in spec["tracks"] if t["role"] == "chords"), None)
     return [n for n in t["notes"] if n["velocity"] >= 65 and n["pitch"] >= 47] if t else None

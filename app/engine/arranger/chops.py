@@ -79,7 +79,7 @@ def cut(C, s: dict, notes: list) -> list:
 def muffle(spec: dict, role: str) -> list:
     from . import profiles as PR
 
-    if role != "chords" or not (PR.PROFILES.get(spec.get("genre")) or {}).get("chop") or spec.get("no_chop"):
+    if role != "chords" or not (PR.PROFILES.get((spec.get("fusion") or [spec.get("genre")])[0]) or {}).get("chop") or spec.get("no_chop"):
         return []
     if random.Random(f"{spec['seed']}:muffle").random() > 0.7:
         return []
