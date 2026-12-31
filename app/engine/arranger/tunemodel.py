@@ -22,6 +22,9 @@ GROUPS = {"ua_pop": ("pop909", "pop", "dance"), "kpop": ("pop909", "dance", "pop
           "ua_poprap": ("rnb", "pop909", "rap"), "ua_pophouse": ("house", "pop909", "dance"), "ua_slap": ("dance", "house"), "ua_wave": ("indie", "electronic", "pop"), "house": ("house", "dance"), "techhouse": ("house", "techno"), "deephouse": ("house", "chill"),
           "afrohouse": ("house", "chill"), "ukgarage": ("rnb", "house"), "edm": ("dance", "trance"), "trance": ("trance",), "melodic_techno": ("trance", "techno"), "techno": ("techno",), "dubstep": ("electronic", "dance"), "future_bass": ("dance", "pop909"),
           "melodic_bass": ("trance", "pop909"), "dnb": ("electronic", "trance"), "liquid": ("chill", "soul"), "neuro": ("techno", "electronic"), "breakbeat": ("electronic", "soul"), "reggaeton": ("latin", "rnb", "dance"), "afrobeats": ("reggae", "rnb"), "ethno": ("folk", "house")}
+from .profiles import adopt as _adopt
+
+_adopt(GROUPS)
 MODE = 62
 _LOCK = threading.RLock()
 
@@ -97,7 +100,7 @@ def group(genre: str, rng: random.Random) -> str | None:
 
 UP = {0: "I", 1: "bII", 2: "II", 3: "III", 4: "III", 5: "IV", 6: "#IV", 7: "V", 8: "VI", 9: "VI", 10: "VII", 11: "VII"}
 FLAT = {3: "bIII", 8: "bVI", 10: "bVII"}
-COLOURED = {"lofi", "chillout", "boombap", "hiphop", "rnb", "liquid", "deephouse", "lounge_rap", "breakbeat"}
+COLOURED = {"lofi", "chillout", "boombap", "hiphop", "rnb", "liquid", "deephouse", "lounge_rap", "breakbeat", "hiphop_old"}
 
 
 def token(root: int, qual: int, minor: bool, colour: bool) -> str:
@@ -336,6 +339,7 @@ def sample(chords: list, ctrl: np.ndarray, rng, lo: int, hi: int, scale: set, pr
                 lg = _lin(net, "d2", _gelu(_lin(net, "d1", u + net["pit.weight"][p])))
                 lg[:, 0] = -1e9
                 du = _pick(rng, lg, temp[2], top)
+        du = np.clip(du, 0, len(net["dur.weight"]) - 1)
         for b in np.flatnonzero(alive):
             if out[b]:
                 e = out[b][-1]

@@ -41,6 +41,11 @@ OWN = {
               "soft": {"k": "x.......x.......", "y": "x...x...x...x..."}},
     "trap_slow": {"gb": "trap", "perc": "snap"},
     "chill": {"gb": "lofi", "perc": "shaker"},
+    "oldschool": {"gb": "boombap", "perc": "tamb"},
+    "newschool": {"gb": "trap", "perc": "rim"},
+    "rave": {"gb": "dnb", "perc": "shaker"},
+    "trapdnb": {"gb": "dnb", "perc": "rim"},
+    "drumstep": {"gb": "dnb", "perc": "shaker"},
     "cine": {"gb": "cinematic", "perc": "thump"},
 }
 
@@ -49,7 +54,7 @@ STYLE_GB = {"pop": "pop", "house": "house", "techno": "techno", "trap": "trap", 
 
 
 HUMAN = {"rock": ("rock",), "hardrock": ("rock", "halftime"), "indierock": ("indie", "rock"), "punk": ("punk",), "ballad": ("pop", "soul"),
-         "folk": ("country", "pop"), "boombap": ("hiphop",), "hiphop": ("hiphop",), "lofi": ("hiphop",), "rnb": ("soul", "hiphop"), "breaks": ("funk",), "chill": ("pop", "soul")}
+         "folk": ("country", "pop"), "boombap": ("hiphop",), "hiphop": ("hiphop",), "lofi": ("hiphop",), "rnb": ("soul", "hiphop"), "breaks": ("funk",), "oldschool": ("funk",), "chill": ("pop", "soul")}
 HUMAN_HALF = {"pop": ("pop", "funk"), "dnb": ("break",), "metal": ("metal",)}
 LOOPS = {"trap": ("trap",), "trap_slow": ("trap_slow",), "house": ("house", "edm", "trance"), "techhouse": ("house",), "techno": ("techno",), "synthwave": ("synthwave",),
          "dnb": ("dnb",), "halftime": ("halftime",), "breaks": ("breaks",), "garage": ("garage", "breaks"), "dembow": ("dembow",), "afro": ("afro",), "drill": ("drill",),

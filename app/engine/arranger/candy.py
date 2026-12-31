@@ -16,7 +16,7 @@ def is_kit(inst: dict | None) -> bool:
 def _bed(spec: dict, prof: dict) -> int | None:
     arch = prof["arch"]
     rng = random.Random(f"{spec['seed']}:bed")
-    if arch == "lofi" or spec["genre"] in ("boombap", "hiphop"):
+    if arch == "lofi" or spec["genre"] in ("boombap", "hiphop", "hiphop_old"):
         return VINYL if rng.random() < 0.8 else RAIN
     if arch in ("ballad", "folk", "rock"):
         return None

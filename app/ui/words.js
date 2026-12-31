@@ -109,7 +109,7 @@ async function pvMake(idx, roles, opts = {}) {
     const role = (id) => (S.mix.gens.find((g) => g.id === id) || { arr: {} }).arr.role;
     const avoid = PV.list.slice(-6).map((v) => v.map(([id, ns]) => [role(id), ns.map((n) => [+(n[0] - pad).toFixed(4), n[2]])]));
     await flushMix();
-    const r = await api.post(`/api/project/${S.pid}/arrange/regen`, { roles: gens.map((g) => g.arr.role), sections: metas.map((x) => x.id), seed: Math.floor(Math.random() * 2e9) + 1, tries: opts.complexity != null ? 1 : 8, avoid,
+    const r = await api.post(`/api/project/${S.pid}/arrange/regen`, { roles: [...new Set(gens.map((g) => g.arr.role))], sections: metas.map((x) => x.id), seed: Math.floor(Math.random() * 2e9) + 1, tries: opts.complexity != null ? 1 : 8, avoid,
       complexity: opts.complexity ?? null, kicks: dg ? dg.notes.filter((n) => n[2] === 35 || n[2] === 36).map((n) => n[0] - pad) : null });
     if (r.error) throw new Error(r.error);
     if (!opts.noUndo) pushUndo(tr("інший варіант частини"));

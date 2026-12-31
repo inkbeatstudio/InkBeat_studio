@@ -207,7 +207,7 @@ PERC_PATS = {
 }
 PERC_KIND = {70: "shaker", 54: "tamb", 56: "cowbell", 63: "conga", 64: "conga", 60: "bongo", 37: "click", 39: "click", 75: "click", 76: "click", 77: "click",
              81: "sparse", 41: "sparse"}
-PERC_SPARSE_STYLES = ("trap", "trap_slow", "drill", "phonk", "boombap", "hiphop", "halftime", "cine")
+PERC_SPARSE_STYLES = ("trap", "trap_slow", "drill", "phonk", "boombap", "hiphop", "halftime", "cine", "newschool", "trapdnb", "drumstep")
 
 
 def perc(C: Ctx, s: dict, groove: dict) -> list:
@@ -671,7 +671,7 @@ def pad(C: Ctx, s: dict) -> list:
 
 def arp(C: Ctx, s: dict, style: str) -> list:
     out = []
-    if style == "none":
+    if style in ("none", "twin"):
         return out
     e = s["energy"]
     calm = random.Random(f"{C.spec['seed']}:arp").random()

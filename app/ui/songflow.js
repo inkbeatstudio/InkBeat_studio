@@ -120,6 +120,18 @@ async function checkOriginal() {
   if (bad.length) toast(`${tr("Є фрагменти, схожі на відомі мелодії")}: ${bad.join(", ")}. ${tr("Змініть кілька нот або створіть інший варіант цієї партії.")}`, true);
   else toast(`${tr(r.shared ? "Збігів не знайдено ні серед відомих мелодій, ні у спільній базі. Відомих мелодій" : "Збігів не знайдено. Порівняно з відомими мелодіями")}: ${r.songs}. ${tr("Це допоміжна перевірка, вона не охоплює всіх пісень світу.")}`);
 }
+function producerSaid() {
+  const m = (S.mix && S.mix.arr && S.mix.arr.meta) || {};
+  return m.producer && m.producer.before ? m.producer : null;
+}
+function producerShow() {
+  const p = producerSaid();
+  if (!p) return;
+  const line = (x) => [`${tr("Приємність")} ${x.joy.toFixed(1)}`, `${tr("Чистота")} ${x.clean.toFixed(1)}`, x.like != null ? `${tr("Схожість на жанр")} ${Math.round(x.like * 100)}%` : ""].filter(Boolean).join(" · ");
+  sgModal("sg-producer", tr("Автопродюсер"), `<p>${tr("Програма прослухала композицію, склала вказівки й сама їх виконала. Після кожної вказівки вона слухала результат і лишала зміну, лише якщо ставало краще.")}</p>
+    <p><b>${tr("Спочатку")}:</b> ${escapeHtml(line(p.before))}</p>
+    ${p.steps.length ? `<ol>${p.steps.map((x) => { const [a, b] = x.what.split(": "); return `<li>${escapeHtml(tr(x.why))} → <b>${escapeHtml(tr(a))}${b ? `: ${escapeHtml(tr(b))}` : ""}</b></li>`; }).join("")}</ol><p><b>${tr("Стало")}:</b> ${escapeHtml(line(p.after))}</p>` : `<p>${tr("Жодна перевірена зміна не покращила звучання, тому композиція лишилася як є.")}</p>`}`);
+}
 function postCreateBar() {
   let el = $("#pc-bar");
   if (el) el.remove();
@@ -132,6 +144,7 @@ function postCreateBar() {
     <button class="btn sm primary" data-pc="play">▶ ${escapeHtml(tr("Слухати"))}</button>
     <button class="btn sm ghost" data-pc="alt" data-hint="${escapeHtml(tr("Ще одна композиція з тими самими налаштуваннями. Ця лишиться в проєктах"))}">${escapeHtml(tr("Інший варіант"))}</button>
     <button class="btn sm" data-pc="living" data-hint="${escapeHtml(tr("Створити звук цієї пісні заново, наче її зіграли й записали в студії"))}">✨ ${escapeHtml(tr("Живе звучання"))}</button>
+    ${producerSaid() ? `<button class="btn sm ghost" data-pc="prod" data-hint="${escapeHtml(tr("Що автопродюсер почув і які вказівки виконав"))}">🎧 ${escapeHtml(tr("Автопродюсер"))}</button>` : ""}
     ${typeof livingTracks === "function" && livingTracks().length ? `<button class="btn sm ghost" data-pc="lvsw" data-hint="${escapeHtml(tr("Перемкнути між нотами проєкту й живим звучанням, не зупиняючи музику"))}">${escapeHtml(tr(livingIsOn() ? "Ноти" : "Живе"))} ⇄</button>` : ""}
     <button class="btn sm ghost" data-pc="sing" data-hint="${escapeHtml(tr("Вставте текст, а програма заспіває його під цю музику окремою доріжкою"))}">${escapeHtml(tr("Заспівати мій текст"))}</button>
     <button class="btn sm ghost" data-pc="voice">${escapeHtml(tr("Записати голос"))}</button>
@@ -160,6 +173,7 @@ function postCreateBar() {
       if (typeof proStats === "function" && proStats()) items.push(null, [proStats(), () => {}]);
       return menu(e, items);
     }
+    if (k === "prod") return producerShow();
     if (k === "lvsw") { livingSwitch(!livingIsOn()); b.textContent = `${tr(livingIsOn() ? "Ноти" : "Живе")} ⇄`; return; }
     if (k === "living") { el.remove(); return openLiving(); }
     if (k === "sing") { el.remove(); return openSing(); }

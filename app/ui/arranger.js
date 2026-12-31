@@ -721,7 +721,7 @@ function openArrRegen(opts = {}) {
     const ids = $$("[data-g].on", m).map((b) => b.dataset.g);
     if (!ids.length) return toast("Виберіть хоча б одну партію.", true);
     const sec = $("#arr-scope", m).value || null;
-    const roles = ids.map((id) => gens.find((g) => g.id === id).arr.role);
+    const roles = [...new Set(ids.map((id) => gens.find((g) => g.id === id).arr.role))];
     const dg = (S.mix.gens || []).find((g) => g.arr && g.arr.role === "drums");
     if (dg) arrFold(dg);
     const kicks = dg ? dg.notes.filter((n) => n[2] === 35 || n[2] === 36).map((n) => n[0]) : null;
@@ -744,9 +744,14 @@ function arrApply(r, ids, gens) {
   const pad = S.B.timing.pad / S.B.timing.period;
   const inR = (b) => r.ranges.some(([a, z]) => b >= a + pad - 1e-6 && b < z + pad - 1e-6);
   let n = 0;
-  for (const p of r.parts) {
-    const g = gens.find((x) => x.arr.role === p.role && ids.includes(x.id));
-    if (!g || g.arr.locked) continue;
+  const jobs = [], done = new Set();
+  for (const p of r.parts) for (const g of gens) if (g.arr.role === p.role && ids.includes(g.id) && !done.has(g.id) && (g.arr.spans || !jobs.some(([x]) => x.role === p.role))) {
+    done.add(g.id);
+    const mine = (b) => !g.arr.spans || g.arr.spans.some(([a, z]) => b >= a - 1e-6 && b < z - 1e-6);
+    jobs.push([{ ...p, notes: p.notes.filter((x) => mine(x[0])) }, g]);
+  }
+  for (const [p, g] of jobs) {
+    if (g.arr.locked) continue;
     arrFold(g);
     g.notes = g.notes.filter((x) => !inR(x[0])).concat(p.notes.map((x) => [+(x[0] + pad).toFixed(5), x[1], x[2], x[3]])).sort((a, b) => a[0] - b[0] || a[2] - b[2]);
     g.rev = (g.rev || 0) + 1;

@@ -60,7 +60,7 @@ def test_mix_repeats_and_single_genre_is_untouched():
 
 def test_live_sound_knows_the_mix():
     a = LV.request({"genre": "hiphop", "melody": "guide"}, {"fusion": ["trap"]})
-    assert "hip hop and dark trap fusion" in a["prompt"] and "808" in a["prompt"] and a["prompt"].isascii()
+    assert "hip hop and hard modern trap fusion" in a["prompt"] and "808" in a["prompt"] and a["prompt"].isascii()
     assert LV.request({"genre": "phonk", "melody": "guide"}, {"fusion": ["house"]})["denoise"] <= LV.CALM["phonk"]
 
 
@@ -185,3 +185,28 @@ def test_turns_need_a_clear_form():
     ok = _meta()
     assert not LV.spans(dict(ok, genre="hiphop", fusion_way="blend"), 0.5) and not LV.spans(dict(ok, genre="hiphop", sections=[{"kind": "verse"}]), 0.5)
     assert not LV.spans(dict(ok, genre="hiphop", sections=ok["sections"][:1]), 0.5) and "turns" not in LV.request({"genre": "hiphop"}, dict(ok, fusion_way=None))
+
+
+def test_each_genre_brings_its_own_instruments():
+    sp = E.generate({"genres": ["rock", "techno"], "seconds": 80, "seed": 5, "mix_way": "turns"})
+    by = {t["id"]: t for t in sp["tracks"]}
+    assert by["arr_chords"]["instrument_ref"].get("program") == 30 and by["arr_chords_2"]["instrument_ref"].get("engine") == "synth" and by["arr_arp"]["mix"]["pan"] == 0.8
+    own = FU.split(sp)
+    for t in sp["tracks"]:
+        if t["role"] != "fx":
+            spans = own["techno" if t["id"].endswith("_2") else "rock"]
+            assert t["notes"] and all(any(a <= n["start_tick"] < b for a, b in spans) for n in t["notes"])
+    assert all(not t["id"].endswith("_2") for t in E.generate({"genres": ["rock", "techno"], "seconds": 60, "seed": 5})["tracks"])
+    js = (UI / "arranger.js").read_text(encoding="utf-8")
+    assert "g.arr.spans" in js
+
+
+def test_ducking_follows_its_own_drums(tmp_path):
+    from app.engine.arranger import adapter as AD
+
+    sp = E.generate({"genres": ["rock", "techno"], "seconds": 60, "seed": 5, "mix_way": "turns"})
+    gens, tracks = AD.gens_and_tracks(sp, tmp_path, [], 0.5, 200)
+    import json
+
+    assert "arr_drums_2" in json.dumps(tracks["arr_bass_2"]["fx"]) and "arr_drums_2" not in json.dumps(tracks["arr_bass"]["fx"])
+    assert next(g for g in gens if g["id"] == "arr_bass_2")["arr"]["spans"]

@@ -134,7 +134,7 @@ const HM_MODES = [
   ["studio", "Збалансовано", "6 варіантів, найкращі порівнюються за звуком, далі повна перевірка міксу"],
   ["ultimate", "Найкраще", "14 варіантів, найкращі прослуховуються в повній якості, далі повна перевірка міксу. Якщо встановлено нотний модуль, мелодію й бас також пише він, а програма лишає кращий варіант"],
 ];
-const HM_CHIPS = [["Трап", "Трап", "trap"], ["Хіп-хоп", "Хіп-хоп", "hiphop"], ["Поп", "Український поп-хіт", "ua_pop"], ["Поп-реп", "Мелодійний поп-реп", "ua_poprap"], ["Поп-хаус", "Меланхолійний поп-хаус", "ua_pophouse"], ["Ремікс", "Танцювальний ремікс", "ua_slap"], ["Інді-поп", "Інді-поп, нова хвиля", "ua_wave"], ["R&B", "Ліричний R&B", "rnb"], ["Лоу-фай", "Лоу-фай хіп-хоп", "lofi"], ["Рок", "Рок", "rock"], ["Хаус", "Клубний хаус", "house"], ["Балада", "ballad", "ballad"], ["Фонк", "Фонк", "phonk"], ["Драм-енд-бейс", "Драм-енд-бейс", "dnb"], ["Оркестр", "Кіно і трейлер", "cinematic"], ["Етно", "Етно-електроніка", "ethno"]];
+const HM_CHIPS = [["Трап", "Трап", "trap"], ["Хіп-хоп", "Хіп-хоп", "hiphop"], ["Стара школа", "Хіп-хоп: стара школа", "hiphop_old"], ["Нова школа", "Хіп-хоп: нова школа", "hiphop_new"], ["Поп", "Український поп-хіт", "ua_pop"], ["Поп-реп", "Мелодійний поп-реп", "ua_poprap"], ["Поп-хаус", "Меланхолійний поп-хаус", "ua_pophouse"], ["Ремікс", "Танцювальний ремікс", "ua_slap"], ["Інді-поп", "Інді-поп, нова хвиля", "ua_wave"], ["R&B", "Ліричний R&B", "rnb"], ["Лоу-фай", "Лоу-фай хіп-хоп", "lofi"], ["Рок", "Рок", "rock"], ["Хаус", "Клубний хаус", "house"], ["Балада", "ballad", "ballad"], ["Фонк", "Фонк", "phonk"], ["Драм-енд-бейс", "Драм-енд-бейс", "dnb"], ["DnB драйв", "Драм-енд-бейс: драйв", "dnb_rave"], ["Трап + DnB", "Трап + драм-енд-бейс", "dnb_trap"], ["Дабстеп", "Дабстеп", "dubstep"], ["Драмстеп", "Драмстеп: DnB + дабстеп", "drumstep"], ["Оркестр", "Кіно і трейлер", "cinematic"], ["Етно", "Етно-електроніка", "ethno"]];
 const HM_IDEAS = ["сумний трап зі скрипкою, 2 хвилини", "спокійний лоу-фай для навчання, фортепіано", "енергійний рок із гітарами, 140 BPM", "романтична балада на фортепіано", "темний фонк, 1 хвилина", "епічна музика для відео про гори", "літній хаус для вечірки", "український поп, весело й швидко"];
 function homeMode() {
   if (HM_MODES.some((x) => x[0] === UIP.arrQuality)) return UIP.arrQuality;
@@ -159,6 +159,7 @@ function homeInstHtml() {
     <div class="hm-know small" id="hm-know" aria-live="polite"></div>
     <div class="hm-go"><button class="btn primary hm-create" data-k="inst-go">${escapeHtml(tr("Створити"))}</button>
       <button class="btn ghost hm-surprise" data-k="surprise" data-hint="${escapeHtml(tr("Жанр, настрій, темп і тональність програма вибере сама. Вийде редагований інструментал"))}">${escapeHtml(tr("Здивуй мене"))}</button>
+      <button class="btn ghost" data-k="auto" data-hint="${escapeHtml(tr("Нічого не треба робити: програма вигадає пісню або візьме ваш опис, вибере найкращий варіант, автопродюсер його доведе, живе звучання оживить, а готовий файл ляже в папку «InkBeat Музика»"))}">🪄 ${escapeHtml(tr("Усе автоматично"))}</button>
       <div class="hm-modes" id="hm-modes" role="radiogroup" aria-label="${escapeHtml(tr("Якість"))}">${homeModesHtml()}</div></div>
     <div class="hm-inst-run" id="hm-run" hidden><div class="hm-bar"><i></i></div><span class="small" id="hm-run-t"></span><button class="btn ghost sm" data-k="inst-stop">${escapeHtml(tr("Скасувати"))}</button></div>
     <details class="hm-adv" id="hm-adv" ${UIP.hmAdv ? "open" : ""}><summary>${escapeHtml(tr("Більше налаштувань"))} <span class="muted small" id="hm-adv-n"></span></summary>
@@ -322,7 +323,7 @@ async function homeRunArrange(req, url = "/api/arrange/generate") {
     stop: () => { HMJ.stop = true; if (HMJ.job && HMJ.job !== "song" && HMJ.job !== "like") api.post(`/api/process/${HMJ.job}/cancel`, {}).catch(() => {}); } });
   HMJ.stop = false;
   show(0.02, "Створюю композицію…");
-  $$("[data-k='inst-go'],[data-k='surprise']").forEach((b) => b.disabled = true);
+  $$("[data-k='inst-go'],[data-k='surprise'],[data-k='auto']").forEach((b) => b.disabled = true);
   try {
     let p;
     if (like) {
@@ -383,7 +384,7 @@ async function homeRunArrange(req, url = "/api/arrange/generate") {
     if (box) box.hidden = true;
     const md = $("#hm-modes");
     if (md) md.innerHTML = homeModesHtml();
-    $$("[data-k='inst-go'],[data-k='surprise']").forEach((b) => b.disabled = false);
+    $$("[data-k='inst-go'],[data-k='surprise'],[data-k='auto']").forEach((b) => b.disabled = false);
   }
 }
 function homeTitle(text) {
@@ -708,6 +709,7 @@ function homeBuild() {
       saveUI();
       return homeRenderRecent();
     }
+    if (k === "auto") return homeAuto();
     if (k === "surprise") return homeRunArrange({ surprise: true, prompt: "", preset: null, seconds: (UIP.hmInst || {}).dur || 120, quality: homeMode(), variants: 1, sound: "best", taste: true, history: true });
     if (k === "inst-go") return homeRunArrange({ ...homeInstReq(), like: typeof LIKE !== "undefined" && !!LIKE.file });
     if (k === "inst-stop") {

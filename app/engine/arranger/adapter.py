@@ -554,12 +554,12 @@ def inst_key(inst: dict) -> str:
 def gens_and_tracks(spec: dict, pdir: Path, reasons: list, period: float, end_beats: float) -> tuple[list, dict]:
     ppq = K.beat_ticks(spec)
     gens, tracks = [], {}
-    ids = {t["role"]: t["id"] for t in spec["tracks"]}
     for t in spec["tracks"]:
+        ids = {**{x["role"]: x["id"] for x in reversed(spec["tracks"])}, **{x["role"]: x["id"] for x in spec["tracks"] if t.get("turn") is not None and x.get("turn") == t["turn"]}}
         inst, program = resolve_instrument(pdir, t["instrument_ref"], t["role"], reasons, spec.get("sound") or "best")
         notes = [[_beats(n["start_tick"], ppq), _beats(n["duration_tick"], ppq), n["pitch"], n["velocity"]] for n in t["notes"]]
         gens.append({"id": t["id"], "name": t["name"], "color": t["color"], "role": t["role"], "is_drums": t["role"] in ("drums", "perc"),
-                     "program": program, "notes": notes, "arr": {"role": t["role"], "locked": t["id"] == "arr_vocal", "ref": t["instrument_ref"]},
+                     "program": program, "notes": notes, "arr": {"role": t["role"], "locked": t["id"] == "arr_vocal", "ref": t["instrument_ref"], **({"spans": [[_beats(a, ppq), _beats(b, ppq)] for a, b in t["spans"]]} if t.get("spans") else {})},
                      "spec": {"type": "arr", "style": spec["genre"], "role": t["role"]}})
         tracks[t["id"]] = {"vol": t["mix"]["vol"], "pan": t["mix"]["pan"], "mute": False, "solo": False, "mode": "midi", "fx": _fx(_amp(t["instrument_ref"], inst) + list(t["fx"]), ids), "inst": inst,
                            "mfx": [{"type": "glide", "on": True, "time": 0.07}] if t.get("glide") else None, "source": None, "notes": None,

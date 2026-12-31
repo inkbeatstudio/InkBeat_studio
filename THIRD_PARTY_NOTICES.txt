@@ -435,6 +435,9 @@ Audiobox Aesthetics (code and model facebook/audiobox-aesthetics) — Creative C
 https://github.com/facebookresearch/audiobox-aesthetics
 https://creativecommons.org/licenses/by/4.0/
 
+Audio Spectrogram Transformer, model MIT/ast-finetuned-audioset-10-10-0.4593 — BSD 3-Clause License,
+© 2021 Yuan Gong. https://github.com/YuanGongND/ast
+
 CLAP model laion/clap-htsat-unfused — Apache License 2.0.
 https://github.com/LAION-AI/CLAP
 

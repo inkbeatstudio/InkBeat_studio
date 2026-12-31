@@ -293,6 +293,8 @@ def active_roles(spec: dict, prof: dict) -> dict:
             roles.append("pad")
         if _riffy(spec, prof) and s["kind"] in ("intro", "verse", "outro"):
             roles = [r for r in roles if r != "lead"]
+        if prof.get("arp") == "twin":
+            roles = [r for r in roles if r not in ("arp", "pad")] + (["arp"] if "chords" in roles and s["kind"] != "intro" else []) + (["pad"] if "pad" in roles and s["kind"] in ("bridge", "breakdown") else [])
         out[s["id"]] = [r for r in roles if r not in spec["exclude"]]
     return out
 
@@ -334,6 +336,8 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
     C.reply_seed = seed if seed is not None and "lead" in want_roles(roles) else spec["seed"]
     C.riff_plucked = BR.plucked(next((t.get("instrument_ref") for t in spec.get("tracks") or [] if t.get("role") == "chords"), None) or _pick_inst(prof, "chords", spec["seed"]))
     given = {t.get("role"): t.get("instrument_ref") for t in spec.get("tracks") or []}
+    if turn:
+        given = {}
     C.refs = {r: given.get(r) or _pick_inst(prof, r, spec["seed"]) for r in ("chords", "pad", "arp", "counter") if prof["alts"].get(r)}
     C.bass_seed = seed if seed is not None and "bass" in want_roles(roles) else spec["seed"]
     beat = _riffy(spec, prof) and C.steps() == 16
@@ -355,6 +359,7 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
         nxt = secs[i + 1] if i + 1 < len(secs) else None
         if turn:
             prof, groove = turn[s["id"]]
+            act[s["id"]] = active_roles(dict(spec, sections=[s]), prof)[s["id"]]
             mixed = groove
             C.p = prof
             C.human_drums = bool(groove.get("human")) and not groove.get("book")
@@ -401,7 +406,9 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
             notes["chords"] += played
         if "pad" in here and "pad" in want:
             notes["pad"] += PT.pad(C, s)
-        if "arp" in here and "arp" in want:
+        if prof.get("arp") == "twin" and "arp" in here and "arp" in want:
+            notes["arp"] += _twin(C, [n for n in notes["chords"] or heard_chords(spec, s) if s["start_tick"] <= n[0] < s["end_tick"]], s)
+        elif "arp" in here and "arp" in want:
             notes["arp"] += PT.follow_chords(C, s, PT.arp(C, s, prof["arp"]))
         if not early:
             lead_here = voice()
@@ -445,6 +452,22 @@ def compose(spec: dict, roles: list[str] | None = None, section_ids: list[str] |
             spans = [(x["start_tick"], x["end_tick"]) for x in secs if x["id"] in section_ids]
             ns = [n for n in ns if any(a0 <= n[0] < b0 for a0, b0 in spans)]
         out.append({"role": r, "notes": ns})
+    return out
+
+
+def heard_chords(spec: dict, s: dict) -> list:
+    t = next((t for t in spec.get("tracks") or [] if t.get("role") == "chords"), None)
+    return [[n["start_tick"], n["duration_tick"], n["pitch"], n["velocity"]] for n in (t or {}).get("notes") or [] if s["start_tick"] <= n["start_tick"] < s["end_tick"]]
+
+
+def _twin(C, rows: list, s: dict) -> list:
+    rng = random.Random(f"{C.spec['seed']}:twin:{s['start_bar']}")
+    late: dict = {}
+    out = []
+    for a, d, p, v in rows:
+        if a not in late:
+            late[a] = rng.randrange(0, max(2, C.ppq // 40)), rng.randrange(-8, 9)
+        out.append([a + late[a][0], max(30, d - late[a][0]), p, max(30, min(127, v + late[a][1]))])
     return out
 
 
@@ -709,6 +732,11 @@ def generate_best(req: dict, pool: list | None = None, candidates: int | None = 
 
             spec["master_vol"] = round(20 * math.log10(0.89 / pk), 1)
     spec["signature"] = sc["sig"]
+    if audio and req.get("producer", True) is not False:
+        from .. import producer as PD
+
+        PD.improve(spec, quality, {r for r in ("lead", "chords") if (req.get("instruments") or {}).get(r)} | ({"lead"} if PP.parse(str(req.get("prompt") or "")).get("voice") or req.get("voice") else set()),
+                   (lambda f, m=None: progress(1.0, m or "Автопродюсер слухає композицію…")) if progress else None)
     return spec
 
 
@@ -785,25 +813,41 @@ def generate(req: dict) -> dict:
         spec["no_riff"] = True
     parts = compose(spec)
     tracks = []
+    owned = FU.split(spec)
+    rows = []
     for p in parts:
-        r = p["role"]
-        if not p["notes"]:
+        if owned and p["role"] != "fx":
+            for i, (g, spans) in enumerate(owned.items()):
+                mine = [n for n in p["notes"] if any(a <= n[0] < b for a, b in spans)]
+                rows.append((p["role"], mine, FU.MD.profile(g, spec.get("mood")), i, spans))
+        else:
+            rows.append((p["role"], p["notes"], prof, 0, None))
+    for r, notes, own, order, spans in rows:
+        if not notes:
             continue
-        inst = dict(overrides.get(r) or _plain(_pick_inst(prof, r, spec["seed"]), spec))
+        twin = own.get("arp") == "twin"
+        inst = dict(overrides.get(r) or (overrides.get("chords") if r == "arp" and twin else None) or _plain(_pick_inst(own, r, spec["seed"]), spec))
         if r == "perc" and inst.get("engine") == "kit" and not inst.get("pk"):
-            main = overrides.get("drums") or prof["inst"]["drums"]
+            main = overrides.get("drums") or own["inst"]["drums"]
             if main.get("engine") == "kit" and main.get("pk"):
                 inst.update({k: main[k] for k in ("pk", "pro") if main.get(k)})
         if inst.get("engine") == "kit" and "take" not in inst:
             inst["take"] = zlib.crc32(f"{spec['seed']}:kit".encode()) % 60
         mix = dict(MP.ROLE_MIX[r])
-        tid = f"arr_{r}"
-        tracks.append({"id": tid, "role": r, "name": K.ROLE_NAMES[r], "color": K.ROLE_COLORS[r], "instrument_ref": inst,
-                       "notes": [{"id": f"{tid}_{i}", "start_tick": n[0], "duration_tick": n[1], "pitch": n[2], "velocity": n[3]} for i, n in enumerate(p["notes"])],
-                       "fx": MP.chain(r, prof["arch"], inst), "mix": {"vol": mix["vol"], "pan": mix["pan"]},
-                       "sends": {"bus_rev": mix["rev"], "bus_room": MP.room_send(r, prof["arch"]), "bus_dly": mix["dly"]}, "automation": MP.automation(spec, r, prof["arch"], prof.get(r) if r in ("bass", "chords", "lead") else None), "glide": r == "bass" and str(prof["bass"]).startswith("808")})
+        if twin and r in ("chords", "arp"):
+            mix = dict(MP.ROLE_MIX["chords"], pan=-0.8 if r == "chords" else 0.8)
+        tid = f"arr_{r}" + (f"_{order + 1}" if order else "")
+        tracks.append({"id": tid, "role": r, "name": K.ROLE_NAMES[r] + (f" {order + 1}" if order else ""), "color": K.ROLE_COLORS[r], "instrument_ref": inst,
+                       "notes": [{"id": f"{tid}_{i}", "start_tick": n[0], "duration_tick": n[1], "pitch": n[2], "velocity": n[3]} for i, n in enumerate(notes)],
+                       "fx": MP.chain("chords" if r == "arp" and twin else r, own["arch"], inst), "mix": {"vol": mix["vol"], "pan": mix["pan"]},
+                       "sends": {"bus_rev": mix["rev"], "bus_room": MP.room_send(r, own["arch"]), "bus_dly": mix["dly"]}, "automation": MP.automation(spec, r, own["arch"], own.get(r) if r in ("bass", "chords", "lead") else None), "glide": r == "bass" and str(own["bass"]).startswith("808")})
+        if spans:
+            tracks[-1]["spans"] = [list(x) for x in spans]
+            tracks[-1]["turn"] = order
     spec["tracks"] = tracks
     spec["role_targets"] = MP.targets(prof["arch"], _riffy(spec, prof))
+    if prof.get("arp") == "twin":
+        spec["role_targets"]["arp"] = spec["role_targets"]["chords"]
     if isinstance(req.get("reference"), dict):
         from . import reference as REF
 

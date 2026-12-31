@@ -35,6 +35,15 @@ BOOK = {
     "hiphop": {"k": ["X..x......x.....|X..x..x...x.....", "X.......x.x.....|X......xx.......", "X.x...x...x.....|X.x.......x..x..", "X......x..x.....|X..x......xx....", "X.........xx....|X..x......x.....", "X.....xx..x.....|X.....x...x....."],
                "K": ["X..x..x...x.....|X..x..x...x..x..", "X.x....x..x.....|X.x....xx.x.....", "X......xx.x.....|X..x...xx..x...."], "s": [BACK], "h": [EIGHT, "x.o.x.oox.o.x.o.", "x-o.x-o.x-o.x-o.", "x.oox.o.x.oox.o."], "H": [EIGHT, "x.oox.oox.oox.oo", "x-o-x-o-x-o-x-o-"],
                "O": ["", "..............x.", "......x........."], "g": [".......-........|.........-......", "", ".........-.....-|.......-........"], "c": 0.45, "p": ["", "..........x.....|...x............", "..x...x...x...x."]},
+    "oldschool": {"k": ["X.X.......xx....|X.x.......x.....", "X..x...x..x.....|X.X....x.xx.....", "X.x...x.X.......|X.x...x.xx......", "X......xx.x.....|X.x....x..x....."],
+                  "K": ["X.X.......xx....|X.X....x..x..x..", "X.x..x..x.x.....|X.x..x.xx.x.....", "X..x..x.X.x.....|X..x..xx..x..x.."], "s": [BACK, "....X.......X...|....X..x....X..."], "h": ["X.o.X.o.X.o.X.o.", "x-o.x-o.x-o.x-o.", EIGHT], "H": ["X.x.X.x.X.x.X.x.", "x-o-x-o-x-o-x-o-"], "O": ["..............x.", "......x........."],
+                  "g": [".......-.-......|.......-.-.....-", ".........-......|.......-.......-"], "c": 0.15, "p": ["", "x.x.x.x.x.x.x.x.", "....x.......x..."]},
+    "newschool": {"k": ["X.....x...x.....|X..x..x......x..", "X..x....x.x.....|X..x..x...x..x..", "X......x..x..x..|X..x......xx....", "X.....x.....x...|X..x..x..x......"], "K": ["X..x..x...x..x..|X..x..x..xx..x..", "X.x...x..xx.....|X..x..x...x.x.x.", "X.....x..x..x...|X..x..x.x..x..x."],
+                  "s": [HALF], "h": ["xoxoxoxoxoxoxoxo", "xooxooxoxooxooxo", "x.oxx.oox.oxx.oo"], "H": ["xoxoxoxoxoxoxoxo", "xooxooxooxooxoxo", "xoxxxoxoxoxxxoxo"], "O": ["......x.........", "..............x.", "..x.......x....."], "g": ["", "..............-.|......-........."], "c": 1.0, "p": ["", "...x......x.....|......x......x..", "..........x....."]},
+    "rave": {"k": ["X.X.......X.....|X.X.......X..x..", "X.X.......XX....|X.X....x..X.....", "X.........X.....|X.X......xX....."], "K": ["X.X.......X.....|X.X...x...X..x..", "X.X....x..XX....|X.X.......X..X..", "X.X.......X.x...|X.X.x.....XX...."], "s": [BACK, "....X.......X...|....X.......X..x"], "h": ["X-x-X-x-X-x-X-x-"], "H": ["XxxxXxxxXxxxXxxx", "X-x-X-x-X-x-X-x-"], "O": ["..x...x...x...x.", "..............x."],
+             "Y": 0.6, "g": [".......-.-.....-|.......-.-....-.", ".......-.-......|..-....-.-....-."], "c": 0.5, "p": ["x.x.x.x.x.x.x.x.", "..x...x...x...x."]},
+    "trapdnb": {"k": ["X......x..x.....|X..x......x..x..", "X.....x...x.....|X..x..x.....x..."], "K": ["X.X.......X.....|X.X.......X..x..", "X.X.......XX....|X.X...x...X....."], "s": [HALF], "S": [BACK], "h": ["x.oxx.oox.oxx.oo", "xoxoxoxoxoxoxoxo", "xooxooxooxooxoxo"], "H": ["XxxxXxxxXxxxXxxx", "X-x-X-x-X-x-X-x-"], "O": ["..............x.", "......x........."], "g": [".......-.-......|.......-.-.....-", ""], "c": 1.0, "p": ["", "..........x....."]},
+    "drumstep": {"k": ["X..x......x.....|X.....x...x.....", "X.........X..x..|X..x......X....."], "K": ["X.x...x...X.....|X..x..x...X..x..", "X..x..X...x.x...|X.x...X...x..X.."], "s": [HALF], "h": ["X-x-X-x-X-x-X-x-", "x-o-x-o-x-o-x-o-"], "H": ["XxxxXxxxXxxxXxxx", "XxxoXxxoXxxoXxxo"], "O": ["..............x.", "......x.......x."], "g": ["..............-.|............-.-.", ""], "c": 1.0, "p": ["", "....x.......x..."]},
     "lofi": {"k": ["X......x..x.....|X.........x.....", "X.....x...x.....|X.x.......x.....", "X.........x.....|X......x..x....."], "K": ["X......x..x.....|X.x....x..x.....", "X.....x...x.....|X..x..x...x....."], "s": [BACK], "v": "r", "h": [EIGHT, "x.o.x.oox.o.x.o."], "H": [EIGHT, "x-o.x-o.x-o.x-o."], "O": ["", "..............o."], "g": ["", ".........-......|.......-........"], "c": 0.0, "soft": 0.86},
     "rnb": {"k": ["X......x..x.....|X..x...x..x.....", "X.........x.....|X......x..x..x..", "X..x......x.....|X..x...x..x....."], "K": ["X..x...x..x.....|X..x...x..x..x..", "X......x..x..x..|X.x....x..x....."], "s": [BACK], "h": ["x-o-x-o-x-o-x-o-", "xo.oxo.oxo.oxo.o", EIGHT], "H": ["xooxxoxoxooxxoxo", "x-o-x-oox-o-x-oo"], "O": ["", "..............x."], "g": ["", ".......-........|.............-.."], "c": 0.8, "p": ["", "...x............|..........x....."]},
     "chill": {"k": ["X.......x.x.....|X.....x.x.......", "X.........x.....|X......x..x....."], "K": ["X.....x.x.......|X.....x.x.x.....", FLOOR], "s": [BACK], "v": "r", "h": [EIGHT, OFF, "x-o-x-o-x-o-x-o-"], "H": [EIGHT, "x-o-x-o-x-o-x-o-"], "O": ["", OFF], "g": [""], "c": 0.2, "p": ["", "o-x-o-x-o-x-o-x-"], "soft": 0.9},
@@ -98,7 +107,7 @@ def pats(style: str, seed: int) -> list | None:
     rng = random.Random(f"{seed}:{style}:beatbook")
     pick = lambda key: rng.choice(b.get(key) or [""])
     soft = b.get("soft", 1.0)
-    loose = 0.0 if style in ("house", "techhouse", "techno", "trap", "drill", "phonk", "trap_slow") else 0.05
+    loose = 0.0 if style in ("house", "techhouse", "techno", "trap", "drill", "phonk", "trap_slow", "newschool", "trapdnb", "drumstep", "rave") else 0.05
     back = _two(pick("s"))
     claps = _two(b["claps"]) if b.get("claps") else back
     k1, k2 = _two(pick("k")), _two(pick("K"))
@@ -118,9 +127,9 @@ def pats(style: str, seed: int) -> list | None:
             if calm and not big:
                 lanes["r"] = back
             else:
-                lanes["s"] = back
-            if clap and (big or b.get("claps") or style in ("trap", "trap_slow", "drill", "phonk", "halftime")):
-                lanes["c"] = claps
+                lanes["s"] = back if not big or not b.get("S") else _two(b["S"][0])
+            if clap and (big or b.get("claps") or style in ("trap", "trap_slow", "drill", "phonk", "halftime", "newschool", "trapdnb", "drumstep")):
+                lanes["c"] = lanes.get("s", claps) if b.get("S") else claps
             lanes["g"] = _drop(_drop(g, back), kk) if not (calm and not big) else _two("")
             op = o1 if big or b.get("claps") else ["." * 16, o1[1]] if o1[1].count("x") + o1[1].count("o") <= 1 else _two("")
             if big and b.get("OO") and not ride:

@@ -3,14 +3,20 @@ const LIVING = { last: null };
 const LIVING_LEVELS = [["soft", "Дбайливо", "Майже ті самі ноти й інструменти, звук стає м'якшим і злитим"], ["live", "Живо", "Темп, акорди й будова лишаються вашими, а виконання й тембри створюються заново"], ["free", "Вільно", "Програма більше імпровізує: деякі ноти й інструменти зміняться"]];
 const LIVING_MELODY = [["guide", "Жива за моїм мотивом", "Програма чує ваш мотив і грає його по-своєму, як живий музикант: із підтяжками, паузами й власними нотами. Звучить найприродніше"], ["new", "Зовсім нова", "Акорди, бас і ударні ваші, а мелодію програма вигадує сама"], ["mine", "Точно моя", "Мелодія лишається нота в ноту. Звучить рівніше й більш машинно"]];
 const LIVING_PLAYER = [["", "Під жанр"], ["guitar", "Електрогітара"], ["nylon", "Нейлонова гітара"], ["sax", "Саксофон"], ["flute", "Флейта"], ["violin", "Скрипка"], ["piano", "Піаніно"], ["chops", "Вокальні семпли"], ["synth", "Синтезатор"]];
+const LIVING_BEAT = [["", "Під жанр", "Рок, драм-енд-бейс, дабстеп і техно зберігають ваш запис і підсилюють його новим звуком, решта жанрів створюється заново"], ["mine", "Мої", "Ударні й бас лишаються точно вашими, оживають лише мелодія та акорди. Жанр упізнається найкраще"], ["live", "Нові", "Програма зіграє заново все, разом із ударними й басом. Звук злитий, але електронні жанри та рок можуть втратити характер"]];
 const LIVING_QUIET = 11;
-function livingLeads() {
-  return tracksAll().filter((t) => (t.id === "arr_lead" || t.id === "arr_counter") && mt(t.id) && !mt(t.id).mute);
+function livingRhythm(t) {
+  return /^arr_(drums|perc|bass|fx)(_\d)?$/.test(t.id) || t.kind === "drums" || t.kind === "bass";
 }
-async function livingRender(melody, end) {
-  const ls = melody === "mine" ? [] : livingLeads(), was = ls.map((t) => [mt(t.id), mt(t.id).vol, mt(t.id).mute]);
+function livingLeads() {
+  return tracksAll().filter((t) => /^arr_(lead|counter)(_\d)?$/.test(t.id) && mt(t.id) && !mt(t.id).mute);
+}
+async function livingRender(melody, end, part = "whole") {
+  const ls = melody === "mine" ? [] : livingLeads(), all = tracksAll(), was = all.map((t) => [mt(t.id), mt(t.id).vol, mt(t.id).mute]);
   try {
-    for (const [m] of was) {
+    for (const t of all) if (part === "music" && livingRhythm(t) || part === "rhythm" && !livingRhythm(t)) mt(t.id).mute = true;
+    for (const t of part === "whole" || part === "music" ? ls : []) {
+      const m = mt(t.id);
       if (melody === "new") m.mute = true;
       else m.vol = (m.vol || 0) - LIVING_QUIET;
     }
@@ -72,7 +78,7 @@ async function openLiving(opts = {}) {
   const meta = (S.mix.arr && S.mix.arr.meta) || {};
   const end = Math.max(4, S.B.end_beat || arrEnd() - 16), sec = end * period();
   const leads = livingLeads().length > 0;
-  const st = { level: UIP.living || "live", melody: leads ? UIP.livingMelody || "guide" : "mine", player: UIP.livingPlayer || "", takes: Math.max(1, Math.min(3, +UIP.livingTakes || 1)) };
+  const st = { level: UIP.living || "live", melody: leads ? UIP.livingMelody || "guide" : "mine", player: UIP.livingPlayer || "", beat: UIP.livingBeat || "", takes: Math.max(1, Math.min(3, +UIP.livingTakes || 1)) };
   const m = sgModal("sg-living", tr("Живе звучання"), `
     <p>${tr("Програма слухає вашу пісню й створює її звук заново, наче її зіграли й записали в студії. Темп, акорди й будова лишаються вашими, а мелодію можна зіграти по-новому. Проєкт із нотами не змінюється.")}</p>
     ${o.ready ? "" : `<div class="sg-warn">${tr("Для цього потрібен модуль «Створення пісень» (≈ 6,2 ГБ). Він безкоштовний і працює без інтернету.")} <button class="btn sm" id="lv-inst">${tr(o.running ? "Встановлюється…" : "Встановити модуль")}</button><div id="lv-ibar" hidden></div></div>`}
@@ -81,6 +87,8 @@ async function openLiving(opts = {}) {
     ${leads ? `<b>${tr("Мелодія")}</b><div class="seg" id="lv-mel">${LIVING_MELODY.map(([k, n, h]) => `<button data-m="${k}" class="${st.melody === k ? "active" : ""}" data-hint="${escapeHtml(tr(h))}">${escapeHtml(tr(n))}</button>`).join("")}</div>
     <p class="muted small" id="lv-mwhat"></p>
     <label id="lv-pl">${tr("Чим зіграти мелодію")} <select id="lv-player">${LIVING_PLAYER.map(([k, n]) => `<option value="${k}" ${st.player === k ? "selected" : ""}>${escapeHtml(tr(n))}</option>`).join("")}</select></label>` : ""}
+    <b>${tr("Ударні й бас")}</b><div class="seg" id="lv-beat">${LIVING_BEAT.map(([k, n, h]) => `<button data-b="${k}" class="${st.beat === k ? "active" : ""}" data-hint="${escapeHtml(tr(h))}">${escapeHtml(tr(n))}</button>`).join("")}</div>
+    <p class="muted small" id="lv-bwhat"></p>
     <details><summary>${tr("Додати побажання")}</summary><label>${tr("Що має звучати, англійською")} <input type="text" id="lv-extra" maxlength="200" placeholder="live strings, warm guitar"></label></details>
     <b>${tr("Скільки спроб")}</b><div class="seg" id="lv-takes">${[1, 2, 3].map((n) => `<button data-n="${n}" class="${st.takes === n ? "active" : ""}" data-hint="${escapeHtml(tr("Кожна спроба звучить інакше. Програма порівняє їх і поставить найкращу першою, а ви зможете прослухати всі"))}">${n}</button>`).join("")}</div>
     <p class="muted small">${tr("Приблизний час")}: <span id="lv-min">${livingMinutes(sec, o) * st.takes}</span> ${tr("хв")}. ${tr("Закрийте браузер та інші програми: створенню потрібно близько 3 ГБ вільної пам'яті.")}</p>
@@ -96,6 +104,9 @@ async function openLiving(opts = {}) {
     $("#lv-pl", m).hidden = st.melody === "mine";
   };
   mwhat();
+  const bwhat = () => { $("#lv-bwhat", m).textContent = tr(LIVING_BEAT.find((x) => x[0] === st.beat)[2]); };
+  bwhat();
+  $$("[data-b]", m).forEach((b) => b.onclick = () => { st.beat = UIP.livingBeat = b.dataset.b; saveUI(); $$("[data-b]", m).forEach((x) => x.classList.toggle("active", x === b)); bwhat(); });
   $$("[data-m]", m).forEach((b) => b.onclick = () => { st.melody = UIP.livingMelody = b.dataset.m; saveUI(); $$("[data-m]", m).forEach((x) => x.classList.toggle("active", x === b)); mwhat(); });
   $$("[data-n]", m).forEach((b) => b.onclick = () => { st.takes = UIP.livingTakes = +b.dataset.n; saveUI(); $$("[data-n]", m).forEach((x) => x.classList.toggle("active", x === b)); $("#lv-min", m).textContent = livingMinutes(sec, o) * st.takes; });
   if ($("#lv-player", m)) $("#lv-player", m).onchange = (e) => { st.player = UIP.livingPlayer = e.target.value; saveUI(); };
@@ -110,10 +121,16 @@ async function openLiving(opts = {}) {
     m.style.backdropFilter = "none";
     try {
       sgBar(bar, 0, "Записую звук пісні…");
-      const buf = await livingRender(st.melody, end);
-      const up = await sgVoiceUpload(DSP.encodeWav(buf), "song.wav");
+      const genres = [meta.genre || "", ...(meta.fusion || [])];
+      const need = (await api.get(`/api/living/needs?genres=${encodeURIComponent(genres.join(","))}&rhythm=${st.beat}`)).beds || ["whole"];
+      const beds = {};
+      for (const [i, k] of need.entries()) {
+        sgBar(bar, 0.02 * i, "Записую звук пісні…");
+        beds[k] = (await sgVoiceUpload(DSP.encodeWav(await livingRender(st.melody, end, k)), `${k}.wav`)).id;
+      }
+      const up = { id: beds.whole || beds.music };
       const seed = LIVING.tried === pid ? Math.floor(Math.random() * 1e9) : null;
-      const r = await sgJob(`/api/project/${pid}/living`, { src_id: up.id, level: st.level, melody: st.melody, player: st.melody === "mine" ? "" : st.player, extra: $("#lv-extra", m).value.trim(), seed, bpm: Math.round(60 / period()), genre: meta.genre || "", meta: { key: meta.key || null, meter: meta.meter || null, mood: meta.mood || null, fusion: meta.fusion || null, fusion_way: meta.fusion_way || null, ppq: meta.ppq || null, sections: (meta.sections || []).map((s) => ({ kind: s.kind, start_tick: s.start_tick, end_tick: s.end_tick })) }, beat: period(), takes: st.takes, title: `${title} (${tr("живе звучання")})` },
+      const r = await sgJob(`/api/project/${pid}/living`, { src_id: up.id, beds, rhythm: st.beat || null, level: st.level, melody: st.melody, player: st.melody === "mine" ? "" : st.player, extra: $("#lv-extra", m).value.trim(), seed, bpm: Math.round(60 / period()), genre: meta.genre || "", meta: { key: meta.key || null, meter: meta.meter || null, mood: meta.mood || null, fusion: meta.fusion || null, fusion_way: meta.fusion_way || null, ppq: meta.ppq || null, sections: (meta.sections || []).map((s) => ({ kind: s.kind, start_tick: s.start_tick, end_tick: s.end_tick })) }, beat: period(), takes: st.takes, title: `${title} (${tr("живе звучання")})` },
         (f) => { stop.hidden = false; sgBar(bar, f, f < 0.15 ? "Готую модуль…" : f < 0.6 ? "Створюю живий звук…" : f < 0.97 ? "Перевіряю ритм і гармонію…" : "Зводжу гучність…"); }, (j) => { jid = j; stop.disabled = false; });
       LIVING.last = r;
       LIVING.tried = pid;
@@ -128,6 +145,10 @@ async function openLiving(opts = {}) {
       $$("[data-track]", m).forEach((b) => b.onclick = () => livingTrack(m, pid, rows[+b.dataset.track]));
       go.textContent = tr("Ще варіант");
       if (opts.auto) await livingTrack(m, pid, r);
+      if (opts.save) {
+        const x = await api.post("/api/song/reveal", { name: base(r), open: false }).catch((e) => ({ error: e.message }));
+        toast(x.error || `${tr("Пісня готова й збережена")}: ${x.path}`, !!x.error);
+      }
     } catch (e) { toast(e.message, true); }
     jid = null;
     m.style.backdropFilter = "";
@@ -137,10 +158,20 @@ async function openLiving(opts = {}) {
   };
   if (opts.auto && o.ready) $("#lv-go", m).click();
 }
+async function homeAuto() {
+  const req = homeInstReq();
+  const plain = !String(req.prompt || "").trim() && !req.preset && !(req.genres || []).length;
+  LIVING.force = true;
+  try {
+    return await homeRunArrange({ ...(plain ? { surprise: true, prompt: "", preset: null, seconds: (UIP.hmInst || {}).dur || 120, sound: "best", taste: true, history: true } : req), quality: "ultimate", variants: 1 });
+  } finally {
+    LIVING.force = false;
+  }
+}
 async function livingAuto() {
-  if (!UIP.livingAuto || !S.pid || livingTracks().length) return;
+  if (!UIP.livingAuto && !LIVING.force || !S.pid || livingTracks().length) return;
   const o = await api.get("/api/song/options").catch(() => ({ ready: false }));
-  if (o.ready) return openLiving({ auto: true });
+  if (o.ready) return openLiving({ auto: true, save: !!LIVING.force });
   toast(tr("Живе звучання пропущено: модуль «Створення пісень» ще не встановлено."), true);
 }
 function livingInstallBind(m, o, next) {

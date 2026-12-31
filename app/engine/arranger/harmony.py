@@ -11,7 +11,7 @@ from .profiles import PROG
 
 LOOPS, LOOPS_COLOUR = 0.8, 0.45
 WRITTEN, WRITTEN_OWN = 0.9, 0.35
-SOULFUL = ("hiphop", "boombap")
+SOULFUL = ("hiphop", "boombap", "hiphop_old")
 SECTION_PROG = {"intro": 0, "verse": 0, "prechorus": 2, "build": 2, "chorus": 1, "postchorus": 1, "drop": 1, "breakdown": 2, "bridge": 3, "outro": 0}
 
 

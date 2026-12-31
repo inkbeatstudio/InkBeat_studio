@@ -88,7 +88,7 @@ def plan_from_spec(spec: dict, work_dir: Path, sr: int = SR) -> tuple[dict, list
             if kit not in PLAIN_KITS:
                 notes, extra = _drum_voices(kit, notes)
         tracks.append({"id": t["id"], "name": t["name"], "inst": inst, "vol": t["mix"]["vol"], "pan": t["mix"]["pan"], "mute": False, "solo": False, "mode": "midi",
-                       "sends": {k: v for k, v in t["sends"].items() if v > -59}, "auto": t.get("automation") or {}, "fx": _fx(t["fx"], ids), "notes": notes, **extra})
+                       "sends": {k: v for k, v in t["sends"].items() if v > -59}, "auto": t.get("automation") or {}, "fx": _fx(t["fx"], {**ids, **{x["role"]: x["id"] for x in spec["tracks"] if t.get("turn") is not None and x.get("turn") == t["turn"]}}), "notes": notes, **extra})
     buses = [{"id": b["id"], "vol": b.get("vol", 0), "pan": b.get("pan", 0), "mute": bool(b.get("mute")), "fx": _fx(b["fx"], ids)} for b in spec.get("buses") or []]
     plan = {"format": "inkbeat-render-plan", "version": 1, "sr": sr, "period": period, "bpm": K.app_bpm(spec), "bpb": spec["meter"]["numerator"], "from": 0,
             "end": spec["total_ticks"] / ppq, "tail": 1.0, "tonic": spec["key"]["tonic"], "mode": spec["key"]["mode"], "project_dir": str(work_dir),

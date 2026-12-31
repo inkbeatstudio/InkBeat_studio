@@ -2240,7 +2240,18 @@ def project_living(pid):
     src = P.workspace() / "_generated" / "_src" / v
     if not v or not src.exists():
         return jsonify({"error": "Звук пісні не отримано. Спробуйте ще раз."}), 400
-    args = dict(LV.request(data, dict(data.get("meta") or {})), title=str(data.get("title") or "Живе звучання"), src=str(src))
+    beds = {}
+    for name, x in (data.get("beds") or {}).items() if isinstance(data.get("beds"), dict) else []:
+        p = P.workspace() / "_generated" / "_src" / Path(str(x)).name
+        if name in ("whole", "music", "rhythm", "notes") and p.is_file():
+            beds[name] = str(p)
+    if data.get("beds") and not {b for g in [str(data.get("genre") or "")] + list((data.get("meta") or {}).get("fusion") or []) for b in LV.BEDS[LV.mode(g, data.get("rhythm"))]} <= set(beds) | {"whole"}:
+        return jsonify({"error": "Звук пісні не отримано. Спробуйте ще раз."}), 400
+    args = dict(LV.request(data, dict(data.get("meta") or {})), title=str(data.get("title") or "Живе звучання"), src=str(src), beds=beds)
+    if not beds:
+        args["mode"] = "full"
+        for t in args.get("turns") or []:
+            t["mode"] = "full"
     folder = P.workspace() / "_generated"
 
     def run(progress):
@@ -2251,6 +2262,14 @@ def project_living(pid):
         return dict(rows[0], takes=rows)
 
     return _bg(run)
+
+
+@app.get("/api/living/needs")
+def living_needs():
+    from .engine import living as LV
+
+    genres = [g for g in str(request.args.get("genres") or "").split(",") if g][:3] or [""]
+    return jsonify({"beds": LV.needs(genres, request.args.get("rhythm"))})
 
 
 @app.post("/api/project/<pid>/living/track")
@@ -2597,7 +2616,7 @@ def arrange_generate():
                 k = cand or AR.engine.CANDIDATES.get(str(req.get("quality") or "studio"), 4)
                 progress(base + 0.02 / n, pre + (f"Складаю й порівнюю {k} варіанти композиції…" if k > 1 else "Складаю форму, гармонію й партії…"))
                 spec = AR.generate_best(r, pool + sigs, cand, progress=lambda f, m, b=base, p=pre: progress(b + (0.02 + 0.12 * f) / n, p + m))
-                if module is not None:
+                if module is not None and spec.get("fusion_way") != "turns":
                     from .engine.arranger import cowrite as CW
 
                     say = lambda f, b=base, p=pre: progress(b + (0.02 + 0.13 * f) / n, p + "Модуль пише мелодію й бас, програма розставляє партії…")

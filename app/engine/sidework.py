@@ -798,6 +798,31 @@ def ear(a: dict) -> dict:
     return {"scores": out}
 
 
+def styles(a: dict) -> dict:
+    import numpy as np
+    import torch
+    from transformers import ASTFeatureExtractor, ASTForAudioClassification
+
+    net = ASTForAudioClassification.from_pretrained(a["model"]).eval()
+    prep = ASTFeatureExtractor.from_pretrained(a["model"])
+    ids = {v: int(k) for k, v in net.config.id2label.items()}
+    want = [x for x in a.get("labels") or [] if x in ids]
+    size = 163840
+    files = a.get("files") or []
+    out = {}
+    for i, name in enumerate(files):
+        y = _load_audio(name, 16000, mono=True)[0]
+        parts = [y[k:k + size] for k in range(0, max(1, y.size - size // 2), size)][:12] or [y]
+        rows = []
+        for p in parts:
+            with torch.inference_mode():
+                rows.append(torch.sigmoid(net(**prep(p, sampling_rate=16000, return_tensors="pt")).logits)[0].numpy())
+        v = np.mean(rows, 0)
+        out[name] = {x: round(float(v[ids[x]]), 4) for x in want}
+        say((i + 1) / max(1, len(files)))
+    return {"scores": out}
+
+
 def clap_text(a: dict) -> dict:
     torch, model, proc = _clap(a)
     texts = [str(t) for t in a.get("texts") or []]
@@ -880,7 +905,7 @@ def probe(a: dict) -> dict:
     return {"modules": out}
 
 
-TASKS = {"probe": probe, "fetch": fetch, "song": song, "plan": plan, "clap_index": clap_index, "ear": ear, "clap_text": clap_text, "clap_tags": clap_tags, "accomp": accomp}
+TASKS = {"probe": probe, "fetch": fetch, "song": song, "plan": plan, "clap_index": clap_index, "ear": ear, "styles": styles, "clap_text": clap_text, "clap_tags": clap_tags, "accomp": accomp}
 
 
 def main():

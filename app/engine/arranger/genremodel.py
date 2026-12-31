@@ -21,6 +21,11 @@ BASS = {"pop": "pop", "rock8": "rock", "eighths_drive": "rock", "rnb": "soul", "
 STRUM = {"strum": ("folk", "rock"), "gtr_arp": ("folk", "bossa"), "guitar_latin": ("bossa",)}
 SHARE = {"form": 0.6, "prog": 0.62, "bass": 0.7, "strum": 0.75}
 COLOUR = {"lofi", "chillout", "boombap", "hiphop", "rnb", "liquid", "deephouse"}
+from .profiles import adopt as _adopt
+
+for _t in (FORM, PROG, MEL):
+    _adopt(_t)
+COLOUR = _adopt(COLOUR)
 MINOR_ONLY = {"hardrock", "metal", "emorap"}
 SPLIT_BASS = {"pop", "disco", "rnb", "ballad", "latin", "rock8", "boombap", "afro"}
 ENERGY = {"intro": 0.32, "verse": 0.52, "prechorus": 0.67, "chorus": 0.93, "postchorus": 0.86, "build": 0.66, "drop": 0.97, "breakdown": 0.38, "bridge": 0.55, "outro": 0.3}

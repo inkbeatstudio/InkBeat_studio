@@ -86,6 +86,13 @@ CATALOG = {
         "env": ["huggingface_hub>=0.23", "safetensors>=0.5"], "bare": ["audiobox-aesthetics==0.0.4"],
         "fetch": {"repo": "facebook/audiobox-aesthetics", "patterns": ["config.json", "model.safetensors"]}, "check": "model.safetensors", "probe": ["audiobox_aesthetics.model.aes"],
     },
+    "ear_style": {
+        "title": "Слухач: розпізнавання жанру",
+        "about": "Перевіряє на слух, чи схожа композиція на свій жанр, і допомагає автопродюсеру виправити те, що збиває зі стилю. Працює на процесорі разом із модулем «Слухач: вибір найкращого».",
+        "url": "", "file": "ib_ear_style", "size": 0, "approx": 347000000,
+        "env": ["transformers>=4.40,<4.58", "huggingface_hub>=0.23", "safetensors>=0.4"],
+        "fetch": {"repo": "MIT/ast-finetuned-audioset-10-10-0.4593", "patterns": ["config.json", "preprocessor_config.json", "model.safetensors"]}, "check": "model.safetensors", "probe": ["transformers"],
+    },
     "accomp": {
         "title": "Акомпанемент до мелодії",
         "about": "Дописує супровід до вашої мелодії: бас, акорди, контрмелодії — у стилі та ритмі пісні. Меню «Інструменти» → «Акомпанемент до мелодії».",
@@ -654,7 +661,7 @@ def apply(key: str, y, sr: int, progress=None, overlap: float | None = None):
     return out[0]
 
 
-ORDER = ["pitch", "beats", "drums", "lyrics", "lyrics_pro", "piano", "vocal", "allinst", "denoise", "dereverb", "ear", "clap", "accomp", "coauthor", "song", "song_plan", "song_plan_17", "song_plan_4b", "voice"]
+ORDER = ["pitch", "beats", "drums", "lyrics", "lyrics_pro", "piano", "vocal", "allinst", "denoise", "dereverb", "ear", "ear_style", "clap", "accomp", "coauthor", "song", "song_plan", "song_plan_17", "song_plan_4b", "voice"]
 
 
 def auto_list() -> list[str]:

@@ -212,6 +212,16 @@ def fold(g: dict, natural: tuple, bpm: float) -> dict:
     return dict(g, pats=out)
 
 
+def split(spec: dict) -> dict:
+    if spec.get("fusion_way") != "turns" or not spec.get("fusion") or spec["meter"]["numerator"] != 4 or spec["meter"].get("denominator") != 4:
+        return {}
+    ids = [spec["genre"]] + list(spec["fusion"])
+    out: dict = {}
+    for s in spec["sections"]:
+        out.setdefault(owner(s["kind"], ids), []).append((s["start_tick"], s["end_tick"]))
+    return {g: out[g] for g in ids if g in out} if len(out) > 1 else {}
+
+
 def turns(spec: dict, prof: dict, make) -> dict:
     if spec.get("fusion_way") != "turns" or not spec.get("fusion"):
         return {}
@@ -220,7 +230,7 @@ def turns(spec: dict, prof: dict, make) -> dict:
     for pid in ids:
         own = MD.profile(pid, spec.get("mood"))
         cur = dict(prof)
-        for k in ("drums", "bass", "lead", "chords", "riff", "chop", "swing"):
+        for k in ("drums", "bass", "lead", "chords", "riff", "chop", "swing", "arp", "pad", "counter", "inst", "alts", "arch"):
             if k in own:
                 cur[k] = own[k]
             else:

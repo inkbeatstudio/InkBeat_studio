@@ -158,10 +158,10 @@ ARCH = {
                     inst={"drums": kit("electro", "dnb", 24), "perc": kit("electro", None, 24), "bass": syn("Вобл-бас"), "chords": syn("Суперсо-пад"), "pad": syn("Ембієнт"),
                           "arp": syn("Фьюче-плак"), "lead": syn("Суперсо-лід"), "counter": syn("Скляний пад"), "fx": syn("Райзер (шум)")}),
     "rock": dict(bpm=(120, 140), modes=("major", "minor"), keys=["E minor", "D major", "A major", "B minor"], swing=0.0, form="song", hr=1,
-                 prog={"minor": "rock_minor", "major": "rock_major"}, drums="rock", bass="rock8", chords="power", pad="hold", arp="none", lead="rock", counter="gtr_lead",
+                 prog={"minor": "rock_minor", "major": "rock_major"}, drums="rock", bass="rock8", chords="power", pad="hold", arp="twin", lead="rock", counter="gtr_lead",
                  inst={"drums": gmkit(16, "Power"), "perc": gmkit(16, "Power"), "bass": gm(34, 0, "Pick Bass"), "chords": gm(30, 0, "Distortion Guitar"), "pad": gm(48, 0, "Fast Strings"),
-                       "arp": gm(27, 0, "Clean Guitar"), "lead": gm(29, 0, "Overdrive Guitar"), "counter": gm(27, 0, "Clean Guitar"), "fx": syn("Удар (імпакт)")},
-                 alts={"pad": [gm(48, 0, "Fast Strings"), syn("Орган"), syn("Теплий пад")], "counter": [gm(27, 0, "Clean Guitar"), syn("Орган"), gm(49, 0, "Slow Strings")]}),
+                       "arp": gm(30, 0, "Distortion Guitar"), "lead": gm(30, 0, "Distortion Guitar"), "counter": gm(27, 0, "Clean Guitar"), "fx": syn("Удар (імпакт)")},
+                 alts={"pad": [gm(48, 0, "Fast Strings"), gm(49, 0, "Slow Strings")], "counter": [gm(27, 0, "Clean Guitar"), gm(29, 0, "Overdrive Guitar")], "lead": [gm(30, 0, "Distortion Guitar"), gm(29, 0, "Overdrive Guitar")]}),
     "rnb": dict(bpm=(70, 86), modes=("minor", "major"), keys=["Eb major", "F minor", "Bb major"], swing=0.12, form="chill", hr=1,
                 prog={"minor": "jazzy_minor", "major": "jazzy"}, drums="rnb", bass="rnb", chords="rhodes", pad="hold", arp="none", lead="soul", counter="pad_top",
                 inst={"drums": kit("808", "rnb", 25), "perc": kit("808", None, 25), "bass": syn("808"), "chords": gm(4, 0, "Tine Electric Piano"), "pad": syn("Теплий пад"),
@@ -225,7 +225,7 @@ PROFILES = {
     "poprock": P("rock", "Поп-рок гімн"),
     "rock": P("rock", "Рок", bpm=(118, 136), keys=["E minor", "A minor", "D major", "G major"]),
     "hardrock": P("rock", "Хард-рок", bpm=(104, 126), modes=("minor",), keys=["E minor", "A minor", "D minor"], drums="hardrock",
-                  inst={"chords": gm(30, 0, "Distortion Guitar"), "lead": gm(29, 0, "Overdrive Guitar"), "counter": gm(30, 0, "Distortion Guitar"), "pad": syn("Орган")}),
+                  inst={"chords": gm(30, 0, "Distortion Guitar"), "lead": gm(29, 0, "Overdrive Guitar"), "counter": gm(30, 0, "Distortion Guitar")}),
     "indierock": P("rock", "Інді-рок", bpm=(120, 138), keys=["D major", "A major", "B minor", "F# minor"], drums="indierock", chords="strum",
                    inst={"chords": gm(27, 0, "Clean Guitar"), "lead": gm(27, 0, "Clean Guitar"), "arp": gm(27, 0, "Clean Guitar"), "counter": gm(29, 0, "Overdrive Guitar"),
                          "pad": syn("Теплий пад")}),
@@ -267,6 +267,14 @@ PROFILES = {
                 inst={"chords": gm(0, 0, "Grand Piano"), "bass": gm(33, 0, "Finger Bass"), "drums": kit("808", "boombap", 25), "lead": gm(65, 0, "Alto Sax"), "counter": gm(49, 0, "Slow Strings"), "pad": syn("Хор (ааа)")},
                 alts={"drums": [kit("808", "boombap", 25), kit("808", "boombap", 25), kit("808", "rnb", 25)], "bass": [gm(33, 0, "Finger Bass"), gm(32, 0, "Acoustic Bass"), se1("round"), syn("808")],
                       "pad": [syn("Хор (ааа)"), gm(49, 0, "Slow Strings"), syn("Лоу-фай пад")]}),
+    "hiphop_old": P("trap", "Хіп-хоп: стара школа", bpm=(90, 104), modes=("minor", "minor", "major"), keys=["A minor", "C minor", "D minor", "E minor", "G minor", "F major", "Bb major"], drums="oldschool", bass="boombap",
+                    swing=0.12, chords="rhodes", lead="soul", chop=True, prog={"minor": "jazzy_minor", "major": "jazzy"},
+                    inst={"chords": gm(4, 0, "Tine Electric Piano"), "bass": gm(33, 0, "Finger Bass"), "drums": kit("808", "boombap", 25), "lead": gm(73, 0, "Flute"), "counter": gm(49, 0, "Slow Strings"), "pad": gm(49, 0, "Slow Strings")},
+                    alts={"bass": [gm(33, 0, "Finger Bass"), gm(32, 0, "Acoustic Bass"), gm(33, 0, "Finger Bass")], "pad": [gm(49, 0, "Slow Strings"), syn("Лоу-фай пад")]}),
+    "hiphop_new": P("trap", "Хіп-хоп: нова школа", bpm=(140, 160), keys=["C minor", "C# minor", "F minor", "F# minor", "G minor", "A minor"], drums="newschool", bass="808", chords="bells_sparse", lead="trap",
+                    prog={"minor": "sad_minor", "major": "sad_minor"},
+                    inst={"chords": syn("Полісинт 80-х"), "bass": syn("Дисторшн 808"), "drums": kit("trap", "trap", 25), "lead": syn("Синк-лід"), "counter": syn("Дзвіночок (FM)"), "pad": syn("Ембієнт")},
+                    alts={"bass": [syn("Дисторшн 808"), syn("808 з глайдом"), syn("Ковзний 808")], "pad": [syn("Ембієнт"), syn("Скляний пад")]}),
     "emorap": P("trap", "Емо-реп", keys=["E minor", "B minor"], chords="gtr_arp", inst={"chords": gm(25, 0, "Steel Guitar"), "lead": gm(27, 0, "Clean Guitar")}),
     "dnb": P("dnb", "Драм-енд-бейс"),
     "liquid": P("dnb", "Ліквід DnB", keys=["Eb major", "F minor", "Bb major"], modes=("major", "minor"), prog={"minor": "jazzy_minor", "major": "house_major"}, bass="sub_roll",
@@ -276,6 +284,12 @@ PROFILES = {
     "melodic_bass": P("dubstep", "Мелодик бас", inst={"bass": syn("Reese")}, bass="reese_half"),
     "future_bass": P("dubstep", "Фьюче бас", bpm=(140, 160), keys=["C major", "A minor"], modes=("major", "minor"), prog={"minor": "edm_minor", "major": "pop_major"}, chords="futurebass",
                      inst={"bass": syn("Саб-бас"), "chords": syn("Суперсо-пад")}, bass="sub_half"),
+    "dnb_rave": P("dnb", "Драм-енд-бейс: драйв", bpm=(174, 176), keys=["F minor", "E minor", "G minor", "A minor"], drums="rave", bass="neuro", chords="stab_offbeat", lead="anthem",
+                  inst={"bass": syn("Вобл-бас"), "chords": syn("Рейв-стаб"), "lead": syn("Гувер")}, alts={"bass": [syn("Вобл-бас"), syn("Reese"), syn("Дисторшн 808")]}),
+    "dnb_trap": P("dnb", "Трап + драм-енд-бейс", bpm=(170, 174), keys=["F minor", "C minor", "G minor", "A minor"], drums="trapdnb", bass="808", prog={"minor": "trap_minor", "major": "trap_minor"}, chords="bells_sparse", lead="trap",
+                  inst={"bass": syn("Дисторшн 808"), "chords": gm(0, 0, "Grand Piano"), "lead": syn("Синк-лід"), "pad": syn("Темний пад")}, alts={"bass": [syn("Дисторшн 808"), syn("808 з глайдом")]}),
+    "drumstep": P("dnb", "Драмстеп: DnB + дабстеп", bpm=(170, 175), keys=["F minor", "E minor", "F# minor", "G minor"], drums="drumstep", bass="wobble", chords="supersaw", lead="hook",
+                  inst={"bass": syn("Вобл-бас"), "chords": syn("Суперсо-пад")}, alts={"bass": [syn("Вобл-бас"), syn("Reese")]}),
     "breakbeat": P("dnb", "Брейкбіт", bpm=(128, 136), drums="breaks", bass="acid", inst={"bass": syn("Ейсід (303)")}),
     "lofi": P("lofi", "Лоу-фай хіп-хоп"),
     "chillout": P("lofi", "Чілаут", bpm=(90, 105), keys=["C major", "G major"], drums="chill", swing=0.0, inst={"chords": gm(24, 0, "Nylon Guitar"), "lead": gm(73, 0, "Flute"),
@@ -292,10 +306,25 @@ PRESET_MAP = {
     "Транс": "trance", "Фестивальний EDM": "edm", "Діп-хаус": "deephouse", "UK garage": "ukgarage", "Кальянний реп": "lounge_rap", "Трап": "trap",
     "Дрилл": "drill", "Фонк": "phonk", "Бум-бек": "boombap", "Хіп-хоп": "hiphop", "Емо-реп": "emorap", "Драм-енд-бейс": "dnb", "Ліквід DnB": "liquid", "Нейрофанк": "neuro",
     "Дабстеп": "dubstep", "Мелодик бас": "melodic_bass", "Фьюче бас": "future_bass", "Брейкбіт": "breakbeat", "Лоу-фай хіп-хоп": "lofi", "Чілаут": "chillout",
-    "Кіно і трейлер": "cinematic",
+    "Кіно і трейлер": "cinematic", "Хіп-хоп: стара школа": "hiphop_old", "Хіп-хоп: нова школа": "hiphop_new", "Драм-енд-бейс: драйв": "dnb_rave", "Трап + драм-енд-бейс": "dnb_trap", "Драмстеп: DnB + дабстеп": "drumstep",
 }
+KIN = {"hiphop_old": "boombap", "hiphop_new": "trap", "dnb_rave": "dnb", "dnb_trap": "dnb", "drumstep": "dubstep"}
+
+
+def adopt(table):
+    if isinstance(table, dict):
+        for new, old in KIN.items():
+            if old in table:
+                table.setdefault(new, table[old])
+        return table
+    return type(table)(list(table) + [new for new, old in KIN.items() if old in table and new not in table])
+
 
 KEYWORDS = [
+    (("стара школа", "старої школи", "старій школі", "стару школу", "олдскул", "old school", "oldschool", "old-school"), "hiphop_old"),
+    (("нова школа", "нової школи", "новій школі", "нову школу", "ньюскул", "new school", "newschool", "new-school", "плаг", "plugg", "rage beat", "рейдж"), "hiphop_new"),
+    (("драмстеп", "drumstep"), "drumstep"), (("трап-днб", "трап днб", "trap dnb", "trapstep dnb"), "dnb_trap"),
+    (("енергійний драм", "енергійний днб", "jump up", "jump-up", "рейв", "rave", "джангл", "jungle", "amen"), "dnb_rave"),
     (("лоу-фай", "лофай", "lo-fi", "lofi"), "lofi"), (("український реп", "українського репу", "ukrainian rap", "ukrainian hip"), "ua_rap"),
     (("поп-реп", "поп реп", "попреп", "pop rap", "pop-rap", "мелодійний реп", "ліричний реп", "сумний реп", "kavabanga", "кавабанга"), "ua_poprap"),
     (("поп-хаус", "поп хаус", "pop house", "pop-house", "сумний хаус", "меланхолійний хаус", "ліричний хаус"), "ua_pophouse"),
@@ -304,7 +333,7 @@ KEYWORDS = [
     (("нейрофанк", "neurofunk", "neuro"), "neuro"), (("ліквід", "liquid"), "liquid"), (("драм-енд-бейс", "драм енд бейс", "драм-н-бейс", "drum and bass", "drum & bass", "dnb", "днб"), "dnb"),
     (("дабстеп", "dubstep"), "dubstep"), (("фьюче", "future bass"), "future_bass"), (("мелодик бас", "melodic bass"), "melodic_bass"), (("брейкбіт", "breakbeat", "breaks"), "breakbeat"),
     (("дрилл", "дріл", "drill"), "drill"), (("фонк", "phonk"), "phonk"), (("кальян",), "lounge_rap"), (("емо", "emo rap"), "emorap"), (("бум-бек", "бумбек", "boom bap", "boombap"), "boombap"),
-    (("трап", "trap"), "trap"), (("хіп-хоп", "хіп хоп", "хіпхоп", "хип-хоп", "хип хоп", "hip hop", "hip-hop", "hiphop", "олдскул", "old school"), "hiphop"), (("реп", "rap"), "ua_rap"), (("тек-хаус", "tech house", "techhouse"), "techhouse"),
+    (("трап", "trap"), "trap"), (("хіп-хоп", "хіп хоп", "хіпхоп", "хип-хоп", "хип хоп", "hip hop", "hip-hop", "hiphop"), "hiphop"), (("реп", "rap"), "ua_rap"), (("тек-хаус", "tech house", "techhouse"), "techhouse"),
     (("мелодик техно", "melodic techno"), "melodic_techno"), (("техно", "techno"), "techno"), (("афро-хаус", "afro house"), "afrohouse"), (("діп", "deep house"), "deephouse"),
     (("гараж", "garage", "2-step"), "ukgarage"), (("хаус", "house"), "house"), (("транс", "trance"), "trance"), (("edm", "фестиваль", "big room"), "edm"),
     (("синтвейв", "synthwave", "retrowave", "80-х", "80s"), "synthwave"), (("реггетон", "регетон", "reggaeton", "латин"), "reggaeton"), (("афро", "afrobeat"), "afrobeats"),
@@ -366,13 +395,15 @@ LEADS = {
     "indie_folk": [FLUTE, VIOLIN, NYLON], "rnb": [FLUTE, JAZZ, SAX, VOX], "lofi": [JAZZ, SAX, FLUTE, PIANO, gm(11, 0, "Vibraphone")], "chillout": [FLUTE, SAX, NYLON],
     "trap": [FLUTE, VOX, syn("Трап-флейта"), PIANO, VIOLIN, syn("Касетний хор")], "ua_rap": [FLUTE, PIANO, VIOLIN, VOX, NYLON], "drill": [PIANO, VIOLIN, syn("Дрилл-стрінги"), VOX],
     "phonk": [syn("Фонк-лід"), syn("Фонк-ковбел"), VOX], "emorap": [CLEAN, VOX, FLUTE], "boombap": [gm(56, 0, "Trumpet"), SAX, FLUTE], "hiphop": [VOX, SAX, FLUTE, gm(56, 0, "Trumpet"), VIOLIN], "lounge_rap": [FLUTE, syn("Дудук (синт)"), NYLON],
+    "hiphop_old": [FLUTE, SAX, gm(56, 0, "Trumpet"), FLUTE], "hiphop_new": [SYNC, VOX, syn("Дзвіночок (FM)"), SAW, syn("Синтвейв-лід")],
+    "dnb_rave": [syn("Гувер"), SYNC, syn("Ейсід-лід"), VOX], "dnb_trap": [SYNC, VOX, syn("Дзвіночок (FM)")], "drumstep": [SAW, SYNC, VOX],
     "house": [VOX, SYNC, SAW], "techhouse": [SYNC, VOX], "ukgarage": [VOX, SYNC, syn("Хаус-орган")], "deephouse": [FLUTE, SAX, VOX], "afrohouse": [gm(75, 0, "Pan Flute"), VOX, SAX, gm(108, 0, "Kalimba")],
     "edm": [SYNC, SAW, VOX], "future_bass": [SAW, VOX], "melodic_bass": [SAW, VOX], "dnb": [SAW, VOX, SYNC], "liquid": [FLUTE, VOX, VIOLIN], "synthwave": [syn("Синтвейв-лід"), syn("Гувер"), SAX],
     "reggaeton": [FLUTE, VOX, CLEAN, gm(56, 0, "Trumpet")], "afrobeats": [FLUTE, SAX, CLEAN, gm(12, 0, "Marimba")],
 }
 BRIGHT = {"engine": "synth", "preset": "Суперсо-лід", "pack": ["obx", "heverlybills"]}
 CHOPS = {"engine": "synth", "preset": "Вокальний синт", "pack": ["fxkit", "chop"]}
-SUNG = ("ua_pophouse", "ua_slap", "house", "deephouse", "dance_pop", "future_bass", "edm", "kpop", "techhouse", "ukgarage", "trap", "drill", "phonk", "emorap", "ua_poprap", "ua_rap", "afrohouse", "hiphop")
+SUNG = ("ua_pophouse", "ua_slap", "house", "deephouse", "dance_pop", "future_bass", "edm", "kpop", "techhouse", "ukgarage", "trap", "drill", "phonk", "emorap", "ua_poprap", "ua_rap", "afrohouse", "hiphop", "hiphop_new", "dnb_trap")
 for _g, _v in LEADS.items():
     LEADS[_g] = [(CHOPS if _g in SUNG else BRIGHT) if a is VOX else a for a in _v if a.get("preset") != "Трап-флейта"]
 for _g, _v in LEADS.items():
@@ -407,6 +438,8 @@ RIFF_KEYS = {
     "lounge_rap": [NYLON, PIANO, CLEAN],
     "ua_rap": [PIANO, NYLON, CLEAN, gm(4, 0, "Tine Electric Piano")],
     "boombap": [PIANO, gm(4, 0, "Tine Electric Piano"), JAZZ],
+    "hiphop_old": [PIANO, JAZZ, gm(4, 0, "Tine Electric Piano"), PIANO],
+    "hiphop_new": [syn("Плак"), syn("Теплі клавіші"), syn("Плак"), PIANO],
     "hiphop": [PIANO, gm(4, 0, "Tine Electric Piano"), NYLON, gm(48, 0, "Fast Strings"), PIANO, JAZZ],
 }
 for _g, _v in RIFF_KEYS.items():

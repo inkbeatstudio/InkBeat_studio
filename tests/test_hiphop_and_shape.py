@@ -9,7 +9,7 @@ from app.engine.arranger import beatriff as BR, chops as CH, engine as E, mixpla
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.parametrize("text", ["хіп-хоп", "Хіп хоп про місто", "hip hop", "hip-hop beat", "hiphop", "олдскул біт"])
+@pytest.mark.parametrize("text", ["хіп-хоп", "Хіп хоп про місто", "hip hop", "hip-hop beat", "hiphop"])
 def test_hip_hop_is_a_genre_of_its_own(text):
     assert PR.match(text) == "hiphop"
 
