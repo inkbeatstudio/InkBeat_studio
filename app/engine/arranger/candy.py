@@ -43,18 +43,18 @@ def section(C, s: dict, nxt: dict | None, prev: dict | None, prof: dict) -> list
             fits = [n for n in ((SWEEP, RISER2) if calm else (RISER4, RISER4, RISER2)) if tick(SECONDS[n]) <= 0.75 * (b - a)]
             if fits:
                 back(rng.choice(fits), 74 if calm else 92)
-        back(REVCYM, 88)
+        back(REVCYM, 124)
     elif nxt is not None and rich and rng.random() < 0.45:
-        back(REVCYM, 66)
+        back(REVCYM, 84)
     if big and (prev is None or prev["kind"] not in BIG):
-        out.append([a, tick(2.4), IMPACT, 70 if arch in SOFT else 96])
+        out.append([a, tick(2.4), IMPACT, 66 if arch in SOFT else 100])
         if arch in SUB and rich and rng.random() < 0.7:
             out.append([a, tick(1.8), SUBDROP, 84])
     if prev is not None and prev["kind"] in BIG and not big and rich and arch not in ("ballad", "folk"):
-        out.append([a, tick(2.8), DOWN, 58 if arch in SOFT else 76])
+        out.append([a, tick(2.8), DOWN, 50 if arch in SOFT else 84])
     bed = _bed(spec, prof) if rich else None
     if bed is not None and (bed == VINYL or arch == "lofi" or s["kind"] in ("intro", "breakdown", "bridge", "outro")):
-        out.append([a, b - a - 6, bed, 78])
+        out.append([a, b - a - 6, bed, 40 if arch in SOFT else 62])
     return out
 
 

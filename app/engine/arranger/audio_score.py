@@ -10,6 +10,7 @@ import numpy as np
 
 from . import contracts as K
 from . import soundprint as SP
+from . import stage as SG
 
 PRESETS_FILE = Path(__file__).with_name("ui_presets.json")
 PLAIN_KITS = {"808", "acoustic"}
@@ -353,13 +354,20 @@ def plan_balance(spec: dict, loud: dict, crest: float | None = None) -> dict:
             new[t["id"]] += d
             pred[t["id"]] += d
     drums = [pred[t["id"]] for t in tracks if t["role"] == "drums"]
+    kits = {t["id"] for t in spec["tracks"] if t["role"] == "fx" and SG.is_kit(t.get("instrument_ref"))}
+    tracks += [t for t in spec["tracks"] if t["id"] in kits and t not in tracks]
+    body = 10 * np.log10(sum(10 ** (v / 10) for k, v in pred.items() if k not in kits) or 10 ** (BAL_REF / 10))
+    for t in tracks:
+        if t["id"] in kits:
+            pred[t["id"]] = body + SG.level(str(spec.get("arch") or ""))
+            new[t["id"]] = pred[t["id"]] - SG.KIT_LOUD
     if drums:
         cap = max(drums) - BAL_PERC_GAP
         for t in tracks:
-            if t["role"] in ("perc", "fx") and pred[t["id"]] > cap:
+            if t["role"] in ("perc", "fx") and t["id"] not in kits and pred[t["id"]] > cap:
                 new[t["id"]] -= pred[t["id"]] - cap
                 pred[t["id"]] = cap
-    total = 10 * np.log10(sum(10 ** (v / 10) for v in pred.values())) if pred else BAL_MIX
+    total = 10 * np.log10(sum(10 ** (v / 10) for k, v in pred.items() if k not in kits) or 1e-9) if pred else BAL_MIX
     trim = min(6.0, max(-24.0, BAL_MIX - total))
     if crest is not None:
         trim = min(trim, BAL_PEAK - crest - total)

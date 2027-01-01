@@ -143,7 +143,7 @@ function postCreateBar() {
   el.innerHTML = `<b>${escapeHtml(tr("Готово"))}: <span data-notr>${escapeHtml(last.title || "")}</span></b>
     <button class="btn sm primary" data-pc="play">▶ ${escapeHtml(tr("Слухати"))}</button>
     <button class="btn sm ghost" data-pc="alt" data-hint="${escapeHtml(tr("Ще одна композиція з тими самими налаштуваннями. Ця лишиться в проєктах"))}">${escapeHtml(tr("Інший варіант"))}</button>
-    ${last.info && last.info.live ? "" : `<button class="btn sm" data-pc="living" data-hint="${escapeHtml(tr("Створити звук цієї пісні заново, наче її зіграли й записали в студії"))}">✨ ${escapeHtml(tr("Живе звучання"))}</button>`}
+    ${last.info && last.info.live ? "" : `<button class="btn sm" data-pc="living" data-hint="${escapeHtml(tr("Зіграти цей проєкт наживо й зберегти готовим файлом для платформ. У проєкті лишаються тільки ноти"))}">✨ ${escapeHtml(tr("Записати наживо"))}</button>`}
     ${producerSaid() ? `<button class="btn sm ghost" data-pc="prod" data-hint="${escapeHtml(tr("Що автопродюсер почув і які вказівки виконав"))}">🎧 ${escapeHtml(tr("Автопродюсер"))}</button>` : ""}
     ${typeof livingTracks === "function" && livingTracks().length ? `<button class="btn sm ghost" data-pc="lvsw" data-hint="${escapeHtml(tr("Перемкнути між нотами проєкту й живим звучанням, не зупиняючи музику"))}">${escapeHtml(tr(livingIsOn() ? "Ноти" : "Живе"))} ⇄</button>` : ""}
     <button class="btn sm ghost" data-pc="sing" data-hint="${escapeHtml(tr("Вставте текст, а програма заспіває його під цю музику окремою доріжкою"))}">${escapeHtml(tr("Заспівати мій текст"))}</button>

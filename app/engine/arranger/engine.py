@@ -21,6 +21,7 @@ from . import parts as PT
 from . import perform as PF
 from . import profiles as PR
 from . import prompt as PP
+from . import stage as SG
 from . import story as ST
 from . import soundprint as SP
 from . import theory as T
@@ -813,6 +814,7 @@ def generate(req: dict) -> dict:
     if ((req.get("reference") or {}).get("lines") or {}).get("lead"):
         spec["no_riff"] = True
     parts = compose(spec)
+    SG.polish(spec, parts, str(prof.get("drums") or ""))
     tracks = []
     owned = FU.split(spec)
     rows = []
@@ -846,7 +848,7 @@ def generate(req: dict) -> dict:
             tracks[-1]["spans"] = [list(x) for x in spans]
             tracks[-1]["turn"] = order
     spec["tracks"] = tracks
-    spec["role_targets"] = MP.targets(prof["arch"], _riffy(spec, prof))
+    spec["role_targets"] = {**MP.targets(prof["arch"], _riffy(spec, prof)), "fx": SG.level(prof["arch"])}
     if prof.get("arp") == "twin":
         spec["role_targets"]["arp"] = spec["role_targets"]["chords"]
     if isinstance(req.get("reference"), dict):

@@ -4544,6 +4544,44 @@ def vst_folders():
     return jsonify(VST.plugins())
 
 
+@app.get("/api/plugins/free")
+def plugins_free():
+    from .engine import plugstore as PS
+
+    return jsonify(PS.status())
+
+
+@app.post("/api/plugins/free/<key>/<act>")
+def plugins_free_act(key, act):
+    from .engine import plugstore as PS
+
+    if key not in PS.CATALOG or act not in ("install", "remove"):
+        abort(404)
+    if act == "remove":
+        try:
+            return jsonify(PS.remove(key))
+        except RuntimeError as e:
+            return jsonify({"error": str(e)}), 400
+    if not PS.supported():
+        return jsonify({"error": "Автоматичне встановлення плагінів працює лише у Windows."}), 400
+    return _job_thread(lambda prog: PS.install(key, prog))
+
+
+@app.get("/api/plugins/patches")
+def plugins_patches():
+    from .engine import plugstore as PS
+
+    return jsonify({"groups": PS.patches()})
+
+
+@app.post("/api/plugins/sample")
+def plugins_sample():
+    from .engine import plugstore as PS
+
+    j = request.get_json(force=True, silent=True) or {}
+    return _job_thread(lambda prog: PS.sample(str(j.get("path") or ""), j.get("name"), j.get("state"), PS.safe_title(j.get("title")), j.get("patch"), prog))
+
+
 @app.post("/api/vst/edit")
 def vst_edit():
     from .engine import vst as VST

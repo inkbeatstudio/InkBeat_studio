@@ -22,6 +22,12 @@ notices to be distributed together with the program.
    program: InkBeat starts it in its own process (app/engine/vstbridge.py) for
    VST/AU plugin hosting and high-quality time stretching and exchanges audio data
    with it through files and pipes. https://github.com/spotify/pedalboard
+   Surge XT (Surge Synth Team, GPL-3.0, https://github.com/surge-synthesizer/surge) and
+   Dragonfly Reverb (Michael Willis, Rob vd Berg, GPL-3.0,
+   https://github.com/michaelwillis/dragonfly-reverb) — VST3 plugins that the program
+   downloads unmodified from the authors' official release pages to the user's computer
+   and runs only inside that separate process; InkBeat does not redistribute them. Their
+   source code and licence texts are available at the addresses above.
    On Linux the window toolkit (Qt bindings pulled in by pywebview[qt]) is installed
    from PyPI under its own licence.
 

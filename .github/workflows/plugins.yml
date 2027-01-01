@@ -1,0 +1,29 @@
+name: Безкоштовні плагіни
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - app/engine/plugstore.py
+      - app/engine/vst.py
+      - app/engine/vstbridge.py
+      - tools/plugin_check.py
+      - .github/workflows/plugins.yml
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy scipy soundfile librosa pedalboard mido
+      - run: python tools/plugin_check.py

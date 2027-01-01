@@ -6,7 +6,8 @@ from pathlib import Path
 from . import arc as AC
 from .arranger import fusion as FU
 
-LEVELS = {"soft": -0.14, "live": 0.0, "free": 0.13}
+LEVELS = {"soft": -0.14, "live": 0.0, "free": 0.13, "record": 0.0}
+RECORD = 0.75
 BASE = 0.5
 FORCE = {0.45: ("rock", "poprock", "hardrock", "indierock", "poppunk", "metal", "dnb", "dnb_rave", "dnb_trap", "drumstep", "liquid", "neuro", "breakbeat"), 0.42: ("cinematic",),
          0.55: ("ua_pop", "dance_pop", "trap", "drill", "hiphop", "rnb", "hiphop_old", "hiphop_new", "house", "techhouse", "deephouse", "ua_pophouse", "ua_slap", "techno", "melodic_techno", "future_bass", "melodic_bass", "dubstep", "emorap", "ua_poprap")}
@@ -65,6 +66,12 @@ STYLE = {
     "reggaeton": "reggaeton instrumental, dembow drums, latin guitar, deep bass", "afrobeats": "afrobeats instrumental, percussive groove, clean guitar, warm bass",
 }
 MOOD = {"dark": "dark moody atmosphere", "low": "deep warm low register", "bright": "bright uplifting mood"}
+TAGS = {"prechorus": "pre-chorus", "postchorus": "chorus"}
+PLAYED = "live session musicians, natural human performance, drum fills and risers into the chorus, rich depth and space"
+HEAVY = "loud raw live band, heavy distorted electric guitars up front, crashing cymbals, pounding acoustic drum kit, drum fills into the chorus"
+CLUB = "massive club sound system mix, hard hitting drums, aggressive bass, tension risers and snare rolls into the drop"
+BANDS = {HEAVY: ("rock", "poprock", "hardrock", "indierock", "poppunk", "metal"),
+         CLUB: ("dnb", "dnb_rave", "dnb_trap", "drumstep", "neuro", "dubstep", "melodic_bass", "techno", "techhouse", "trance", "edm", "breakbeat", "future_bass")}
 ROOTS = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
 
 
@@ -73,11 +80,17 @@ def prompt(genre, mood: str | None = None, extra: str = "", solo: str = "") -> s
     return ", ".join(p for p in parts if p)
 
 
+def played(genre) -> str:
+    return next((text for text, gs in BANDS.items() if any(g in gs for g in _ids(genre)[:1])), PLAYED)
+
+
 def _ids(genre) -> list:
     return [g for g in (genre if isinstance(genre, (list, tuple)) else [genre]) if g]
 
 
 def force(genre, level: str, melody: str = "mine") -> float:
+    if level == "record":
+        return RECORD
     ids = _ids(genre) or [""]
     base = sum(next((v for v, gs in FORCE.items() if g in gs), BASE) for g in ids) / len(ids)
     top = min(CALM.get(g, CEILING) for g in ids) + max(0.0, LEVELS[level]) if melody != "mine" else CEILING
@@ -338,7 +351,7 @@ def braid(make, turns: list, beat: float):
 
 
 def lost(r: dict, level: str, melody: str = "mine") -> bool:
-    slack = (0.12 if level == "free" else 0.0) + (0.0 if melody == "mine" else 0.12)
+    slack = (0.12 if level in ("free", "record") else 0.0) + (0.0 if melody == "mine" else 0.12)
     return r["rhythm"] < RHYTHM - slack or r["harmony"] < HARMONY - slack
 
 
@@ -473,6 +486,10 @@ def request(data: dict, meta: dict) -> dict:
         out["denoise"] = sum(t["denoise"] for t in turns) / len(turns)
     elif way == "hybrid":
         out["prompt"] = tune_prompt(ids[-1], spec.get("mood"), data.get("extra"), solo)
+    if level == "record":
+        out["prompt"] = f"{played(genre)}, {out['prompt']}"
+        if not turns:
+            out["form"] = [TAGS.get(str(s.get("kind")), str(s.get("kind") or "verse")) for s in spec.get("sections") or [] if isinstance(s, dict)]
     return dict(out, mode=way, **more)
 
 

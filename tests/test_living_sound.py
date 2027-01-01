@@ -258,3 +258,23 @@ def test_turns_use_their_own_way(tmp_path):
 def test_what_the_window_must_record():
     assert LV.needs(["dnb"], "mine") == ["music", "rhythm"] and LV.needs(["rock", "house"]) == ["whole"] and LV.needs(["ua_pop"]) == ["whole"]
     assert LV.needs(["dnb"], "live") == ["whole"] and LV.needs(["ua_pop"], "mine") == ["music", "rhythm"]
+
+
+def test_the_record_follows_the_form_and_sounds_alive():
+    meta = {"ppq": 960, "fusion": ["rock"], "sections": [{"kind": "verse", "start_tick": 0, "end_tick": 15360}, {"kind": "prechorus", "start_tick": 15360, "end_tick": 23040}, {"kind": "chorus", "start_tick": 23040, "end_tick": 38400}]}
+    a = LV.request({"level": "record", "genre": "ua_pop", "bpm": 110}, meta)
+    assert a["denoise"] == LV.RECORD and a["melody"] == "mine" and a["form"] == ["verse", "pre-chorus", "chorus"] and LV.PLAYED in a["prompt"] and "fusion" in a["prompt"]
+    b = LV.request({"level": "record", "genre": "ua_pop", "bpm": 110}, dict(meta, fusion_way="turns"))
+    assert "form" not in b and all(t["denoise"] == LV.RECORD for t in b["turns"])
+
+
+def test_automatic_record_is_a_file_and_not_a_track():
+    js = (UI / "living.js").read_text(encoding="utf-8")
+    auto = js[js.index("if (opts.auto || opts.save)"):js.index("if (opts.auto && o.ready)")]
+    assert "/api/song/reveal" in auto and "livingTrack" not in auto
+
+
+def test_heavy_and_club_music_keep_their_players():
+    ask = lambda g: LV.request({"level": "record", "genre": g, "bpm": 120}, {})["prompt"]
+    assert ask("rock").startswith(LV.HEAVY) and ask("dubstep").startswith(LV.CLUB) and ask("rnb").startswith(LV.PLAYED)
+    assert all(g in PR.PROFILES for gs in LV.BANDS.values() for g in gs)

@@ -211,9 +211,91 @@ renderInstTab = function(el, T) {
   const tools = MENUS["Інструменти"];
   MENUS["Інструменти"] = () => tools().concat([null, ["VST-плагіни…", openVstManager]]);
 })();
+async function vstWear(tid, body) {
+  const r = await api.post("/api/plugins/sample", body);
+  if (r.error) throw new Error(r.error);
+  const x = await vstWait(r.job);
+  const inst = { type: "multi", name: x.name, zones: x.zones, drums: false, src: x.src, params: { gain: 1, attack: 1, release: 1, vel: 0.7, tune: 0 } };
+  await sbxBuffers(inst);
+  pushUndo("інструмент із плагіна");
+  mt(tid).inst = inst;
+  saveMix();
+  await flushMix();
+  return x.name;
+}
+const _renderInstTabP = renderInstTab;
+renderInstTab = function(el, T) {
+  _renderInstTabP(el, T);
+  const box = $(".vst-inst", el);
+  if (!box || !T || !T.t || !vstInst().length) return;
+  const d = document.createElement("div");
+  d.className = "vst-row";
+  d.innerHTML = `<button class="btn primary sm" id="vi-notes" data-hint="${escapeHtml(tr("Програма зніме звук вибраного плагіна й гратиме ним ноти цієї доріжки. Ноти лишаються нотами, звукової доріжки не буде"))}">${tr("Грати ноти цим звуком")}</button><span id="vi-bank"></span>`;
+  box.appendChild(d);
+  const run = async (b, body) => {
+    b.disabled = true;
+    const was = b.textContent;
+    b.textContent = tr("Знімаю звук…");
+    try {
+      const n = await vstWear(T.t.id, body);
+      toast(`${tr("Тепер ноти грає")}: ${n}`);
+      if (typeof renderDock === "function") renderDock();
+    } catch (e) { toast(e.message, true); }
+    b.disabled = false;
+    b.textContent = was;
+  };
+  $("#vi-notes", d).onclick = (e) => {
+    const key = ($("#vi-sel", box) || {}).value, p = key && vstByKey(key), st = T.m.vst || {};
+    if (!p) return toast(tr("Виберіть інструмент."), true);
+    run(e.target, { path: p.path, name: p.name || null, state: st.plugin === key ? st.state : null, title: p.name });
+  };
+  api.get("/api/plugins/patches").then((x) => {
+    const g = Object.entries(x.groups || {}), at = $("#vi-bank", d);
+    if (!g.length || !at) return;
+    at.innerHTML = `<select id="vi-patch"><option value="">${tr("Готові звуки Surge XT")}</option>${g.map(([k, v]) => `<optgroup label="${escapeHtml(k)}">${v.map((n) => `<option value="${escapeHtml(`${k}/${n}`)}">${escapeHtml(n)}</option>`).join("")}</optgroup>`).join("")}</select>`;
+    $("#vi-patch", at).onchange = (e) => { if (e.target.value) run($("#vi-notes", d), { patch: e.target.value }); };
+  }).catch(() => {});
+};
+async function vstAutoBox(box) {
+  const s = await api.get("/api/plugins/free").catch(() => null);
+  if (!s || !s.supported) return;
+  const d = document.createElement("div");
+  d.id = "vst-auto";
+  d.className = "vst-free";
+  const draw = (x) => {
+    d.innerHTML = `<h4 class="br-cat">${tr("Програма встановлює сама")}</h4><div class="vst-free-list">${x.plugins.map((p) => `<div class="lib-row"><b>${escapeHtml(p.title)}</b><span class="muted small">${escapeHtml(tr(p.what))} · ${Math.round(p.size / 1e6)} ${tr("МБ")} · ${escapeHtml(p.license)}</span><span class="spacer"></span>${p.error ? `<span class="warn small">${escapeHtml(tr(p.error))}</span>` : ""}${p.running ? `<span class="muted small">${Math.round(p.progress * 100)}%</span>` : p.installed ? `<span class="ok small">${tr("Встановлено")}</span><button class="link" data-pr="${p.id}">${tr("Видалити")}</button>` : `<button class="btn sm" data-pi="${p.id}">${tr("Встановити")}</button>`}</div>`).join("")}</div>`;
+    $$("[data-pi]", d).forEach((b) => b.onclick = async () => {
+      const r = await api.post(`/api/plugins/free/${b.dataset.pi}/install`, {}).catch((e) => ({ error: e.message }));
+      if (r.error) return toast(r.error, true);
+      vstWait(r.job).then(() => toast(tr("Плагін готовий до роботи."))).catch((e) => toast(e.message, true));
+      watch();
+    });
+    $$("[data-pr]", d).forEach((b) => b.onclick = async () => {
+      const r = await api.post(`/api/plugins/free/${b.dataset.pr}/remove`, {}).catch((e) => ({ error: e.message }));
+      if (r.error) return toast(r.error, true);
+      await vstLoad();
+      draw(await api.get("/api/plugins/free"));
+    });
+  };
+  const watch = async () => {
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 900));
+      if (!document.body.contains(d) || $("#vst-modal").hidden) return;
+      const x = await api.get("/api/plugins/free").catch(() => null);
+      if (!x) continue;
+      draw(x);
+      if (!x.plugins.some((p) => p.running)) return vstLoad();
+    }
+  };
+  draw(s);
+  box.prepend(d);
+  if (s.plugins.some((p) => p.running)) watch();
+}
 const VST_FREE = [
   ["Vital", "Синтезатор з хвильовими таблицями: сучасні баси, ліди й пади", "https://vital.audio"],
-  ["Surge XT", "Гібридний синтезатор з тисячами пресетів і власними ефектами", "https://surge-synthesizer.github.io"],
+  ["Ample Guitar M Lite", "Жива акустична гітара з боєм і перебором. Потрібна безкоштовна реєстрація на сайті виробника", "https://www.amplesound.net/en/index.asp"],
+  ["Ample Bass P Lite", "Бас-гітара зі слайдами. Потрібна безкоштовна реєстрація на сайті виробника", "https://www.amplesound.net/en/index.asp"],
+  ["MT Power Drum Kit", "Живі барабани. Під час першого запуску просить код, який безкоштовно видає сайт виробника", "https://www.powerdrumkit.com"],
   ["TAL-NoiseMaker", "Аналоговий синт у стилі 80-х: прості, теплі звуки", "https://tal-software.com/products/tal-noisemaker"],
   ["Dexed", "FM-синтезатор у стилі Yamaha DX7: електропіаніно, дзвони, баси", "https://asb2m10.github.io/dexed/"],
   ["OB-Xd", "Віртуальний аналоговий синт у стилі Oberheim", "https://www.discodsp.com/obxd/"],
@@ -224,13 +306,14 @@ openVstManager = async function() {
   await _openVstManagerF();
   const box = $("#vst-body");
   if (!box || $("#vst-free", box)) return;
+  vstAutoBox(box);
   const have = (n) => VSTS.list.some((p) => !p.error && (p.name || "").toLowerCase().replace(/[^a-z0-9]/g, "").includes(n.toLowerCase().replace(/[^a-z0-9]/g, "")));
   const j = await api.get("/api/vst").catch(() => ({}));
   const d = document.createElement("div");
   d.id = "vst-free";
   d.className = "vst-free";
   d.innerHTML = `${j.vst2 ? `<p class="warn small">${tr("Знайдено")} ${j.vst2} ${tr("файлів старого формату VST2. InkBeat працює з VST3 — більшість виробників дають безкоштовно й VST3-версію: перевстановіть плагін і поставте галочку VST3.")}</p>` : ""}
-    <h4 class="br-cat">${tr("Популярні безкоштовні синтезатори у форматі VST3")}</h4>
+    <h4 class="br-cat">${tr("Інші безкоштовні плагіни: ставляться з сайту виробника")}</h4>
     <div class="vst-free-list">${VST_FREE.map(([n, dsc, url]) => `<div class="lib-row"><b>${escapeHtml(n)}</b><span class="muted small">${escapeHtml(tr(dsc))}</span><span class="spacer"></span>${have(n) ? `<span class="ok small">${tr("встановлено")}</span>` : `<a class="btn ghost sm" href="${url}" target="_blank" rel="noopener" data-hint="${escapeHtml(tr("Відкрити офіційний сайт. Після встановлення натисніть «Знайти плагіни»"))}">${tr("Завантажити")}</a>`}</div>`).join("")}</div>
     <p class="muted small">${tr("Порада: під час встановлення залишайте стандартну папку VST3 — тоді InkBeat знайде плагін сам. Якщо плагін зависає чи падає, програма продовжить працювати: кожен плагін запускається окремо.")}</p>`;
   box.appendChild(d);

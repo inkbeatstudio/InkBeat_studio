@@ -696,7 +696,7 @@ def set_auto(on: bool) -> dict:
 def auto_state() -> dict:
     cur = AUTO.get("current")
     st = STATE.get(cur) or {}
-    title = CATALOG[cur]["title"] if cur in CATALOG else {"engine": "Обчислювальний рушій", "sounds": "Звуки для інструменталу"}.get(cur, "")
+    title = CATALOG[cur]["title"] if cur in CATALOG else {"engine": "Обчислювальний рушій", "sounds": "Звуки для інструменталу", "plugins": "Безкоштовні плагіни"}.get(cur, "")
     stage = st.get("stage") or ""
     prog = st.get("progress", 0.0)
     if cur == "engine":
@@ -746,6 +746,28 @@ def _auto_sounds():
         st["running"] = False
 
 
+def _auto_plugins():
+    from . import plugstore as PS
+
+    for k in PS.todo():
+        if not auto_enabled():
+            return
+        AUTO.update(current="plugins")
+        try:
+            PS.install(k)
+        except Exception as e:
+            AUTO["errors"].append(f"{PS.CATALOG[k]['title']}: {str(e)[:160]}")
+
+
+def _plugins_ready() -> bool:
+    try:
+        from . import plugstore as PS
+
+        return not PS.todo()
+    except Exception:
+        return True
+
+
 def _auto_run(include_engine: bool):
     try:
         _auto_sounds()
@@ -781,6 +803,7 @@ def _auto_run(include_engine: bool):
             if st.get("error"):
                 AUTO["errors"].append(f"{CATALOG[k]['title']}: {st['error'][:160]}")
             AUTO["done"] += 1
+        _auto_plugins()
     finally:
         AUTO.update(running=False, current=None)
 
@@ -791,7 +814,7 @@ def auto_start(include_engine: bool = True) -> bool:
             return False
         from . import modules
 
-        if sounds_ready() and modules.present() and not modules.engine_bad() and all(path(k) is not None for k in auto_list()):
+        if sounds_ready() and modules.present() and not modules.engine_bad() and all(path(k) is not None for k in auto_list()) and _plugins_ready():
             return False
         AUTO.update(running=True, done=0, total=0, errors=[], current=None)
     threading.Thread(target=_auto_run, args=(include_engine,), daemon=True).start()

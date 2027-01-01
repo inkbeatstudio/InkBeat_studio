@@ -637,6 +637,11 @@ async function openArrVocal(o = {}) {
   };
 }
 
+const ARG_FX_LOUD = -18;
+function arrFxKit(g) {
+  const src = g.arr.role === "fx" && mt(g.id) && mt(g.id).inst && mt(g.id).inst.src;
+  return !!src && src.kind === "pack" && src.pack === "fxkit";
+}
 async function arrAutoGain(force, prog) {
   if (!S.mix || !S.mix.arr || (S.mix.arr.balanced && !force)) return;
   if (arrHydrate(S.mix)) saveMix();
@@ -664,6 +669,7 @@ async function arrAutoGain(force, prog) {
     if (meas[g.id] == null) continue;
     vols[g.id] = mt(g.id).vol + (base + (aim[g.arr.role] ?? -8) - meas[g.id]);
   }
+  const kits = new Set(gens.filter(arrFxKit).map((g) => g.id));
   const arch = (S.mix.arr.meta && S.mix.arr.meta.arch) || "pop";
   const dv = arrTonalFit(vols, vol0, spec, arrRefCurve(arch), gens);
   for (const id in dv) { vols[id] += dv[id].v; arrApplyTone(id, dv[id]); }
@@ -671,11 +677,12 @@ async function arrAutoGain(force, prog) {
   if (ref.arr.role === "drums") {
     const at = (g) => peak[g.id] + vols[g.id] - vol0[g.id], top0 = at(ref);
     for (const g of gens) {
-      if (meas[g.id] == null || g === ref || g.arr.role === "bass") continue;
+      if (meas[g.id] == null || g === ref || g.arr.role === "bass" || kits.has(g.id)) continue;
       const over = at(g) - (top0 - (ARG_PEAK_GAP[g.arr.role] ?? 3));
       if (over > 0) vols[g.id] -= over;
     }
   }
+  for (const id of kits) vols[id] = base + (aim.fx ?? 0) - ARG_FX_LOUD;
   const top = Math.max(...Object.values(vols));
   const shift = top > 6 ? top - 6 : 0;
   for (const id in vols) mt(id).vol = Math.max(-30, Math.min(6, +(vols[id] - shift).toFixed(1)));
