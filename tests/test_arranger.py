@@ -919,6 +919,7 @@ def test_audio_probe_is_reused_by_balance(monkeypatch):
     from app.engine.arranger import audio_score as AS, engine as E
 
     spec = E.generate({"preset": "Трап", "seconds": 30, "seed": 4})
+    spec["soundprint"] = False
     spec["audio_probe"] = {"sig": AS.probe_sig(spec), "loud": {t["id"]: -20.0 for t in spec["tracks"]}}
     monkeypatch.setattr(AS, "_measure", lambda *a, **k: (_ for _ in ()).throw(AssertionError("rendered")))
     res = AS.balance(spec)

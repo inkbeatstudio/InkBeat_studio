@@ -22,6 +22,7 @@ from . import perform as PF
 from . import profiles as PR
 from . import prompt as PP
 from . import story as ST
+from . import soundprint as SP
 from . import theory as T
 from .grooves import lanes, mutate
 
@@ -857,6 +858,7 @@ def generate(req: dict) -> dict:
             spec["tone"] = req["reference"]["tone"]
         spec["reference"] = {"title": str(req["reference"].get("title") or "")[:120]}
     PF.apply(spec)
+    SP.breathe(spec)
     spec["buses"] = MP.buses(prof["arch"])
     spec["master_fx"] = MP.master()
     spec["warnings"] = K.validate(spec)

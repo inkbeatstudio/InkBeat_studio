@@ -122,7 +122,7 @@ def mode(genre: str, rhythm: str | None = None) -> str:
         return "hybrid"
     if rhythm == "live":
         return "full"
-    return "under" if genre in UNDER else "full"
+    return "full"
 
 
 def needs(genres: list, rhythm: str | None = None) -> list[str]:

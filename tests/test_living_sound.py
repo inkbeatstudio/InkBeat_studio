@@ -241,9 +241,9 @@ def test_drums_and_bass_stay_in_bass_music(tmp_path):
     assert "no drums" in heard[0]["prompt"] and "breakbeat" not in heard[0]["prompt"]
 
 
-def test_rock_is_layered_and_pop_is_new(tmp_path):
+def test_one_melody_at_a_time(tmp_path):
     y, sr, heard = _play(tmp_path, "rock")
-    assert _power(y, sr, 200) > _power(y, sr, 800) > 0.3 * _power(y, sr, 200) and "distorted electric guitar" in heard[0]["prompt"]
+    assert _power(y, sr, 200) < 0.05 * _power(y, sr, 800) and "distorted electric guitar" in heard[0]["prompt"]
     y, sr, heard = _play(tmp_path, "ua_pop")
     assert _power(y, sr, 200) < 0.05 * _power(y, sr, 800) and _power(y, sr, 100) < 0.05 * _power(y, sr, 800)
 
@@ -252,9 +252,9 @@ def test_turns_use_their_own_way(tmp_path):
     rows = [{"kind": k, "start_tick": a * 1920, "end_tick": b * 1920} for k, a, b in (("verse", 0, 8), ("chorus", 8, 16))]
     y, sr, heard = _play(tmp_path, "rock", {"meta": {"fusion": ["house"], "fusion_way": "turns", "ppq": 960, "sections": rows}})
     a, b = y[sr:7 * sr], y[9 * sr:15 * sr]
-    assert len(heard) in (2, 4) and _power(a, sr, 200) > 10 * _power(b, sr, 200) and _power(b, sr, 800) > 10 * _power(b, sr, 200)
+    assert len(heard) in (2, 4) and all(_power(x, sr, 800) > 10 * _power(x, sr, 200) for x in (a, b))
 
 
 def test_what_the_window_must_record():
-    assert LV.needs(["dnb"], "mine") == ["music", "rhythm"] and LV.needs(["rock", "house"]) == ["notes", "whole"] and LV.needs(["ua_pop"]) == ["whole"]
+    assert LV.needs(["dnb"], "mine") == ["music", "rhythm"] and LV.needs(["rock", "house"]) == ["whole"] and LV.needs(["ua_pop"]) == ["whole"]
     assert LV.needs(["dnb"], "live") == ["whole"] and LV.needs(["ua_pop"], "mine") == ["music", "rhythm"]

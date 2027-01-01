@@ -161,7 +161,6 @@ async function openLiving(opts = {}) {
 async function homeAuto() {
   const req = homeInstReq();
   const plain = !String(req.prompt || "").trim() && !req.preset && !(req.genres || []).length;
-  LIVING.force = true;
   try {
     return await homeRunArrange({ ...(plain ? { surprise: true, prompt: "", preset: null, seconds: (UIP.hmInst || {}).dur || 120, sound: "best", taste: true, history: true } : req), quality: "ultimate", variants: 1 });
   } finally {
@@ -171,13 +170,12 @@ async function homeAuto() {
       const x = await api.post("/api/song/reveal", { name: `${p.song}`, open: false }).catch((e) => ({ error: e.message }));
       toast(x.error || `${tr("Пісня готова й збережена")}: ${x.path}`, !!x.error);
     }
-    LIVING.force = false;
   }
 }
 async function livingAuto() {
-  if (!UIP.livingAuto && !LIVING.force || !S.pid || livingTracks().length) return;
+  if (!UIP.livingAuto || !S.pid || livingTracks().length) return;
   const o = await api.get("/api/song/options").catch(() => ({ ready: false }));
-  if (o.ready) return openLiving({ auto: true, save: !!LIVING.force });
+  if (o.ready) return openLiving({ auto: true });
   toast(tr("Живе звучання пропущено: модуль «Створення пісень» ще не встановлено."), true);
 }
 function livingInstallBind(m, o, next) {

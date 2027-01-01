@@ -8,6 +8,7 @@ import shutil
 from pathlib import Path
 
 from . import contracts as K
+from . import soundprint as SP
 from .engine import shifted_chords
 from .. import project as P
 from ..jsonio import read_json, write_json
@@ -610,7 +611,7 @@ def commit(spec: dict, progress=None) -> dict:
         b = P.build(pid)
         period = 60.0 / K.app_bpm(spec)
         end_beats = spec["total_ticks"] / K.beat_ticks(spec)
-        if spec.get("balance") is None and spec.get("auto_balance", True):
+        if spec.get("balance") is None and (spec.get("auto_balance", True) or SP.wanted(spec)):
             say(0.3, "Вирівнюю гучність партій…")
             from . import audio_score as AS
 

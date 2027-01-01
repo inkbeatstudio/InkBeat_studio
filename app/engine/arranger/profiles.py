@@ -389,17 +389,18 @@ PIANO, CLEAN, NYLON, JAZZ = gm(0, 0, "Grand Piano"), gm(27, 0, "Clean Guitar"), 
 VOX, SYNC, SAW = syn("Вокальний синт"), syn("Синк-лід"), syn("Суперсо-лід")
 VOICES = {"flute": [FLUTE], "violin": [VIOLIN], "cello": [CELLO], "sax": [SAX], "piano": [PIANO], "guitar": [CLEAN, NYLON, JAZZ], "vox": [{"engine": "synth", "preset": "Вокальний синт", "pack": ["fxkit", "chop"]}],
           "synth": [SYNC, SAW, syn("Синтвейв-лід"), syn("Квадрат-лід")], "bells": [syn("Дзвіночок (FM)"), gm(11, 0, "Vibraphone"), gm(12, 0, "Marimba"), syn("Плак")]}
+RHODES, VIBES, GLOCK, MARIMBA, BRASS = gm(4, 0, "Tine Electric Piano"), gm(11, 0, "Vibraphone"), gm(9, 0, "Glockenspiel"), gm(12, 0, "Marimba"), gm(56, 0, "Trumpet")
 LEADS = {
-    "ua_poprap": [VOX, FLUTE, VIOLIN, CLEAN], "ua_pophouse": [VOX, SAX, VIOLIN, SYNC], "ua_slap": [VOX, SYNC, SAW], "ua_wave": [CLEAN, syn("Синтвейв-лід"), VOX],
-    "ua_pop": [CLEAN, PIANO, FLUTE, SAW, VOX, VIOLIN], "dance_pop": [CLEAN, SAW, VOX, SAX, FLUTE], "kpop": [SYNC, SAW, VOX], "ballad": [FLUTE, VIOLIN, CELLO, SAX],
-    "indie_folk": [FLUTE, VIOLIN, NYLON], "rnb": [FLUTE, JAZZ, SAX, VOX], "lofi": [JAZZ, SAX, FLUTE, PIANO, gm(11, 0, "Vibraphone")], "chillout": [FLUTE, SAX, NYLON],
-    "trap": [FLUTE, VOX, syn("Трап-флейта"), PIANO, VIOLIN, syn("Касетний хор")], "ua_rap": [FLUTE, PIANO, VIOLIN, VOX, NYLON], "drill": [PIANO, VIOLIN, syn("Дрилл-стрінги"), VOX],
-    "phonk": [syn("Фонк-лід"), syn("Фонк-ковбел"), VOX], "emorap": [CLEAN, VOX, FLUTE], "boombap": [gm(56, 0, "Trumpet"), SAX, FLUTE], "hiphop": [VOX, SAX, FLUTE, gm(56, 0, "Trumpet"), VIOLIN], "lounge_rap": [FLUTE, syn("Дудук (синт)"), NYLON],
-    "hiphop_old": [FLUTE, SAX, gm(56, 0, "Trumpet"), FLUTE], "hiphop_new": [SYNC, VOX, syn("Дзвіночок (FM)"), SAW, syn("Синтвейв-лід")],
-    "dnb_rave": [syn("Гувер"), SYNC, syn("Ейсід-лід"), VOX], "dnb_trap": [SYNC, VOX, syn("Дзвіночок (FM)")], "drumstep": [SAW, SYNC, VOX],
-    "house": [VOX, SYNC, SAW], "techhouse": [SYNC, VOX], "ukgarage": [VOX, SYNC, syn("Хаус-орган")], "deephouse": [FLUTE, SAX, VOX], "afrohouse": [gm(75, 0, "Pan Flute"), VOX, SAX, gm(108, 0, "Kalimba")],
-    "edm": [SYNC, SAW, VOX], "future_bass": [SAW, VOX], "melodic_bass": [SAW, VOX], "dnb": [SAW, VOX, SYNC], "liquid": [FLUTE, VOX, VIOLIN], "synthwave": [syn("Синтвейв-лід"), syn("Гувер"), SAX],
-    "reggaeton": [FLUTE, VOX, CLEAN, gm(56, 0, "Trumpet")], "afrobeats": [FLUTE, SAX, CLEAN, gm(12, 0, "Marimba")],
+    "ua_poprap": [PIANO, CLEAN, GLOCK, NYLON], "ua_pophouse": [PIANO, VOX, SYNC, CLEAN], "ua_slap": [VOX, SYNC, SAW], "ua_wave": [CLEAN, syn("Синтвейв-лід"), VOX],
+    "ua_pop": [PIANO, CLEAN, NYLON, SAW], "dance_pop": [CLEAN, SAW, VOX, PIANO], "kpop": [SYNC, SAW, VOX], "ballad": [PIANO, NYLON, CELLO],
+    "indie_folk": [NYLON, gm(25, 0, "Steel Guitar"), PIANO], "rnb": [CLEAN, JAZZ, RHODES], "lofi": [RHODES, JAZZ, VIBES, PIANO], "chillout": [NYLON, RHODES, VIBES],
+    "trap": [PIANO, NYLON, RHODES, CLEAN], "ua_rap": [PIANO, NYLON, RHODES, GLOCK], "drill": [PIANO, GLOCK, syn("Темні дзвони")],
+    "phonk": [syn("Фонк-лід"), syn("Фонк-ковбел"), VOX], "emorap": [CLEAN, NYLON, PIANO], "boombap": [VIBES, BRASS, RHODES, PIANO], "hiphop": [PIANO, RHODES, CLEAN, VIBES, BRASS], "lounge_rap": [NYLON, RHODES, JAZZ],
+    "hiphop_old": [RHODES, PIANO, JAZZ, BRASS], "hiphop_new": [SYNC, GLOCK, syn("Дзвіночок (FM)"), PIANO, syn("Синтвейв-лід")],
+    "dnb_rave": [syn("Гувер"), SYNC, syn("Ейсід-лід"), VOX], "dnb_trap": [SYNC, GLOCK, syn("Дзвіночок (FM)")], "drumstep": [SAW, SYNC, VOX],
+    "house": [PIANO, VOX, SYNC, SAW], "techhouse": [SYNC, VOX], "ukgarage": [VOX, SYNC, syn("Хаус-орган")], "deephouse": [RHODES, VOX, PIANO], "afrohouse": [gm(108, 0, "Kalimba"), MARIMBA, VOX],
+    "edm": [SYNC, SAW, VOX], "future_bass": [SAW, VOX], "melodic_bass": [SAW, VOX], "dnb": [SAW, VOX, SYNC], "liquid": [PIANO, RHODES, VOX], "synthwave": [syn("Синтвейв-лід"), syn("Гувер")],
+    "techno": [syn("Ейсід-лід"), syn("Транс-лід")], "reggaeton": [NYLON, CLEAN, PIANO], "afrobeats": [CLEAN, NYLON, MARIMBA],
 }
 BRIGHT = {"engine": "synth", "preset": "Суперсо-лід", "pack": ["obx", "heverlybills"]}
 CHOPS = {"engine": "synth", "preset": "Вокальний синт", "pack": ["fxkit", "chop"]}
@@ -440,7 +441,7 @@ RIFF_KEYS = {
     "boombap": [PIANO, gm(4, 0, "Tine Electric Piano"), JAZZ],
     "hiphop_old": [PIANO, JAZZ, gm(4, 0, "Tine Electric Piano"), PIANO],
     "hiphop_new": [syn("Плак"), syn("Теплі клавіші"), syn("Плак"), PIANO],
-    "hiphop": [PIANO, gm(4, 0, "Tine Electric Piano"), NYLON, gm(48, 0, "Fast Strings"), PIANO, JAZZ],
+    "hiphop": [PIANO, gm(4, 0, "Tine Electric Piano"), NYLON, PIANO, JAZZ],
 }
 for _g, _v in RIFF_KEYS.items():
     PROFILES[_g]["riff"] = True
@@ -472,6 +473,10 @@ def analog(refs: list) -> list:
 
 for _g, _p in PROFILES.items():
     _al = _p.setdefault("alts", {})
+    if _p["arch"] in ("trap", "pop", "rnb") and _p["inst"]["counter"].get("program") in (40, 42, 48, 49):
+        _al["counter"] = [copy.deepcopy(RHODES), copy.deepcopy(VIBES)]
+    if _g in ("hiphop", "hiphop_old", "boombap", "ua_rap", "trap"):
+        _al["pad"] = [syn("Теплий пад"), syn("Лоу-фай пад")]
     for _r in ("pad", "arp", "lead", "chords", "counter", "bass"):
         _al[_r] = analog(_al.get(_r) or [_p["inst"][_r]])
         _p["inst"][_r] = copy.deepcopy(_al[_r][0])

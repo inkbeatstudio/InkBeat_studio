@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from . import contracts as K
+from . import soundprint as SP
 
 PRESETS_FILE = Path(__file__).with_name("ui_presets.json")
 PLAIN_KITS = {"808", "acoustic"}
@@ -291,6 +292,9 @@ def _measure(spec: dict, work_dir: Path | None, cancel, budget: float) -> dict |
     with tempfile.TemporaryDirectory(prefix="inkbeat_bal_") as tmp:
         tmp = Path(tmp)
         wd = work_dir or tmp
+        shaped = SP.wanted(spec)
+        if shaped:
+            SP.strip(spec)
         plan, _ = plan_from_spec(spec, wd)
         plan["master"] = {"vol": 0, "fx": []}
         _cut(plan, excerpt(spec))
@@ -302,9 +306,12 @@ def _measure(spec: dict, work_dir: Path | None, cancel, budget: float) -> dict |
             if st.get("kind") == "track":
                 x, sr = sf.read(st["file"], dtype="float32", always_2d=True)
                 stems[str(st["id"])] = x.T
-                lv = loudness(x.T, sr)
-                if lv is not None:
-                    out[str(st["id"])] = round(lv, 2)
+        if shaped and stems:
+            stems = SP.dress(spec, stems, sr)
+        for sid, x in stems.items():
+            lv = loudness(x, sr)
+            if lv is not None:
+                out[sid] = round(lv, 2)
         if out:
             out["__crest"] = _crest(stems, sr)
         return out
@@ -339,6 +346,12 @@ def plan_balance(spec: dict, loud: dict, crest: float | None = None) -> dict:
         d = max(-BAL_MAX, min(BAL_MAX, want - lv))
         new[t["id"]] = t["mix"]["vol"] + d
         pred[t["id"]] = lv + d
+    if SP.wanted(spec):
+        shift = SP.levels(SP.name(spec), {str(k): v for k, v in pred.items()}, {str(t["id"]): t["role"] for t in tracks})
+        for t in tracks:
+            d = next((shift[g] for g, names in SP.GROUPS.items() if t["role"] in names and g in shift), 0.0)
+            new[t["id"]] += d
+            pred[t["id"]] += d
     drums = [pred[t["id"]] for t in tracks if t["role"] == "drums"]
     if drums:
         cap = max(drums) - BAL_PERC_GAP
@@ -354,7 +367,10 @@ def plan_balance(spec: dict, loud: dict, crest: float | None = None) -> dict:
     for t in spec["tracks"]:
         nv = round(max(-40.0, min(10.0, new.get(t["id"], t["mix"]["vol"]) + trim)) * 2) / 2
         changes[t["id"]] = {"from": t["mix"]["vol"], "to": nv, "loud": loud.get(str(t["id"]))}
-    return {"tracks": changes, "trim_db": round(trim, 2), "mix_loud": round(total + trim, 1)}
+    goals = {}
+    for t in tracks:
+        goals[t["role"]] = max(goals.get(t["role"], -99.0), pred[t["id"]] - BAL_REF)
+    return {"tracks": changes, "trim_db": round(trim, 2), "mix_loud": round(total + trim, 1), "goals": {k: round(v, 1) for k, v in goals.items()}}
 
 
 def balance(spec: dict, work_dir: Path | None = None, cancel=None, step=None, budget: float = BAL_BUDGET) -> dict | None:
@@ -363,7 +379,7 @@ def balance(spec: dict, work_dir: Path | None = None, cancel=None, step=None, bu
     if not spec.get("tracks"):
         return None
     probe = spec.get("audio_probe") or {}
-    loud = probe.get("loud") if probe.get("sig") == probe_sig(spec) else None
+    loud = probe.get("loud") if probe.get("sig") == probe_sig(spec) and not SP.wanted(spec) else None
     reused = loud is not None
     if loud is None:
         if not NR.binary():
@@ -381,6 +397,8 @@ def balance(spec: dict, work_dir: Path | None = None, cancel=None, step=None, bu
     for t in spec["tracks"]:
         if t["id"] in out["tracks"]:
             t["mix"]["vol"] = out["tracks"][t["id"]]["to"]
+    if SP.wanted(spec):
+        spec["role_targets"] = {**(spec.get("role_targets") or {}), **out["goals"]}
     spec["master_vol"] = 0.0
     out["reused"] = reused
     spec.pop("audio_probe", None)

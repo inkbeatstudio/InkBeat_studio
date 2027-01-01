@@ -13,10 +13,10 @@ CLUB = {"house", "techno", "trance", "dnb", "dubstep"}
 gm, syn = PR.gm, PR.syn
 CELLO, PIANO, HORN, LOWSTR = PR.CELLO, PR.PIANO, PR.HORN, gm(49, 0, "Slow Strings")
 DARK = {
-    "rap": {"lead": [CELLO, syn("Касетний хор"), PR.VIOLIN, syn("Дрилл-стрінги"), PIANO], "chords": [PIANO, gm(4, 0, "Tine Electric Piano"), PR.CLEAN, PIANO], "pad": [syn("Темний пад"), LOWSTR, gm(52, 0, "Concert Choir")],
+    "rap": {"lead": [PIANO, PR.NYLON, PR.RHODES, PR.CLEAN], "chords": [PIANO, gm(4, 0, "Tine Electric Piano"), PR.CLEAN, PIANO], "pad": [syn("Темний пад"), LOWSTR, gm(52, 0, "Concert Choir")],
             "counter": [CELLO, LOWSTR]},
     "club": {"lead": [syn("Синк-лід"), PR.VOX, syn("Синтвейв-лід")], "pad": [syn("Темний пад"), syn("Темний дрон")], "arp": [syn("Плак-бас"), syn("Теплі клавіші"), syn("Полісинт 80-х")]},
-    "live": {"lead": [CELLO, PIANO, HORN, PR.CLEAN], "pad": [LOWSTR, syn("Темний пад")], "counter": [CELLO], "arp": [PR.NYLON, PIANO]},
+    "live": {"lead": [PIANO, PR.CLEAN, CELLO], "pad": [LOWSTR, syn("Темний пад")], "counter": [CELLO], "arp": [PR.NYLON, PIANO]},
 }
 CAP = {"dark": {"chords": 67, "pad": 62, "arp": 69, "counter": 60}, "low": {"chords": 69, "pad": 64, "arp": 71, "counter": 64}}
 for _bank in DARK.values():

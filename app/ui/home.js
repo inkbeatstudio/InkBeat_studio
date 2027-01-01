@@ -159,7 +159,7 @@ function homeInstHtml() {
     <div class="hm-know small" id="hm-know" aria-live="polite"></div>
     <div class="hm-go"><button class="btn primary hm-create" data-k="inst-go">${escapeHtml(tr("Створити"))}</button>
       <button class="btn ghost hm-surprise" data-k="surprise" data-hint="${escapeHtml(tr("Жанр, настрій, темп і тональність програма вибере сама. Вийде редагований інструментал"))}">${escapeHtml(tr("Здивуй мене"))}</button>
-      <button class="btn ghost" data-k="auto" data-hint="${escapeHtml(tr("Нічого не треба робити: програма вигадає пісню або візьме ваш опис, вибере найкращий варіант, автопродюсер його доведе, живе звучання оживить, а готовий файл ляже в папку «InkBeat Музика»"))}">🪄 ${escapeHtml(tr("Усе автоматично"))}</button>
+      <button class="btn ghost" data-k="auto" data-hint="${escapeHtml(tr("Нічого не треба робити: програма вигадає пісню або візьме ваш опис, вибере найкращий варіант, автопродюсер його доведе, і відкриється готовий проєкт із нотами"))}">🪄 ${escapeHtml(tr("Усе автоматично"))}</button>
       <div class="hm-modes" id="hm-modes" role="radiogroup" aria-label="${escapeHtml(tr("Якість"))}">${homeModesHtml()}</div></div>
     <div class="hm-inst-run" id="hm-run" hidden><div class="hm-bar"><i></i></div><span class="small" id="hm-run-t"></span><button class="btn ghost sm" data-k="inst-stop">${escapeHtml(tr("Скасувати"))}</button></div>
     <details class="hm-adv" id="hm-adv" ${UIP.hmAdv ? "open" : ""}><summary>${escapeHtml(tr("Більше налаштувань"))} <span class="muted small" id="hm-adv-n"></span></summary>
@@ -340,7 +340,7 @@ async function homeRunArrange(req, url = "/api/arrange/generate") {
     } else {
       const pick = HMJ.pick;
       HMJ.pick = null;
-      const body = { ...req, ...(pick || {}), auto_balance: false };
+      const body = { ...req, ...(pick || {}), auto_balance: false, soundprint: typeof autoLevel !== "function" || autoLevel() !== "manual" };
       if (!pick && !body.composer && body.quality === "ultimate" && typeof coaReady === "function") {
         const c = await coaReady().catch(() => null);
         if (c && c.ready) body.composer = "best";

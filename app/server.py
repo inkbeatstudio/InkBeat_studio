@@ -2629,6 +2629,7 @@ def arrange_generate():
                 progress(base + 0.15 / n, pre + "Партії готові, перевіряю ноти…")
                 if data.get("auto_balance") is False:
                     spec["auto_balance"] = False
+                    spec["soundprint"] = data.get("soundprint") is True
                 if data.get("fetch_sounds", True) is not False:
                     got = AD.ensure_sounds(spec, lambda f, m=None, b=base, p=pre: progress(b + (0.15 + 0.1 * f) / n, p + (m or "")))
                     if got:
@@ -2879,6 +2880,7 @@ def songbuilder_generate():
             progress(0.4, "Мелодія для голосу готова, створюю проєкт…")
             if data.get("auto_balance") is False:
                 spec["auto_balance"] = False
+                spec["soundprint"] = data.get("soundprint") is True
             if data.get("fetch_sounds", True) is not False:
                 got = AD.ensure_sounds(spec, lambda f, m=None: progress(0.4 + 0.1 * f, m or ""))
                 if got:

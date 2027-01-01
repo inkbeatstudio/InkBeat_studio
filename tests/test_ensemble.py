@@ -92,9 +92,7 @@ def test_playing_techniques_fit_the_instrument():
 def test_performance_reaches_the_project_and_the_preview(tmp_path):
     from app.engine.arranger import adapter as AD, audio_score as AS
 
-    sp = _spec("ballad", 0, 60)
-    lead = next(t for t in sp["tracks"] if t["role"] == "lead")
-    assert lead["cc"]
+    sp, lead = next((sp, t) for sp in (_spec("ballad", k, 60) for k in range(24)) for t in sp["tracks"] if t["role"] == "lead" and t.get("cc"))
     plan, _ = AS.plan_from_spec(sp, tmp_path)
     t = next(t for t in plan["tracks"] if t["id"] == lead["id"])
     assert any(len(n) > 4 and n[4].get("vib") for n in t["notes"])
