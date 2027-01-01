@@ -7,6 +7,19 @@ import sys
 from pathlib import Path
 
 
+def binary(path: str, system: str = sys.platform) -> str:
+    p = Path(path)
+    if system != "win32" or not p.is_dir():
+        return path
+    for arch in ("x86_64-win", "arm64ec-win", "x86-win"):
+        d = p / "Contents" / arch
+        rows = [d / p.name] + (sorted(d.glob("*.vst3")) if d.is_dir() else [])
+        for f in rows:
+            if f.is_file():
+                return str(f)
+    return path
+
+
 def _load(path: str, name: str | None = None, state: str | None = None):
     import pedalboard
 
@@ -14,7 +27,7 @@ def _load(path: str, name: str | None = None, state: str | None = None):
         kind = path.split(":", 1)[1]
         plug = getattr(pedalboard, kind)()
         return plug
-    plug = pedalboard.load_plugin(path, plugin_name=name or None, initialization_timeout=30.0)
+    plug = pedalboard.load_plugin(binary(path), plugin_name=name or None, initialization_timeout=30.0)
     if state:
         try:
             plug.raw_state = base64.b64decode(state)
@@ -44,7 +57,7 @@ def cmd_probe(a):
     path = a["path"]
     out = []
     try:
-        names = pedalboard.VST3Plugin.get_plugin_names_for_file(path)
+        names = pedalboard.VST3Plugin.get_plugin_names_for_file(binary(path))
     except Exception:
         names = [None]
     for n in names[:16]:

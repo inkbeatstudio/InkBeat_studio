@@ -143,7 +143,9 @@ def install(pid: str, progress=None) -> dict:
             VST.save_config(c)
         _skip(pid, False)
         say(0.93)
-        VST.scan()
+        found = [x for x in VST.scan() if home in Path(x["path"]).parents]
+        if found and all(x.get("error") for x in found):
+            raise RuntimeError("Плагін завантажено, але він не відкрився на цьому комп'ютері.")
         _mark(pid).write_text(json.dumps({"version": p["version"], "at": time.time()}), encoding="utf-8")
         say(1.0)
         return {"plugin": pid}

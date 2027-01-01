@@ -92,3 +92,13 @@ def test_a_plugin_becomes_an_instrument_for_notes(monkeypatch, home):
     assert CT.pack_zones("plugins", r["src"]["inst"])["zones"] == z and CT.file_path(z[0]["file"]).exists()
     with pytest.raises(ValueError):
         PS.sample("other.vst3", None, None, "x")
+
+
+def test_folder_plugins_open_on_windows(tmp_path):
+    from app.engine import vstbridge as B
+
+    f = tmp_path / "Hall.vst3" / "Contents" / "x86_64-win" / "Hall.vst3"
+    f.parent.mkdir(parents=True)
+    f.write_bytes(b"x")
+    top = str(tmp_path / "Hall.vst3")
+    assert B.binary(top, "win32") == str(f) and B.binary(top, "linux") == top and B.binary(str(f), "win32") == str(f)
