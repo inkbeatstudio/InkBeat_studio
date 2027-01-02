@@ -1,0 +1,413 @@
+Живі фрази InkBeat Studio
+Джерело: Freesound Loop Dataset (Freesound). Записи обрізано до цілих тактів і вирівняно за гучністю.
+
+«fs_circledot-120bpm_vst-lem» — Akosombo (Freesound), CC BY 3.0, https://freesound.org/s/100902/
+«120_Rock_Drums» — jordanielmills (Freesound), CC BY 3.0, https://freesound.org/s/101121/
+«FillTriplFlam 1m» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/101897/
+«Hihat16th 2m» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/101898/
+«Hihat2 4m» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/101899/
+«Hihat3 4m» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/101900/
+«Hihat4 4m» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/101901/
+«Hihat5 4m» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/101902/
+«Hihat6 4m» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/101903/
+«Hihat7 4m» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/101904/
+«Hihat8 4m» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/101905/
+«HihatFill1 2m» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/101906/
+«HihatSideStick1 4m» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/101908/
+«HihatSidestick2 4m» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/101909/
+«HihatTrip1 2m» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/101910/
+«HihatTrip2 4m» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/101911/
+«RideFill1 2m» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/101913/
+«RideFill2 2m» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/101914/
+«Riding1 4m» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/101915/
+«snareFlamFill 2m» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/101917/
+«Hihat 8m 110bpm» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/102010/
+«Hihat1 2m 110bpm» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/102011/
+«Hihat10 4m 110bpm» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/102012/
+«Hihat11 8m 110bpm» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/102013/
+«Hihat16th1 4m 110bpm» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/102014/
+«Hihat2 4m 110bpm» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/102015/
+«Hihat3 4m 110bpm» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/102016/
+«Hihat4 2m 110bpm» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/102017/
+«Hihat5 2m 110bpm» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/102018/
+«Hihat7 4m 110bpm» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/102020/
+«Hihat8 2m 110bpm» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/102021/
+«Hihat9 4m 110bpm» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/102022/
+«Shuffle1 4m 110bpm» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/102023/
+«Snarebeat1 4m 110bpm» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/102024/
+«Snarebeat2 8m 110bpm» — RytmenPinnen (Freesound), CC0 1.0, https://freesound.org/s/102025/
+«unified» — mikobuntu (Freesound), CC BY 3.0, https://freesound.org/s/103409/
+«Funky 6s 133 6-8» — kantouth (Freesound), CC BY 3.0, https://freesound.org/s/104502/
+«606-1» — newshooze (Freesound), CC0 1.0, https://freesound.org/s/107157/
+«626-1» — newshooze (Freesound), CC0 1.0, https://freesound.org/s/107158/
+«Hop-2» — newshooze (Freesound), CC0 1.0, https://freesound.org/s/107172/
+«Hop-3» — newshooze (Freesound), CC0 1.0, https://freesound.org/s/107173/
+«ec3» — newshooze (Freesound), CC0 1.0, https://freesound.org/s/107181/
+«td7-1» — newshooze (Freesound), CC0 1.0, https://freesound.org/s/107185/
+«Drums_loop_160BPM-01» — colano100dio (Freesound), CC0 1.0, https://freesound.org/s/107978/
+«Drums_loop_160BPM» — colano100dio (Freesound), CC0 1.0, https://freesound.org/s/107979/
+«Drums_loop_Massive_HouseInCity125BPM» — colano100dio (Freesound), CC0 1.0, https://freesound.org/s/108142/
+«Drumloop 100 BPM - Funky Drummer + Breathing Beatbox (A)» — Bronxio (Freesound), CC0 1.0, https://freesound.org/s/111302/
+«Drumloop 100 BPM - Funky Drummer + Breathing Beatbox (B)» — Bronxio (Freesound), CC0 1.0, https://freesound.org/s/111303/
+«Drumstep_loop_185BPM #2» — DirtyJewbs (Freesound), CC BY 3.0, https://freesound.org/s/123293/
+«Drumstep_loop_185BPM» — DirtyJewbs (Freesound), CC BY 3.0, https://freesound.org/s/123294/
+«Glitchdrumloop_140BPM» — DirtyJewbs (Freesound), CC BY 3.0, https://freesound.org/s/123900/
+«drumsteploop_170BPM 5» — DirtyJewbs (Freesound), CC BY 3.0, https://freesound.org/s/124278/
+«dubsteploop_140BPM 4» — DirtyJewbs (Freesound), CC BY 3.0, https://freesound.org/s/124279/
+«100 Perleggio 2» — fran_ky (Freesound), CC BY 3.0, https://freesound.org/s/127879/
+«100 Perleggio 1» — fran_ky (Freesound), CC BY 3.0, https://freesound.org/s/127880/
+«Funky House 2 126» — Ceox (Freesound), CC0 1.0, https://freesound.org/s/128673/
+«Funky House 1 128» — Ceox (Freesound), CC0 1.0, https://freesound.org/s/128674/
+«Ambient Drum+Perc loop 130bpm» — stair (Freesound), CC BY 3.0, https://freesound.org/s/129276/
+«dubstep_loop_150BPM» — DirtyJewbs (Freesound), CC BY 3.0, https://freesound.org/s/130491/
+«Sax» — stixthule (Freesound), CC0 1.0, https://freesound.org/s/131275/
+«Chill/Sad Rhodes electric piano sample» — arightwizard (Freesound), CC0 1.0, https://freesound.org/s/131423/
+«Aetera_loop» — wehrwolf78 (Freesound), CC0 1.0, https://freesound.org/s/132581/
+«Piano 8 bar 140bpm *1» — shitefromaheight (Freesound), CC0 1.0, https://freesound.org/s/132905/
+«Piano 8 bar 140bpm *1» — shitefromaheight (Freesound), CC0 1.0, https://freesound.org/s/132907/
+«Strings 8 bar 140bpm *1» — shitefromaheight (Freesound), CC0 1.0, https://freesound.org/s/132910/
+«Piano 8 bar 140bpm *3» — shitefromaheight (Freesound), CC0 1.0, https://freesound.org/s/132911/
+«Kit909 House Loop Random Beatrepeat» — DjDust (Freesound), CC BY 3.0, https://freesound.org/s/133438/
+«SynTomBeat_113bpm» — NenadSimic (Freesound), CC BY 3.0, https://freesound.org/s/137031/
+«126 Num Snare whirl» — fran_ky (Freesound), CC BY 3.0, https://freesound.org/s/137054/
+«dubstep_drumloop_crunch_140BPM» — DirtyJewbs (Freesound), CC BY 3.0, https://freesound.org/s/137224/
+«Tight Beat_95bpm» — NenadSimic (Freesound), CC BY 3.0, https://freesound.org/s/138142/
+«120 BPM DRUMLOOPS - 32 bit export-17» — Jovica (Freesound), CC BY 3.0, https://freesound.org/s/140029/
+«120 BPM DRUMLOOPS - 32 bit export-32» — Jovica (Freesound), CC BY 3.0, https://freesound.org/s/141690/
+«strings loop 8 100bpm CPK» — Derek Lotek (Freesound), CC BY 3.0, https://freesound.org/s/144864/
+«Guitar Solo P101» — Strever953 (Freesound), CC0 1.0, https://freesound.org/s/145221/
+«Distortion Disco 135bpm» — LukeSharples (Freesound), CC BY 3.0, https://freesound.org/s/145592/
+«Smooth Drum Loop 110bpm» — thatjeffcarter (Freesound), CC BY 3.0, https://freesound.org/s/146688/
+«120bpm Loop P101» — Strever953 (Freesound), CC0 1.0, https://freesound.org/s/147269/
+«120bpm Loop P108» — Strever953 (Freesound), CC0 1.0, https://freesound.org/s/147276/
+«Rhythm 1 Clean Gated - 95 BPM» — Khoon (Freesound), CC0 1.0, https://freesound.org/s/151008/
+«boxCamDrum_fourDownWithHats» — deleted_user_2627647 (Freesound), CC BY 3.0, https://freesound.org/s/151260/
+«fs drum loop 175» — freestylednb (Freesound), CC BY 3.0, https://freesound.org/s/151351/
+«fs172mm» — freestylednb (Freesound), CC BY 3.0, https://freesound.org/s/151352/
+«Funk Bitxl op i1» — brudelarge (Freesound), CC0 1.0, https://freesound.org/s/151841/
+«harmonic loop» — k2tr (Freesound), CC0 1.0, https://freesound.org/s/151866/
+«guigui loop 4 120bpm» — Technohippy (Freesound), CC0 1.0, https://freesound.org/s/152605/
+«guigui loop 2 120bpm» — Technohippy (Freesound), CC0 1.0, https://freesound.org/s/152607/
+«guigui loop 1 120bpm» — Technohippy (Freesound), CC0 1.0, https://freesound.org/s/152608/
+«Electro-House Beat 01» — usinggarageband (Freesound), CC BY 3.0, https://freesound.org/s/152644/
+«Dirty Hiphop Beat» — usinggarageband (Freesound), CC BY 3.0, https://freesound.org/s/152648/
+«Industrial Beat» — usinggarageband (Freesound), CC BY 3.0, https://freesound.org/s/152649/
+«Hiphop Beat» — usinggarageband (Freesound), CC BY 3.0, https://freesound.org/s/152653/
+«House Beat 124bpm» — sumsun (Freesound), CC0 1.0, https://freesound.org/s/152670/
+«Minimal__glitch_dubstep_beat_140» — DirtyJewbs (Freesound), CC BY 3.0, https://freesound.org/s/152947/
+«Minimal_Dubstep_loop_140bpm» — DirtyJewbs (Freesound), CC BY 3.0, https://freesound.org/s/152948/
+«Funk_kit02_125bpm» — levite_sound (Freesound), CC BY 3.0, https://freesound.org/s/155724/
+«Funk_kit01_125bpm» — levite_sound (Freesound), CC BY 3.0, https://freesound.org/s/155725/
+«96BPM-Hip-Hop Beat» — digitalvalues (Freesound), CC BY 3.0, https://freesound.org/s/156080/
+«82 BPM Hip-Hop Beat» — digitalvalues (Freesound), CC BY 3.0, https://freesound.org/s/156081/
+«78BPM-Hip-Hip Beat 001» — digitalvalues (Freesound), CC BY 3.0, https://freesound.org/s/156082/
+«On Road loop3» — cheeseymofodude (Freesound), CC0 1.0, https://freesound.org/s/157661/
+«dooploop» — tim.kahn (Freesound), CC BY 3.0, https://freesound.org/s/163438/
+«Abstract Hip Hop Beat 1 - Loop (Wav)» — afleetingspeck (Freesound), CC0 1.0, https://freesound.org/s/166029/
+«House Hop Beat 3 - Loop (Wav)» — afleetingspeck (Freesound), CC0 1.0, https://freesound.org/s/166084/
+«Beat 5 - Loop (Wav)» — afleetingspeck (Freesound), CC0 1.0, https://freesound.org/s/166177/
+«Udu Loop 99 BPM» — ultradust (Freesound), CC BY 3.0, https://freesound.org/s/167173/
+«108BPM Hip-Hop Loop» — digitalvalues (Freesound), CC BY 3.0, https://freesound.org/s/167728/
+«82 BPM Hip-Hop loop 001» — digitalvalues (Freesound), CC BY 3.0, https://freesound.org/s/167729/
+«Tight snare Beat_155bpm» — NenadSimic (Freesound), CC BY 3.0, https://freesound.org/s/168672/
+«Drums_120bpm_closedhat_snareghost_loop1» — tichec (Freesound), CC0 1.0, https://freesound.org/s/169870/
+«Drums_120bpm_fill_loop1» — tichec (Freesound), CC0 1.0, https://freesound.org/s/169872/
+«house drumloop 1» — OttoRecV8 (Freesound), CC0 1.0, https://freesound.org/s/169938/
+«house drumloop 2» — OttoRecV8 (Freesound), CC0 1.0, https://freesound.org/s/169939/
+«House Loop_127bpm» — NenadSimic (Freesound), CC BY 3.0, https://freesound.org/s/171185/
+«Fast Break Beat 2 » — YSJ_Sounds (Freesound), CC0 1.0, https://freesound.org/s/171604/
+«Perdie shuffle beat» — YSJ_Sounds (Freesound), CC0 1.0, https://freesound.org/s/171607/
+«old school bit -86BPM (rock-HIPhop)» — Link-Boy (Freesound), CC0 1.0, https://freesound.org/s/174451/
+«old school bit -110BPM (street bit)» — Link-Boy (Freesound), CC0 1.0, https://freesound.org/s/174452/
+«aluafjorda» — arseniiv (Freesound), CC0 1.0, https://freesound.org/s/174722/
+«garage 135» — k2tr (Freesound), CC0 1.0, https://freesound.org/s/175839/
+«Piano Loop (Root Key C Minor)» — Goup_1 (Freesound), CC BY 3.0, https://freesound.org/s/176322/
+«Strings GMajor 83 BPM» — Spol (Freesound), CC0 1.0, https://freesound.org/s/176924/
+«140 break beat simple loop» — Louderest (Freesound), CC BY 3.0, https://freesound.org/s/177801/
+«140 bpm break beat loop 2» — Louderest (Freesound), CC BY 3.0, https://freesound.org/s/177802/
+«Jungle Drums based off of amen breaks» — DjFaraj (Freesound), CC0 1.0, https://freesound.org/s/178771/
+«drum zaloop elehtra!» — StrayDigy (Freesound), CC0 1.0, https://freesound.org/s/180446/
+«beatloop» — luketande (Freesound), CC0 1.0, https://freesound.org/s/180657/
+«Loop 2 (140 BPM)» — Goup_1 (Freesound), CC BY 3.0, https://freesound.org/s/181390/
+«ramjacappleflange 2» — ramjac (Freesound), CC BY 3.0, https://freesound.org/s/18419/
+«ramjacdrumting» — ramjac (Freesound), CC BY 3.0, https://freesound.org/s/18423/
+«ramjacnskit3» — ramjac (Freesound), CC BY 3.0, https://freesound.org/s/18432/
+«ramjacritmobeat1» — ramjac (Freesound), CC BY 3.0, https://freesound.org/s/18434/
+«140 dubstep loop 6» — OttoRecV8 (Freesound), CC BY 3.0, https://freesound.org/s/185291/
+«140 dubstep loop 7» — OttoRecV8 (Freesound), CC BY 3.0, https://freesound.org/s/185365/
+«pianob-110bpm» — arseniiv (Freesound), CC0 1.0, https://freesound.org/s/188691/
+«Break Delay» — jaffa1970 (Freesound), CC0 1.0, https://freesound.org/s/188784/
+«ElectronicPerk1_LC_120bpm» — aikighost (Freesound), CC0 1.0, https://freesound.org/s/19064/
+«ElectronicPerk2_LC_120bpm» — aikighost (Freesound), CC0 1.0, https://freesound.org/s/19065/
+«ElectronicPerk3_LC_120bpm» — aikighost (Freesound), CC0 1.0, https://freesound.org/s/19066/
+«Stereo DnB (2)» — 24thelement (Freesound), CC BY 3.0, https://freesound.org/s/192346/
+«Thorns to the Beat» — 24thelement (Freesound), CC BY 3.0, https://freesound.org/s/193757/
+«The Agg. Loop 2 Bpm 80» — NovaSoundTechnology (Freesound), CC0 1.0, https://freesound.org/s/198035/
+«The Agg. Loop 1 Bpm 100» — NovaSoundTechnology (Freesound), CC0 1.0, https://freesound.org/s/198036/
+«dubstep5» — LoopPacks (Freesound), CC BY 3.0, https://freesound.org/s/200852/
+«hiphop-35» — LoopPacks (Freesound), CC BY 3.0, https://freesound.org/s/200896/
+«drums2_Master» — LoopPacks (Freesound), CC BY 3.0, https://freesound.org/s/201138/
+«house loop 120 bpm» — waveplay_old (Freesound), CC BY 3.0, https://freesound.org/s/202337/
+«acousticguitar02» — luckylittleraven (Freesound), CC BY 3.0, https://freesound.org/s/202787/
+«HH_loop_93 bpm» — Vinnie_Palermo (Freesound), CC0 1.0, https://freesound.org/s/209345/
+«HH_loop_91 bpm» — Vinnie_Palermo (Freesound), CC0 1.0, https://freesound.org/s/209346/
+«HH_loop_110bpm» — Vinnie_Palermo (Freesound), CC0 1.0, https://freesound.org/s/209348/
+«HH_loop_99bpm» — Vinnie_Palermo (Freesound), CC0 1.0, https://freesound.org/s/209349/
+«HH_loop_94bpm» — Vinnie_Palermo (Freesound), CC0 1.0, https://freesound.org/s/209350/
+«Piano 4 bar 140bpm *4» — shitefromaheight (Freesound), CC0 1.0, https://freesound.org/s/209814/
+«testing DVS guitar 100bpm» — arseniiv (Freesound), CC0 1.0, https://freesound.org/s/210832/
+«4Front Piano + rev 70bpm» — arseniiv (Freesound), CC0 1.0, https://freesound.org/s/210835/
+«138 bpm drum loop» — Garzul (Freesound), CC0 1.0, https://freesound.org/s/213654/
+«quiz game music loop BPM 90» — portwain (Freesound), CC0 1.0, https://freesound.org/s/220060/
+«Var 3.LP 130bpm» — --DeletedUser-- (Freesound), CC0 1.0, https://freesound.org/s/220541/
+«hunter_90bpm» — nikolat (Freesound), CC BY 3.0, https://freesound.org/s/22130/
+«classic 909 beat 119 bpm» — waveplay_old (Freesound), CC0 1.0, https://freesound.org/s/221873/
+«LoopIt_Rock_01 (124.716 bpm)» — deleted_user_133379 (Freesound), CC BY 3.0, https://freesound.org/s/22867/
+«LoopIt_Rock_02 (109.6 bpm)» — deleted_user_133379 (Freesound), CC BY 3.0, https://freesound.org/s/22868/
+«LoopIt_Rock_04 (139.909 bpm)» — deleted_user_133379 (Freesound), CC BY 3.0, https://freesound.org/s/22869/
+«LoopIt_Rock_05 (109 bpm)» — deleted_user_133379 (Freesound), CC BY 3.0, https://freesound.org/s/22870/
+«LoopIt_Rock_06 (129.198 bpm)» — deleted_user_133379 (Freesound), CC BY 3.0, https://freesound.org/s/22871/
+«Phazed Gator Beats» — John Scott (Freesound), CC0 1.0, https://freesound.org/s/22873/
+«130BPM 32 Beat Loop» — x86cam (Freesound), CC0 1.0, https://freesound.org/s/233709/
+«duppyElectro02_120bpm» — djduppy (Freesound), CC BY 3.0, https://freesound.org/s/23559/
+«duppyGarage01b_126bpm» — djduppy (Freesound), CC BY 3.0, https://freesound.org/s/23560/
+«duppyHipFunk03_120bpm» — djduppy (Freesound), CC BY 3.0, https://freesound.org/s/23564/
+«duppyHipFunk04_120bpm» — djduppy (Freesound), CC BY 3.0, https://freesound.org/s/23565/
+«duppyHouse01_140bpm» — djduppy (Freesound), CC BY 3.0, https://freesound.org/s/23567/
+«duppyHouse02_130bpm» — djduppy (Freesound), CC BY 3.0, https://freesound.org/s/23568/
+«duppyRagga01_105bpm» — djduppy (Freesound), CC BY 3.0, https://freesound.org/s/23571/
+«20140525_attackloop_78BPM_4_4_Analog_2_Kit_mixdown12» — Jovica (Freesound), CC BY 3.0, https://freesound.org/s/238651/
+«20140525_attackloop_78BPM_4_4_Analog_2_Kit_mixdown11» — Jovica (Freesound), CC BY 3.0, https://freesound.org/s/238652/
+«20140525_attackloop_78BPM_4_4_Analog_2_Kit_mixdown10» — Jovica (Freesound), CC BY 3.0, https://freesound.org/s/238653/
+«20140525_attackloop_78BPM_4_4_Analog_2_Kit_mixdown1» — Jovica (Freesound), CC BY 3.0, https://freesound.org/s/238654/
+«20140525_attackloop_78BPM_4_4_Analog_2_Kit_mixdown16» — Jovica (Freesound), CC BY 3.0, https://freesound.org/s/238655/
+«20140525_attackloop_78BPM_4_4_Analog_2_Kit_mixdown15» — Jovica (Freesound), CC BY 3.0, https://freesound.org/s/238656/
+«20140525_attackloop_78BPM_4_4_Analog_2_Kit_mixdown14» — Jovica (Freesound), CC BY 3.0, https://freesound.org/s/238657/
+«20140525_attackloop_78BPM_4_4_Analog_2_Kit_mixdown13» — Jovica (Freesound), CC BY 3.0, https://freesound.org/s/238658/
+«20140525_attackloop_78BPM_4_4_Analog_2_Kit_mixdown3» — Jovica (Freesound), CC BY 3.0, https://freesound.org/s/238659/
+«20140525_attackloop_78BPM_4_4_Analog_2_Kit_mixdown5» — Jovica (Freesound), CC BY 3.0, https://freesound.org/s/238661/
+«20140525_attackloop_78BPM_4_4_Analog_2_Kit_mixdown4» — Jovica (Freesound), CC BY 3.0, https://freesound.org/s/238662/
+«20140525_attackloop_78BPM_4_4_Analog_2_Kit_mixdown6» — Jovica (Freesound), CC BY 3.0, https://freesound.org/s/238663/
+«20140525_attackloop_78BPM_4_4_Analog_2_Kit_mixdown8» — Jovica (Freesound), CC BY 3.0, https://freesound.org/s/238664/
+«20140525_attackloop_78BPM_4_4_Analog_2_Kit_mixdown9» — Jovica (Freesound), CC BY 3.0, https://freesound.org/s/238665/
+«20140525_attackloop_78BPM_4_4_Analog_2_Kit_mixdown7» — Jovica (Freesound), CC BY 3.0, https://freesound.org/s/238666/
+«[20] s-piano» — arseniiv (Freesound), CC0 1.0, https://freesound.org/s/238748/
+«Drumloop 90 FD & more - 1 bar - 90 BPM (no swing)» — Bronxio (Freesound), CC0 1.0, https://freesound.org/s/239474/
+«Drumloop The 'Bigbeat a 100' one - 1 bar - 100 BPM (no swing)» — Bronxio (Freesound), CC0 1.0, https://freesound.org/s/240098/
+«Drumloop 'Wey' - 4 bar - 90 BPM (no swing)» — Bronxio (Freesound), CC0 1.0, https://freesound.org/s/240099/
+«synth» — drandarko (Freesound), CC0 1.0, https://freesound.org/s/240971/
+«drum_loop_4bars_100bpm» — lezaarth (Freesound), CC0 1.0, https://freesound.org/s/242590/
+«140 BPM (Reggae / Dubstep beat crossover)» — Bliss (Freesound), CC0 1.0, https://freesound.org/s/244105/
+«hiphop mpc-sp» — Insidebeat (Freesound), CC0 1.0, https://freesound.org/s/245048/
+«hiphop mpc-sp 2» — Insidebeat (Freesound), CC0 1.0, https://freesound.org/s/245098/
+«120 bpm 80's melody loop» — waveplay_old (Freesound), CC0 1.0, https://freesound.org/s/246385/
+«Retro breakbeat with swing (110BPM)» — druidbloke (Freesound), CC BY 3.0, https://freesound.org/s/248297/
+«Basic Break» — VEXST (Freesound), CC BY 3.0, https://freesound.org/s/24930/
+«Tech-Step Break» — VEXST (Freesound), CC BY 3.0, https://freesound.org/s/24939/
+«Tiny Kick Break» — VEXST (Freesound), CC BY 3.0, https://freesound.org/s/24941/
+«Seq_melan_100» — k2tr (Freesound), CC0 1.0, https://freesound.org/s/250973/
+«floating to nowhere synth 115bpm» — yapppy (Freesound), CC0 1.0, https://freesound.org/s/251249/
+«drum 130bpm» — yapppy (Freesound), CC0 1.0, https://freesound.org/s/251250/
+«thing piano 120bpm» — jim68000 (Freesound), CC BY 3.0, https://freesound.org/s/25765/
+«140 BPM breakbeat loop with funky stereo» — unfa (Freesound), CC BY 3.0, https://freesound.org/s/259869/
+«Breakbeat Drum Loop 122 bpm» — orangefreesounds (Freesound), CC BY 3.0, https://freesound.org/s/260820/
+«Piano Chord Progression (F - 120 BPM)» — Xinematix (Freesound), CC BY 3.0, https://freesound.org/s/261324/
+«Action Percussion Metallic 1 (120 BPM)» — Xinematix (Freesound), CC BY 3.0, https://freesound.org/s/261420/
+«Orchestra Strings Pad 2 (Em - 120 BPM)» — Xinematix (Freesound), CC BY 3.0, https://freesound.org/s/261563/
+«Natural Strings Chord Progression (Am - 120 BPM)» — Xinematix (Freesound), CC BY 3.0, https://freesound.org/s/262441/
+«Action Percussion Variations (120 BPM)» — Xinematix (Freesound), CC BY 3.0, https://freesound.org/s/262446/
+«Delayed Piano Loop 120 bpm» — orangefreesounds (Freesound), CC BY 3.0, https://freesound.org/s/262461/
+«Amen Break B (160 BPM) » — Kevcio (Freesound), CC0 1.0, https://freesound.org/s/263869/
+«Drum Loop Percussions 140 bpm» — orangefreesounds (Freesound), CC BY 3.0, https://freesound.org/s/265078/
+«Tortoise vs. Hare_160bpm» — NenadSimic (Freesound), CC0 1.0, https://freesound.org/s/268110/
+«Old School Break» — jaffa1970 (Freesound), CC0 1.0, https://freesound.org/s/268712/
+«140bpm Piano Solo 11.Apr_12» — shitefromaheight (Freesound), CC BY 3.0, https://freesound.org/s/269545/
+«140bpm Piano Solo 11.Apr_10» — shitefromaheight (Freesound), CC BY 3.0, https://freesound.org/s/269547/
+«140bpm Piano Solo 11.Apr_1» — shitefromaheight (Freesound), CC BY 3.0, https://freesound.org/s/269548/
+«140bpm Piano Solo 11.Apr_4» — shitefromaheight (Freesound), CC BY 3.0, https://freesound.org/s/269549/
+«140bpm Piano Solo 11.Apr_3» — shitefromaheight (Freesound), CC BY 3.0, https://freesound.org/s/269550/
+«140bpm Piano Solo 11.Apr_14» — shitefromaheight (Freesound), CC BY 3.0, https://freesound.org/s/269551/
+«140bpm Piano Solo 11.Apr_13» — shitefromaheight (Freesound), CC BY 3.0, https://freesound.org/s/269552/
+«140bpm Piano Solo 11.Apr_6» — shitefromaheight (Freesound), CC BY 3.0, https://freesound.org/s/269553/
+«140bpm Piano Solo 11.Apr_5» — shitefromaheight (Freesound), CC BY 3.0, https://freesound.org/s/269554/
+«140bpm Piano Solo 11.Apr_8» — shitefromaheight (Freesound), CC BY 3.0, https://freesound.org/s/269555/
+«140bpm Piano Solo 11.Apr_7» — shitefromaheight (Freesound), CC BY 3.0, https://freesound.org/s/269556/
+«140bpm Piano Solo 11.Apr_9» — shitefromaheight (Freesound), CC BY 3.0, https://freesound.org/s/269557/
+«Song2_PIANO_Do_4:4_80bpms» — bcnlab (Freesound), CC0 1.0, https://freesound.org/s/270693/
+«Song1_PIANO_Do_4:4_80bpms» — bcnlab (Freesound), CC0 1.0, https://freesound.org/s/270727/
+«Song3_BASS_Do_4:4_80bpms» — bcnlab (Freesound), CC0 1.0, https://freesound.org/s/270751/
+«dnbBreak170_E» — spinozz (Freesound), CC0 1.0, https://freesound.org/s/271044/
+«aksynthloop 2» — ERH (Freesound), CC BY 3.0, https://freesound.org/s/28433/
+«kbeat 120bpm loop 6» — ERH (Freesound), CC BY 3.0, https://freesound.org/s/28441/
+«Eb_blues_riff» — UncleSigmund (Freesound), CC0 1.0, https://freesound.org/s/30149/
+«cello 6 loop» — ERH (Freesound), CC BY 3.0, https://freesound.org/s/30190/
+«cello14 loop» — ERH (Freesound), CC BY 3.0, https://freesound.org/s/30191/
+«string 1  loop» — ERH (Freesound), CC BY 3.0, https://freesound.org/s/30192/
+«RnB130bpm» — johnnypanic (Freesound), CC BY 3.0, https://freesound.org/s/30196/
+«loop1_120bpm» — irrlicht (Freesound), CC BY 3.0, https://freesound.org/s/30217/
+«slow-heavy-beat-002-(100BPM)» — druidbloke (Freesound), CC BY 3.0, https://freesound.org/s/319318/
+« Amen Break F (180 BPM) (16 BARS)» — Kevcio (Freesound), CC0 1.0, https://freesound.org/s/320952/
+«piano_2_140bpm» — -zin- (Freesound), CC BY 3.0, https://freesound.org/s/32158/
+«Fl-lp-5-9b» — visual (Freesound), CC0 1.0, https://freesound.org/s/324722/
+«BluesHipHop_DodgyLoops_Dodgy_C» — DodgyLoops (Freesound), CC BY 3.0, https://freesound.org/s/329127/
+«Funk Guitar Loop 114 bpm» — orangefreesounds (Freesound), CC BY 3.0, https://freesound.org/s/331365/
+«Break Beat Drum Loop 140 BPM» — SSS_Samples (Freesound), CC BY 3.0, https://freesound.org/s/339117/
+«4 to Floor Drum Loop» — SSS_Samples (Freesound), CC BY 3.0, https://freesound.org/s/339118/
+«Disco Beat 114 bpm» — FullMetalJedi (Freesound), CC0 1.0, https://freesound.org/s/339312/
+«Przeszkadzajki 16 Bars» — kwazi (Freesound), CC BY 3.0, https://freesound.org/s/34117/
+«Acoustic Guitar Loop» — mooncubedesign (Freesound), CC0 1.0, https://freesound.org/s/344082/
+«C Major 9 Bossa Nova Guitar» — GioMilko (Freesound), CC BY 3.0, https://freesound.org/s/344211/
+«II-V-I Bossa Nova Guitar» — GioMilko (Freesound), CC BY 3.0, https://freesound.org/s/344212/
+«City Wind Synth Loop 1» — Stereo Surgeon (Freesound), CC0 1.0, https://freesound.org/s/345004/
+«City Wind Synth Loop 2» — Stereo Surgeon (Freesound), CC0 1.0, https://freesound.org/s/345005/
+«beat2_90BPM» — Hoerspielwerkstatt_HEF (Freesound), CC0 1.0, https://freesound.org/s/345260/
+«beat1_90BPM» — Hoerspielwerkstatt_HEF (Freesound), CC0 1.0, https://freesound.org/s/345261/
+«beat7_90BPM» — Hoerspielwerkstatt_HEF (Freesound), CC0 1.0, https://freesound.org/s/345263/
+«beat9_90BPM» — Hoerspielwerkstatt_HEF (Freesound), CC0 1.0, https://freesound.org/s/345267/
+«beat8_90BPM» — Hoerspielwerkstatt_HEF (Freesound), CC0 1.0, https://freesound.org/s/345268/
+«sydance3_123bpm» — Hoerspielwerkstatt_HEF (Freesound), CC0 1.0, https://freesound.org/s/345393/
+«sydance7_123bpm» — Hoerspielwerkstatt_HEF (Freesound), CC0 1.0, https://freesound.org/s/345397/
+«sydance5_123bpm» — Hoerspielwerkstatt_HEF (Freesound), CC0 1.0, https://freesound.org/s/345399/
+«sydance8_123bpm» — Hoerspielwerkstatt_HEF (Freesound), CC0 1.0, https://freesound.org/s/345402/
+«134 bpm drums - 7 Arm (loop)» — Paradox39 (Freesound), CC0 1.0, https://freesound.org/s/345566/
+«CLN GUIT FX 130BPM 7» — REVEREND.BLACK (Freesound), CC BY 3.0, https://freesound.org/s/348381/
+«126  Num Element dagcb» — fran_ky (Freesound), CC0 1.0, https://freesound.org/s/350701/
+«drum_kit_acoustic120» — dr_skitz (Freesound), CC0 1.0, https://freesound.org/s/353853/
+«AnthoClar-120-111» — visual (Freesound), CC0 1.0, https://freesound.org/s/360354/
+«Minimal Tech House Beat» — Teacoma (Freesound), CC0 1.0, https://freesound.org/s/360375/
+«Eternal» — T_Beau (Freesound), CC0 1.0, https://freesound.org/s/364223/
+«Harplove-E221» — visual (Freesound), CC BY 3.0, https://freesound.org/s/368148/
+«130 BPM Chords» — SSS_Samples (Freesound), CC BY 3.0, https://freesound.org/s/368723/
+«140 BPM Stutter Chords» — SSS_Samples (Freesound), CC BY 3.0, https://freesound.org/s/369042/
+«Chords» — freetunes88 (Freesound), CC0 1.0, https://freesound.org/s/369646/
+«ArpDial9» — visual (Freesound), CC0 1.0, https://freesound.org/s/371151/
+«Guitar Chords» — GioMilko (Freesound), CC BY 3.0, https://freesound.org/s/378143/
+«Str-Slix47» — visual (Freesound), CC0 1.0, https://freesound.org/s/381274/
+«Hyacinto-Magnificento 17» — visual (Freesound), CC0 1.0, https://freesound.org/s/381293/
+«120 BPM Basic Drum loop» — waveplay_old (Freesound), CC BY 3.0, https://freesound.org/s/381353/
+«A7 12 Bar Blues Guitar Comping» — GioMilko (Freesound), CC0 1.0, https://freesound.org/s/385126/
+«Trip Acoustic Beat» — Scydan (Freesound), CC0 1.0, https://freesound.org/s/385676/
+«~120 bpm drum loop» — waveplay_old (Freesound), CC0 1.0, https://freesound.org/s/392215/
+«breakbeat_hiphop_A4_4bar_96bpm» — MustardPlug (Freesound), CC0 1.0, https://freesound.org/s/395058/
+«Amen Break loop (174 BPM)» — Chameon (Freesound), CC0 1.0, https://freesound.org/s/398099/
+«plucked TheCureish2» — jus (Freesound), CC BY 3.0, https://freesound.org/s/39871/
+«Queens_Loop_120bpm» — newagesoup (Freesound), CC0 1.0, https://freesound.org/s/399085/
+«Lowkey 1» — visual (Freesound), CC0 1.0, https://freesound.org/s/400601/
+«Brazilian_Percussion_Loop_End_2bars_120bpm» — eardeer (Freesound), CC BY 3.0, https://freesound.org/s/402329/
+«Classical Piano Loop» — User391915396 (Freesound), CC0 1.0, https://freesound.org/s/402953/
+«Dance Beat» — TheFlakesMaster (Freesound), CC0 1.0, https://freesound.org/s/404052/
+«Drop_da_Beat_83BPM» — M-RED (Freesound), CC BY 3.0, https://freesound.org/s/40962/
+«trap loop 2» — emceeciscokid (Freesound), CC BY 3.0, https://freesound.org/s/410511/
+«untitled piano loop 075bpm» — stixthule (Freesound), CC0 1.0, https://freesound.org/s/412909/
+«untitled piano loop 0811 084bpm» — stixthule (Freesound), CC0 1.0, https://freesound.org/s/412910/
+«136bpmloop» — UncleSigmund (Freesound), CC0 1.0, https://freesound.org/s/41305/
+«guitar loop 570B 105bpm» — stixthule (Freesound), CC0 1.0, https://freesound.org/s/413088/
+«guitar loop 570A 105bpm» — stixthule (Freesound), CC0 1.0, https://freesound.org/s/413089/
+«guitar loop 570C 105bpm» — stixthule (Freesound), CC0 1.0, https://freesound.org/s/413092/
+«sacred loop 2415B 84bpm» — stixthule (Freesound), CC0 1.0, https://freesound.org/s/413132/
+«sacred loop 2415A 84bpm» — stixthule (Freesound), CC0 1.0, https://freesound.org/s/413133/
+«synth loop 6009A 120bpm» — stixthule (Freesound), CC0 1.0, https://freesound.org/s/413136/
+«synth loop 1209A 90bpm» — stixthule (Freesound), CC0 1.0, https://freesound.org/s/413137/
+«synth loop 105bpm» — stixthule (Freesound), CC0 1.0, https://freesound.org/s/413138/
+«sacred loop 2415C 84bpm» — stixthule (Freesound), CC0 1.0, https://freesound.org/s/413139/
+«Melody Loop 130 Bpm» — Greek555 (Freesound), CC0 1.0, https://freesound.org/s/414446/
+«110-swallow» — chiptraxxx (Freesound), CC0 1.0, https://freesound.org/s/414994/
+«124-carrot_man» — chiptraxxx (Freesound), CC0 1.0, https://freesound.org/s/415003/
+«145-sunrise-loop» — chiptraxxx (Freesound), CC0 1.0, https://freesound.org/s/415007/
+«130-arpstrings» — chiptraxxx (Freesound), CC0 1.0, https://freesound.org/s/415010/
+«Medieval Flute Loop 124 bpm» — CarlosCarty (Freesound), CC BY 3.0, https://freesound.org/s/416512/
+«110drumloop» — NoiseCollector (Freesound), CC BY 3.0, https://freesound.org/s/41754/
+«Techno Dance Beat» — Teacoma (Freesound), CC0 1.0, https://freesound.org/s/417774/
+«glassy synth melody 120bpm» — @realdavidfloat (Freesound), CC0 1.0, https://freesound.org/s/418951/
+«120 bpms» — LS (Freesound), CC BY 3.0, https://freesound.org/s/42023/
+«trap bell loop» — monstera (Freesound), CC0 1.0, https://freesound.org/s/423079/
+«simple kalimba loop on 120 bpm» — crazymonke9 (Freesound), CC BY 3.0, https://freesound.org/s/423385/
+«Los Peces en el Mar Loop B» — CarlosCarty (Freesound), CC0 1.0, https://freesound.org/s/424706/
+«Los Peces en el Mar Intro» — CarlosCarty (Freesound), CC0 1.0, https://freesound.org/s/424708/
+«Los Peces en el Mar The End 02» — CarlosCarty (Freesound), CC0 1.0, https://freesound.org/s/424709/
+«Los Peces en el Mar The End 01» — CarlosCarty (Freesound), CC0 1.0, https://freesound.org/s/424710/
+«DIZI FLUTE LOOP 10 120 BPM» — CarlosCarty (Freesound), CC BY 3.0, https://freesound.org/s/429055/
+«112-galaxy-pad» — chiptraxxx (Freesound), CC0 1.0, https://freesound.org/s/431186/
+«136-playing-with-flutes» — chiptraxxx (Freesound), CC0 1.0, https://freesound.org/s/431188/
+«119-synth-symphony-poop-loop» — chiptraxxx (Freesound), CC0 1.0, https://freesound.org/s/431201/
+«106 BPM Drum Loop 2» — esares (Freesound), CC0 1.0, https://freesound.org/s/431873/
+«120 BPM Drum Loop 2» — esares (Freesound), CC0 1.0, https://freesound.org/s/431875/
+«91loopypoopy4» — NoiseCollector (Freesound), CC BY 3.0, https://freesound.org/s/43266/
+«91loopypoopy91» — NoiseCollector (Freesound), CC BY 3.0, https://freesound.org/s/43272/
+«congo3_130» — mkoenig (Freesound), CC BY 3.0, https://freesound.org/s/43540/
+«120 bpm basic drums» — expt (Freesound), CC BY 3.0, https://freesound.org/s/441771/
+«Aminor (Am G F E - 110bpm)» — Pax11 (Freesound), CC0 1.0, https://freesound.org/s/444443/
+«backside of the moon Elec git loop 1 90bpm» — ShortBusMusic (Freesound), CC0 1.0, https://freesound.org/s/444923/
+«Keyboard_clarinet (Cmajor-110bpm)» — Pax11 (Freesound), CC0 1.0, https://freesound.org/s/445454/
+«piano_pop (Amajor-100bpm)» — Pax11 (Freesound), CC0 1.0, https://freesound.org/s/447127/
+«piano_pop1 (Amajor-100bpm)» — Pax11 (Freesound), CC0 1.0, https://freesound.org/s/447129/
+«Piano_asia (bminor-100bpm)» — Pax11 (Freesound), CC BY 3.0, https://freesound.org/s/447735/
+«E_blues (100bpm)» — Pax11 (Freesound), CC BY 3.0, https://freesound.org/s/447736/
+«D_ballad (100bpm)» — Pax11 (Freesound), CC BY 3.0, https://freesound.org/s/447737/
+«piano_polka (100bpm)» — Pax11 (Freesound), CC BY 3.0, https://freesound.org/s/449695/
+«Andean Chill Out Am 122bpm» — CarlosCarty (Freesound), CC BY 3.0, https://freesound.org/s/451315/
+«Pad» — jesuswaffle (Freesound), CC0 1.0, https://freesound.org/s/45461/
+«Emotional Symphony String Ensemble 001 with Tail (A#m - 70 BPM)» — Xinematix (Freesound), CC BY 3.0, https://freesound.org/s/455095/
+«Emotional Symphony String Ensemble 001 (A#m - 70 BPM)» — Xinematix (Freesound), CC BY 3.0, https://freesound.org/s/455096/
+«Chords» — jesuswaffle (Freesound), CC0 1.0, https://freesound.org/s/45560/
+«Piano» — jesuswaffle (Freesound), CC0 1.0, https://freesound.org/s/45565/
+«Synth3» — jesuswaffle (Freesound), CC0 1.0, https://freesound.org/s/45568/
+«inlinebeats_-_lead-loop-96bpm» — inlinebeats (Freesound), CC0 1.0, https://freesound.org/s/458040/
+«Piano 100BPM E» — animastudios (Freesound), CC0 1.0, https://freesound.org/s/458523/
+«Free Music Background Loop 002» — Slaking_97 (Freesound), CC BY 3.0, https://freesound.org/s/459706/
+«Pan Flute PanPipe Loop Kygo Style 03 Cm 84bpm» — CarlosCarty (Freesound), CC BY 3.0, https://freesound.org/s/459778/
+«Untitled» — DTOS (Freesound), CC0 1.0, https://freesound.org/s/462026/
+«Mamnun 2 (90 bpm)» — Antifragility (Freesound), CC BY 3.0, https://freesound.org/s/462108/
+«Quena Bamboo Flute Latin Loop 05 100bpm A» — CarlosCarty (Freesound), CC BY 3.0, https://freesound.org/s/463716/
+«F maj soft intro» — robcro6010 (Freesound), CC BY 3.0, https://freesound.org/s/465684/
+«SlopeE13» — visual (Freesound), CC0 1.0, https://freesound.org/s/465775/
+«Kindness-C325» — visual (Freesound), CC BY 3.0, https://freesound.org/s/465779/
+«Kindness-C211» — visual (Freesound), CC BY 3.0, https://freesound.org/s/465781/
+«Cm7 Dm7 115bpm loop» — matt141141 (Freesound), CC0 1.0, https://freesound.org/s/469283/
+«QUENA CHORD LOOP Am Em 98 bpm» — CarlosCarty (Freesound), CC BY 3.0, https://freesound.org/s/469514/
+«Piano Key intro100 bpm» — Matematik_production (Freesound), CC0 1.0, https://freesound.org/s/474382/
+«Morphine intro100 bpm» — Matematik_production (Freesound), CC0 1.0, https://freesound.org/s/474383/
+«B_folky (apr. 90bpm)» — Pax11 (Freesound), CC BY 3.0, https://freesound.org/s/474619/
+«Spiral_Arpeggiator_by_DSQT_160_bpm» — Disquantic (Freesound), CC BY 3.0, https://freesound.org/s/474781/
+«Folky Gis (120 bpm)» — Pax11 (Freesound), CC BY 3.0, https://freesound.org/s/474921/
+«guitar [fmin 148 bpm]» — skratan (Freesound), CC0 1.0, https://freesound.org/s/474961/
+«found it» — ADnova (Freesound), CC0 1.0, https://freesound.org/s/475297/
+«hoofed v1-02» — HearYou01 (Freesound), CC BY 3.0, https://freesound.org/s/475975/
+«Ambient Piano Loop 12 (Ambiance & Manipulation)-(120 BPM)» — Erokia (Freesound), CC BY 3.0, https://freesound.org/s/476259/
+«Ambient Piano Loop 41_7 (Full-Ambiance)-(170 BPM)» — Erokia (Freesound), CC BY 3.0, https://freesound.org/s/476454/
+«Ambient Piano Loop 20_4 (Ambiance)-(174 Bpm)» — Erokia (Freesound), CC BY 3.0, https://freesound.org/s/476528/
+«FakeRhodes_pop (Cmajor-120bpm)» — Pax11 (Freesound), CC BY 3.0, https://freesound.org/s/476583/
+«E_blues (120bpm)» — Pax11 (Freesound), CC BY 3.0, https://freesound.org/s/476681/
+«Blues Loop Lick @92bpm» — MattiaGiovanetti (Freesound), CC BY 3.0, https://freesound.org/s/477877/
+«dead-wrld-dope-trap-piano-keys-loop 150bpm Fm» — itsmochajones (Freesound), CC BY 3.0, https://freesound.org/s/479408/
+«no-sleep-nick-mira-x-juice-wrld-type-piano-keys-loop 150bpm Dm» — itsmochajones (Freesound), CC BY 3.0, https://freesound.org/s/479410/
+«LCA_172_Keys_G_PianoGate» — Loop_Cult (Freesound), CC0 1.0, https://freesound.org/s/484612/
+«LCA_172_Keys_A_Lalluby» — Loop_Cult (Freesound), CC0 1.0, https://freesound.org/s/484613/
+«LCA_172_Synth_G#_ApparitionPad» — Loop_Cult (Freesound), CC0 1.0, https://freesound.org/s/484619/
+«LCKK_120_Synth_E_Guitarish_01» — Loop_Cult (Freesound), CC0 1.0, https://freesound.org/s/484654/
+«TS-SYNTHCHOP 141 » — truscience (Freesound), CC BY 3.0, https://freesound.org/s/485033/
+«Piano loop 130bpm» — Anasas6 (Freesound), CC0 1.0, https://freesound.org/s/486302/
+«130-house-piano» — chiptraxxx (Freesound), CC0 1.0, https://freesound.org/s/490710/
+«Emotional Piano 004 (D#m-80)» — Xinematix (Freesound), CC0 1.0, https://freesound.org/s/491281/
+«Emotional Piano 003 (D#m-80)» — Xinematix (Freesound), CC0 1.0, https://freesound.org/s/491282/
+«Emotional Piano 002 (D#m-80)» — Xinematix (Freesound), CC0 1.0, https://freesound.org/s/491283/
+«Emotional Piano 001 (D#-90)» — Xinematix (Freesound), CC0 1.0, https://freesound.org/s/491284/
+«Emotional Piano 005 (Am-80)» — Xinematix (Freesound), CC0 1.0, https://freesound.org/s/491285/
+«twostep_4_168» — aji_ (Freesound), CC BY 3.0, https://freesound.org/s/56750/
+«abstract-electrofunkbreakbeats_089bpm-dubimal» — suonho (Freesound), CC BY 3.0, https://freesound.org/s/59310/
+«BB-HouseBeat-134BPM» — creebefu (Freesound), CC BY 3.0, https://freesound.org/s/60128/
+«News Background» — mansardian (Freesound), CC BY 3.0, https://freesound.org/s/61321/
+«spectronbeat» — Sampleconstruct (Freesound), CC BY 3.0, https://freesound.org/s/62669/
+«rockdrum90bpm» — jaffa1970 (Freesound), CC0 1.0, https://freesound.org/s/63026/
+«Perc_TmbaLow_120bpm» — raaghav81 (Freesound), CC BY 3.0, https://freesound.org/s/68125/
+«Perc_Tumba1_120bpm» — raaghav81 (Freesound), CC BY 3.0, https://freesound.org/s/68126/
+«Acc Gtr Rtm Chrds_CFGAm_112bpm» — raaghav81 (Freesound), CC BY 3.0, https://freesound.org/s/68132/
+«Chorus Gtr Rtm Chrds_CFGAm_112bpm» — raaghav81 (Freesound), CC BY 3.0, https://freesound.org/s/68133/
+«HipHopPiano0186BPM» — deleted_user_984625 (Freesound), CC0 1.0, https://freesound.org/s/69606/
+«CTCC FUZZ 04» — chicocorrea (Freesound), CC0 1.0, https://freesound.org/s/76697/
+«CTCC FUZZ 07» — chicocorrea (Freesound), CC0 1.0, https://freesound.org/s/76700/
+«solo trumpet -06in F - 90bpm» — sorohanro (Freesound), CC BY 3.0, https://freesound.org/s/77711/
+«drum_loop» — kaiodeleis (Freesound), CC BY 3.0, https://freesound.org/s/82237/
+«120 - MICRODISCO 1» — AKUSTIKA (Freesound), CC0 1.0, https://freesound.org/s/92062/
+«90S» — daatg (Freesound), CC0 1.0, https://freesound.org/s/95081/
+«120_Country_Drum_Loop» — jordanielmills (Freesound), CC BY 3.0, https://freesound.org/s/98707/
