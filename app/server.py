@@ -2245,7 +2245,7 @@ def project_living(pid):
         p = P.workspace() / "_generated" / "_src" / Path(str(x)).name
         if name in ("whole", "music", "rhythm", "notes") and p.is_file():
             beds[name] = str(p)
-    if data.get("beds") and not {b for g in [str(data.get("genre") or "")] + list((data.get("meta") or {}).get("fusion") or []) for b in LV.BEDS[LV.mode(g, data.get("rhythm"))]} <= set(beds) | {"whole"}:
+    if data.get("beds") and not {b for g in [str(data.get("genre") or "")] + list((data.get("meta") or {}).get("fusion") or []) for b in LV.BEDS[LV.mode(g, data.get("rhythm"), data.get("level"))]} <= set(beds) | {"whole"}:
         return jsonify({"error": "Звук пісні не отримано. Спробуйте ще раз."}), 400
     args = dict(LV.request(data, dict(data.get("meta") or {})), title=str(data.get("title") or "Живе звучання"), src=str(src), beds=beds)
     if not beds:
@@ -2269,7 +2269,7 @@ def living_needs():
     from .engine import living as LV
 
     genres = [g for g in str(request.args.get("genres") or "").split(",") if g][:3] or [""]
-    return jsonify({"beds": LV.needs(genres, request.args.get("rhythm"))})
+    return jsonify({"beds": LV.needs(genres, request.args.get("rhythm") or None, request.args.get("level"))})
 
 
 @app.post("/api/project/<pid>/living/track")

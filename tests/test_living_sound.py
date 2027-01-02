@@ -276,5 +276,22 @@ def test_automatic_record_is_a_file_and_not_a_track():
 
 def test_heavy_and_club_music_keep_their_players():
     ask = lambda g: LV.request({"level": "record", "genre": g, "bpm": 120}, {})["prompt"]
-    assert ask("rock").startswith(LV.HEAVY) and ask("dubstep").startswith(LV.CLUB) and ask("rnb").startswith(LV.PLAYED)
+    assert ask("edm").startswith(LV.CLUB) and ask("rnb").startswith(LV.PLAYED)
     assert all(g in PR.PROFILES for gs in LV.BANDS.values() for g in gs)
+
+
+def test_the_record_keeps_the_beat_where_it_makes_the_genre(tmp_path):
+    ask = lambda g, **k: LV.request(dict({"level": "record", "genre": g, "bpm": 120}, **k), k.pop("meta", {}))
+    for g in ("rock", "metal", "dnb", "dubstep", "techno"):
+        a = ask(g)
+        assert a["mode"] == "hybrid" and a["trim"] == LV.KEEP_TRIM and "no drums" in a["prompt"] and LV.needs([g], None, "record") == ["music", "rhythm"]
+    for g in ("hiphop", "ua_pop", "house", "trap", "rnb"):
+        assert ask(g)["mode"] == "full" and "trim" not in ask(g) and LV.needs([g], None, "record") == ["whole"]
+    assert ask("rock", rhythm="live")["mode"] == "full" and LV.mode("rock") == "full"
+    assert LV.request({"level": "record", "genre": "hiphop", "bpm": 90}, {"fusion": ["rock"]})["mode"] == "full"
+    assert all(g in PR.PROFILES for g in LV.KEEP_BEAT)
+
+
+def test_own_drums_are_not_a_lost_rhythm():
+    r = {"harmony": 0.8, "rhythm": 0.1}
+    assert LV.lost(r, "record") and not LV.lost(r, "record", beat=False) and LV.lost({"harmony": 0.3, "rhythm": 0.9}, "record", beat=False)

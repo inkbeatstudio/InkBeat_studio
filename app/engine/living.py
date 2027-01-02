@@ -72,6 +72,8 @@ HEAVY = "loud raw live band, heavy distorted electric guitars up front, crashing
 CLUB = "massive club sound system mix, hard hitting drums, aggressive bass, tension risers and snare rolls into the drop"
 BANDS = {HEAVY: ("rock", "poprock", "hardrock", "indierock", "poppunk", "metal"),
          CLUB: ("dnb", "dnb_rave", "dnb_trap", "drumstep", "neuro", "dubstep", "melodic_bass", "techno", "techhouse", "trance", "edm", "breakbeat", "future_bass")}
+KEEP_BEAT = BANDS[HEAVY] + ("dnb", "dnb_rave", "dnb_trap", "drumstep", "neuro", "liquid", "breakbeat", "dubstep", "techno", "melodic_techno", "trance")
+KEEP_TRIM = 0.7
 ROOTS = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
 
 
@@ -130,16 +132,16 @@ def likeness(made: Path, src: Path, seconds: float = 60.0) -> dict:
     return {"harmony": round(float(np.mean(up / (down + 1e-9))), 3), "rhythm": round(float(np.mean(on[0] * on[1])), 3)}
 
 
-def mode(genre: str, rhythm: str | None = None) -> str:
-    if rhythm == "mine":
+def mode(genre: str, rhythm: str | None = None, level: str | None = None) -> str:
+    if rhythm == "mine" or level == "record" and rhythm is None and genre in KEEP_BEAT:
         return "hybrid"
     if rhythm == "live":
         return "full"
     return "full"
 
 
-def needs(genres: list, rhythm: str | None = None) -> list[str]:
-    return sorted({b for g in genres for b in BEDS[mode(g, rhythm)]})
+def needs(genres: list, rhythm: str | None = None, level: str | None = None) -> list[str]:
+    return sorted({b for g in genres for b in BEDS[mode(g, rhythm, level)]})
 
 
 def tune_prompt(genre: str, mood: str | None, extra: str, solo: str) -> str:
@@ -150,7 +152,7 @@ def tune_prompt(genre: str, mood: str | None, extra: str, solo: str) -> str:
     return ", ".join(p for p in parts if p)
 
 
-def layered(made: Path, beds: dict, parts: list) -> None:
+def layered(made: Path, beds: dict, parts: list, trim: float = 1.0) -> None:
     import numpy as np
     import soundfile as sf
 
@@ -183,7 +185,7 @@ def layered(made: Path, beds: dict, parts: list) -> None:
         if len(b) < sr // 2:
             continue
         gain = 10 ** (float(np.clip(lufs(a.T, sr) - lufs(b.T, sr), -20, 20)) / 20)
-        z = y * gain if way == "full" else y * gain + bed("rhythm") if way == "hybrid" else OWN * bed("notes") + OVER * gain * y
+        z = y * gain if way == "full" else y * gain * trim + bed("rhythm") if way == "hybrid" else OWN * bed("notes") + OVER * gain * y
         for p, q in rows:
             i, j = max(0, int(p * sr) - (soft if p > 0 else 0)), min(len(y), int(q * sr))
             env = np.ones(j - i, np.float32)
@@ -350,9 +352,9 @@ def braid(make, turns: list, beat: float):
     return run
 
 
-def lost(r: dict, level: str, melody: str = "mine") -> bool:
+def lost(r: dict, level: str, melody: str = "mine", beat: bool = True) -> bool:
     slack = (0.12 if level in ("free", "record") else 0.0) + (0.0 if melody == "mine" else 0.12)
-    return r["rhythm"] < RHYTHM - slack or r["harmony"] < HARMONY - slack
+    return beat and r["rhythm"] < RHYTHM - slack or r["harmony"] < HARMONY - slack
 
 
 def _timbre(files: list[Path]) -> list[float] | None:
@@ -426,15 +428,15 @@ def create(args: dict, folder: Path, src: Path, make, progress=None, takes: int 
             make = braid(make, [dict(t, src=str(heard[t.get("mode", "full")])) for t in turns], args["beat"])
         else:
             base, parts = heard[way], [(way, [(0.0, 1e6)])]
-        one = dict({k: v for k, v in args.items() if k not in ("turns", "beat", "arc", "beds", "mode")}, src=str(base))
+        one = dict({k: v for k, v in args.items() if k not in ("turns", "beat", "arc", "beds", "mode", "trim")}, src=str(base))
         mix = any(m != "full" for m, _ in parts)
-        return _takes(one, folder, Path(base), make, say, takes, level, melody, seed, (lambda f: layered(f, beds, parts)) if mix else None)
+        return _takes(one, folder, Path(base), make, say, takes, level, melody, seed, (lambda f: layered(f, beds, parts, float(args.get("trim") or 1.0))) if mix else None, any(m != "hybrid" for m, _ in parts))
     finally:
         for f in temp:
             f.unlink(missing_ok=True)
 
 
-def _takes(args: dict, folder: Path, src: Path, make, say, takes: int, level: str, melody: str, seed, dress=None) -> list[dict]:
+def _takes(args: dict, folder: Path, src: Path, make, say, takes: int, level: str, melody: str, seed, dress=None, beat: bool = True) -> list[dict]:
     seed = int(seed) if seed not in (None, "") else FIRST
     part = 0.95 / takes
     rows = []
@@ -443,7 +445,7 @@ def _takes(args: dict, folder: Path, src: Path, make, say, takes: int, level: st
         at = k * part
         out = make(one, folder, lambda f: say(at + part * (0.6 if takes == 1 else 1.0) * f))
         like = likeness(out, src)
-        if lost(like, level, melody) and (takes == 1 or k == takes - 1 and all(x["lost"] for x in rows)):
+        if lost(like, level, melody, beat) and (takes == 1 or k == takes - 1 and all(x["lost"] for x in rows)):
             two = make(dict(one, denoise=round(max(0.25, args["denoise"] - 0.12), 2)), folder, lambda f: say(at + part * (0.6 + 0.4 * f)))
             better = likeness(two, src)
             if better["rhythm"] + better["harmony"] > like["rhythm"] + like["harmony"]:
@@ -452,7 +454,7 @@ def _takes(args: dict, folder: Path, src: Path, make, say, takes: int, level: st
                 f.unlink(missing_ok=True)
         if dress:
             dress(out)
-        rows.append({"path": out, "like": like, "lost": lost(like, level, melody)})
+        rows.append({"path": out, "like": like, "lost": lost(like, level, melody, beat)})
     say(0.96)
     return rank(rows, listen([x["path"] for x in rows]) if takes > 1 else None)
 
@@ -468,14 +470,16 @@ def request(data: dict, meta: dict) -> dict:
     solo = soloist(genre, data.get("player")) if melody != "mine" or data.get("player") in PLAYERS else ""
     rhythm = data.get("rhythm") if data.get("rhythm") in ("mine", "live") else None
     ids = _ids(genre)
-    ways = [mode(g, rhythm) for g in ids]
+    ways = [mode(g, rhythm, level) for g in ids]
     way = "hybrid" if ways and ways[0] == "hybrid" or "hybrid" in ways and "under" not in ways else "under" if "under" in ways else "full"
+    if level == "record" and ways:
+        way = ways[0]
     try:
         beat = float(data.get("beat") or 60 / float(data.get("bpm") or spec.get("bpm") or 0))
     except (TypeError, ValueError, ZeroDivisionError):
         beat = 0.0
     own = lambda g: soloist(g, data.get("player")) if solo else ""
-    turns = [{"spans": v, "mode": mode(g, rhythm), "prompt": tune_prompt(g, spec.get("mood"), data.get("extra"), own(g)) if mode(g, rhythm) == "hybrid" else prompt(g, spec.get("mood"), data.get("extra"), own(g)), "denoise": force(g, level, melody)} for g, v in spans(dict(spec, genre=(_ids(genre) or [None])[0]), beat).items()]
+    turns = [{"spans": v, "mode": mode(g, rhythm, level), "prompt": tune_prompt(g, spec.get("mood"), data.get("extra"), own(g)) if mode(g, rhythm, level) == "hybrid" else prompt(g, spec.get("mood"), data.get("extra"), own(g)), "denoise": force(g, level, melody)} for g, v in spans(dict(spec, genre=(_ids(genre) or [None])[0]), beat).items()]
     more = {"turns": turns, "beat": beat} if turns else {}
     form = AC.spans(spec.get("sections"), spec.get("ppq"), beat) if beat else []
     if len(form) > 1:
@@ -487,7 +491,10 @@ def request(data: dict, meta: dict) -> dict:
     elif way == "hybrid":
         out["prompt"] = tune_prompt(ids[-1], spec.get("mood"), data.get("extra"), solo)
     if level == "record":
-        out["prompt"] = f"{played(genre)}, {out['prompt']}"
+        if way == "hybrid":
+            more["trim"] = KEEP_TRIM
+        else:
+            out["prompt"] = f"{played(genre)}, {out['prompt']}"
         if not turns:
             out["form"] = [TAGS.get(str(s.get("kind")), str(s.get("kind") or "verse")) for s in spec.get("sections") or [] if isinstance(s, dict)]
     return dict(out, mode=way, **more)
