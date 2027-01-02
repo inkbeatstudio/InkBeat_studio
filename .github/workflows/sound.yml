@@ -1,0 +1,35 @@
+name: Сховище звуку
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [tools/pack_sound.py, .github/workflows/sound.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install safetensors numpy packaging
+      - run: python tools/pack_sound.py out
+      - name: Випуск
+        run: |
+          cat > notes.md <<'N'
+          Файли для модуля «Великий звук». Це не програма, завантажувати їх вручну не потрібно.
+
+          Основа: ACE-Step 1.5 XL Turbo, https://huggingface.co/ACE-Step/acestep-v15-xl-turbo, ліцензія MIT. Ваги лише переведено у стислий числовий формат.
+          N
+          curl -fsSL -o out/LICENSE.txt https://raw.githubusercontent.com/ace-step/ACE-Step-1.5/main/LICENSE
+          gh release view sound-1 >/dev/null 2>&1 || gh release create sound-1 --prerelease --latest=false --title "Сховище звуку" --notes-file notes.md
+          gh release upload sound-1 out/*.safetensors out/files.json out/LICENSE.txt --clobber
