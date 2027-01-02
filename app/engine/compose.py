@@ -488,6 +488,10 @@ def song(args: dict, out_dir: Path, progress=None) -> Path:
     ref = Path(str(args.get("ref") or ""))
     if args.get("ref") and ref.exists():
         payload["ref"] = str(ref)
+    if args.get("big", task == "text2music") and X.path("song_big") is not None:
+        payload["big"] = str(models_dir("song_big"))
+    if args.get("keep"):
+        payload["keep"], payload["ranges"] = str(args["keep"]), [[float(a), float(b)] for a, b in args["ranges"]]
     if task in ("cover", "repaint"):
         src = Path(str(args.get("src") or ""))
         if not src.exists():
@@ -536,6 +540,7 @@ def _song_run(payload: dict, out: Path, title: str, want: str | None, progress=N
         except sidecar.CrashError as e:
             last = e
             reached.add((e.stage or "").split(" ")[0] or (plan or ""))
+            payload.pop("big", None)
             out.unlink(missing_ok=True)
             continue
         except RuntimeError as e:
@@ -547,7 +552,7 @@ def _song_run(payload: dict, out: Path, title: str, want: str | None, progress=N
         raise RuntimeError(f"{last} Створення не вдалося навіть в найекономнішому режимі: закрийте інші програми, збільште файл підкачки Windows до 16 ГБ і спробуйте коротшу тривалість.")
     if not out.exists() or out.stat().st_size < 1000:
         raise RuntimeError("Створення не дало результату. Спробуйте ще раз з іншим описом.")
-    (out.with_suffix(".json")).write_text(json.dumps({**{k: v for k, v in payload.items() if k not in ("models", "out")}, "title": title, "seconds_spent": round(time.time() - t0, 1)},
+    (out.with_suffix(".json")).write_text(json.dumps({**{k: v for k, v in payload.items() if k not in ("models", "out", "big", "keep")}, "title": title, "seconds_spent": round(time.time() - t0, 1)},
                                                      ensure_ascii=False, indent=1), encoding="utf-8")
     return out
 

@@ -175,7 +175,7 @@ async function homeAuto() {
   }
 }
 async function livingAuto() {
-  if (!(UIP.livingAuto || LIVING.now) || !S.pid || livingTracks().length) return;
+  if (!(UIP.livingAuto || LIVING.now) || makerWay() === "phrases" || !S.pid || livingTracks().length) return;
   const o = await api.get("/api/song/options").catch(() => ({ ready: false }));
   if (o.ready) return openLiving({ auto: true });
   toast(tr("Запис наживо пропущено: модуль «Створення пісень» ще не встановлено."), true);

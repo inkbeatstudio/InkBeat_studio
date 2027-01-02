@@ -203,6 +203,8 @@ def main():
         p_rev = next(f for n, f in fx_cases if n.startswith("reverb"))
         p_eq = next(f for n, f in fx_cases if n.startswith("eq"))
         cases.append(("mix: bus reverb + master eq", {"id": "y", "inst": {"type": "synth", "params": keys}, "vol": -2, "pan": -0.2, "sends": {"b1": -3}, "notes": phrase(48), "_bus_fx": [p_rev], "_master_fx": [p_eq]}, None, False))
+        whole = dict(multi, zones=[dict(multi["zones"][0], pan=0, fixed=True, a=0.003, r=0.004, vlo=100), dict(multi["zones"][0], pan=0, fixed=True, a=0.003, r=0.45, vhi=99)])
+        cases.append(("multi: live phrase", {"id": "mlp", "inst": whole, "vol": 0, "pan": 0, "notes": [[i * 0.25, 0.25, 60, 90 if i % 4 == 3 else 100] for i in range(16)]}, {"pluck.wav": sample}, True))
         multi_short = dict(multi, zones=[dict(multi["zones"][0], a=0.4, pan=0)])
         cases.append(("multi: slow attack", {"id": "m2", "inst": multi_short, "vol": 0, "pan": 0, "notes": phrase(48)}, {"pluck.wav": sample}, False))
         def with_mods(notes, P=0.5):

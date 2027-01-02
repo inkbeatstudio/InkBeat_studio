@@ -69,6 +69,13 @@ notices to be distributed together with the program.
    torchcrepe (Max Morrison), MIT License, including the CREPE model weights (Kim,
    Salamon, Li, Bello, 2018) — installed as a Python package on request.
 
+3b. Live phrases — loops from the Freesound Loop Dataset (Ramires, Font, Bogdanov, Smith,
+   Yang, Ching, Chen, Wu, Hsu, Serra, ISMIR 2020, https://zenodo.org/records/3967852).
+   Only recordings under CC0 1.0 and CC BY 3.0 are used; non-commercial ones are left out.
+   The name, author, licence and page of every recording are stored in
+   app/engine/data/phrases.json.gz, shown in the program («Змінити фразу») and written to
+   the export. Files were converted to Ogg Vorbis, trimmed to whole bars and level-matched.
+
 4. ukrainian-word-stress (Ukrainian word stress dictionary)
    Copyright (c) 2022 lang-uk. MIT License.
    Files: app/engine/data/stress.trie (dictionary data, unmodified).

@@ -340,7 +340,7 @@ async function homeRunArrange(req, url = "/api/arrange/generate") {
     } else {
       const pick = HMJ.pick;
       HMJ.pick = null;
-      const body = { ...req, ...(pick || {}), auto_balance: false, soundprint: typeof autoLevel !== "function" || autoLevel() !== "manual" };
+      const body = { ...req, ...(pick || {}), ...(typeof phrasesBody === "function" ? phrasesBody(req, url, pick) : {}), auto_balance: false, soundprint: typeof autoLevel !== "function" || autoLevel() !== "manual" };
       if (!pick && !body.composer && body.quality === "ultimate" && typeof coaReady === "function") {
         const c = await coaReady().catch(() => null);
         if (c && c.ready) body.composer = "best";

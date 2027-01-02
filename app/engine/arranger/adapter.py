@@ -109,6 +109,8 @@ def _installed(pack: str, inst: str) -> bool:
 
 def pack_choices(ref: dict, role: str) -> list[list]:
     eng = ref.get("engine")
+    if ref.get("phrase"):
+        return []
     if ref.get("pack"):
         return [[tuple(ref["pack"])]]
     if eng == "gm":
@@ -197,6 +199,10 @@ def sound_plan(prof: dict, roles: list[str], alts: bool = False) -> list[dict]:
 
 def resolve_instrument(pdir: Path, ref: dict, role: str, reasons: list, quality: str = "best", recorded_kit: bool = True) -> tuple[dict, int]:
     eng = ref.get("engine")
+    if ref.get("phrase"):
+        from .. import phrases as PH
+
+        return PH.instrument(str(ref["phrase"])), int(ref.get("program", 0))
     if quality != "light" and (eng in ("gm", "gmkit", "kit") or ref.get("pack")):
         try:
             hit = _pack_inst(ref, role)
@@ -560,7 +566,7 @@ def gens_and_tracks(spec: dict, pdir: Path, reasons: list, period: float, end_be
         inst, program = resolve_instrument(pdir, t["instrument_ref"], t["role"], reasons, spec.get("sound") or "best")
         notes = [[_beats(n["start_tick"], ppq), _beats(n["duration_tick"], ppq), n["pitch"], n["velocity"]] for n in t["notes"]]
         gens.append({"id": t["id"], "name": t["name"], "color": t["color"], "role": t["role"], "is_drums": t["role"] in ("drums", "perc"),
-                     "program": program, "notes": notes, "arr": {"role": t["role"], "locked": t["id"] == "arr_vocal", "ref": t["instrument_ref"], **({"spans": [[_beats(a, ppq), _beats(b, ppq)] for a, b in t["spans"]]} if t.get("spans") else {})},
+                     "program": program, "notes": notes, "arr": {"role": t["role"], "locked": t["id"] == "arr_vocal", "ref": t["instrument_ref"], **({"phrase": t["phrase"]} if t.get("phrase") else {}), **({"spans": [[_beats(a, ppq), _beats(b, ppq)] for a, b in t["spans"]]} if t.get("spans") else {})},
                      "spec": {"type": "arr", "style": spec["genre"], "role": t["role"]}})
         tracks[t["id"]] = {"vol": t["mix"]["vol"], "pan": t["mix"]["pan"], "mute": False, "solo": False, "mode": "midi", "fx": _fx(_amp(t["instrument_ref"], inst) + list(t["fx"]), ids), "inst": inst,
                            "mfx": [{"type": "glide", "on": True, "time": 0.07}] if t.get("glide") else None, "source": None, "notes": None,

@@ -386,7 +386,16 @@ def staged(pipe, make) -> None:
     pipe.load_models_to_device = run
 
 
-def _song_pipe_staged(root: str, plan: str):
+BIG_PARTS = ("conditioner", "dit", "tokenizer_model")
+
+
+def big_files(folder: str | None) -> list:
+    import glob
+
+    return sorted(glob.glob(os.path.join(folder, "*.safetensors"))) if folder else []
+
+
+def _song_pipe_staged(root: str, plan: str, big: str | None = None):
     import torch
     from diffsynth.core.loader.config import ModelConfig
     from diffsynth.models import model_loader as ML
@@ -405,8 +414,11 @@ def _song_pipe_staged(root: str, plan: str):
         ram = _vram(plan, "cpu", torch, part == "vae")
         if part == "tokenizer_model":
             ram = {k: torch.float32 if k.endswith("dtype") else x for k, x in ram.items()}
-        c = ModelConfig(model_id=SONG_REPO, origin_file_pattern=pat, local_model_path=root, skip_download=True, **ram)
-        c.download_if_necessary()
+        if big and part in BIG_PARTS:
+            c = ModelConfig(path=big_files(big), **ram)
+        else:
+            c = ModelConfig(model_id=SONG_REPO, origin_file_pattern=pat, local_model_path=root, skip_download=True, **ram)
+            c.download_if_necessary()
         v = c.vram_config()
         v["computation_dtype"], v["computation_device"] = v["computation_dtype"] or torch.float32, v["computation_device"] or "cpu"
         ML.MODEL_CONFIGS = [x for x in every if x["model_name"] == name]
@@ -458,6 +470,28 @@ def chunked(encode, seconds: float = 3.0, margin: int = 10):
 def low_memory(e: BaseException) -> bool:
     t = f"{type(e).__name__} {e}".lower()
     return isinstance(e, MemoryError) or any(w in t for w in ("1455", "paging file", "out of memory", "can't allocate", "cannot allocate", "not enough memory", "defaultcpuallocator", "bad_alloc"))
+
+
+def hold(pipe, audio, ranges: list) -> None:
+    import torch
+
+    unit = next(u for u in pipe.units if type(u).__name__ == "AceStepUnit_ContextLatentBuilder")
+    build = unit.process
+
+    def process(pipe, *args, **kw):
+        got = build(pipe, *args, **kw)
+        fresh = got["src_latents"]
+        pipe.load_models_to_device(unit.onload_model_names)
+        kept = pipe.vae.encode(torch.clamp(audio, -1, 1).unsqueeze(0).to(dtype=pipe.torch_dtype, device=pipe.device)).transpose(1, 2)
+        n = fresh.shape[1]
+        kept = kept[:, :n] if kept.shape[1] >= n else torch.cat([kept, fresh[:, kept.shape[1]:]], dim=1)
+        mask = torch.zeros((1, n, 1), dtype=pipe.torch_dtype, device=pipe.device)
+        for x, y in ranges:
+            mask[:, max(0, int(x * 48000 / HOP)):int(y * 48000 / HOP)] = 1
+        got.update(src_latents=kept * (1 - mask) + fresh * mask, denoise_mask=mask)
+        return got
+
+    unit.process = process
 
 
 def song(a: dict) -> dict:
@@ -514,17 +548,22 @@ def song(a: dict) -> dict:
         kw["repainting_ranges"] = [tuple(map(float, r)) for r in a.get("ranges") or []]
         kw["repainting_strength"] = float(a.get("strength", 1.0))
     audio, last = None, None
+    big = a.get("big") if big_files(a.get("big")) and order[0][1] == "cpu" else None
+    if big:
+        order = [("big", "cpu")] + order
     for step, sdev in order:
         pipe = None
         try:
             print(f"plan {step} on {sdev}", file=sys.stderr, flush=True)
             kw["tile_size"], kw["tile_stride"] = (512, 448) if step in ("gpu", "full") else (128, 96)
-            pipe = _song_pipe_staged(root, step) if sdev == "cpu" and step in ("half", "fp8") else _song_pipe(root, sdev, step)
+            pipe = _song_pipe_staged(root, "fp8", big) if step == "big" else _song_pipe_staged(root, step) if sdev == "cpu" and step in ("half", "fp8") else _song_pipe(root, sdev, step)
             if ref_audio is not None:
                 import inspect
 
                 if "reference_audios" in inspect.signature(pipe.__call__).parameters:
                     kw["reference_audios"] = [ref_audio]
+            if a.get("keep"):
+                hold(pipe, torch.from_numpy(_load_audio(a["keep"], 48000)), a["ranges"])
             say(0.15)
             with torch.no_grad():
                 audio = pipe(**kw)

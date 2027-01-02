@@ -439,12 +439,13 @@ void renderMulti(const Context& c, const MultiSpec& inst, SampleStore& samples, 
     const double hr = jsFract(std::sin(t0 * 12.9898 + pitch * 78.233) * 43758.5453);
     const double hr2 = jsFract(std::sin(t0 * 39.3468 + pitch * 11.135) * 24634.6345);
     const double varAmt = inst.drums ? 1 : 0.5;
-    const double velG = ((1 - sens) + sens * vel * vel) * std::pow(10.0, (hr - 0.5) * 1.6 * varAmt / 20);
-    const double cents = (hr2 - 0.5) * 14 * varAmt;
+    const double velB = (1 - sens) + sens * vel * vel;
     const double hr3 = jsFract(std::sin(t0 * 7.1234 + pitch * 3.731) * 91733.123);
     const double sr = c.sr;
     for (const Zone& z : inst.zones) {
         if (!(pitch >= z.lo && pitch <= z.hi && v127 >= z.vlo && v127 <= z.vhi)) continue;
+        const bool strict = z.fixed && !inst.drums, seam = strict && z.r > 0 && z.r < 0.01;
+        const double velG = strict ? velB : velB * std::pow(10.0, (hr - 0.5) * 1.6 * varAmt / 20), cents = strict ? 0.0 : (hr2 - 0.5) * 14 * varAmt;
         if (z.seqn > 1 && z.seq != static_cast<int>(std::floor(hr3 * z.seqn)) + 1) continue;
         const AudioData* buf = samples.get(z, *c.report);
         if (!buf || !buf->frames()) continue;
@@ -473,7 +474,12 @@ void renderMulti(const Context& c, const MultiSpec& inst, SampleStore& samples, 
             } else {
                 g.cancelScheduledValues(tOff);
             }
-            g.setTargetAtTime(0, tOff, r / 4);
+            if (seam && tOff >= t0 + a) {
+                g.setValueAtTime(peak, tOff);
+                g.linearRampToValueAtTime(0, tOff + a);
+            } else {
+                g.setTargetAtTime(0, tOff, r / 4);
+            }
             stopAt = tOff + r * 1.6 + 0.05;
         }
         const size_t s0 = frameAt(t0, sr);

@@ -16,7 +16,7 @@ from .jsonio import read_json, write_json
 from .transcribe import Note, Transcriber
 
 PAD_SNAP = 0.6
-VERSION = "7.3.0"
+VERSION = "8.0.0"
 ANALYSIS_SR = 22050
 
 GRIDS = {"off": 0, "1/4": 1.0, "1/8": 0.5, "1/16": 0.25, "1/32": 0.125, "1/8T": 1 / 3, "1/16T": 1 / 6}
@@ -214,9 +214,9 @@ def analyze(job: Job) -> str:
             kinds[k] = kind
         sr = msr
         if job.made:
+            mix = mix[:, : min(v.shape[1] for v in stems.values())]
             join_quiet(stems, kinds, job.say)
-            lift_quiet(stems, kinds, sr)
-            mix = sum(stems.values())
+            whole(stems, mix)
     else:
         sr = SR
         fnames, forced = {}, {}
@@ -422,6 +422,14 @@ def join_quiet(stems: dict, kinds: dict, log=None) -> None:
         if k in stems and 10 * np.log10(power[k] / top) < -34:
             stems["other"] = stems["other"] + stems.pop(k)
             kinds.pop(k, None)
+
+
+def whole(stems: dict, mix: np.ndarray) -> None:
+    n = mix.shape[1]
+    for k in stems:
+        stems[k] = stems[k][:, :n].astype(np.float32)
+    k = "other" if "other" in stems else max(stems, key=lambda x: float(np.mean(stems[x] ** 2)))
+    stems[k] = (stems[k] + (mix - sum(stems.values()))).astype(np.float32)
 
 
 def lift_quiet(stems: dict, kinds: dict, sr: int) -> None:
@@ -1182,6 +1190,14 @@ def _daw_projects(p, b, tm, out: Path, options: dict, daw: dict):
         DX.write_dawproject(out / f"{title}.dawproject", p["title"], tm["bpm"], tm["bpb"], tracks, b["end_beat"], VERSION)
 
 
+def used_phrases(pid: str) -> list:
+    from . import phrases
+
+    mix = read_json(workspace() / pid / "mix.json", {}) if pid else {}
+    ids = [str(((g.get("arr") or {}).get("phrase") or {}).get("id") or "") for g in (mix or {}).get("gens") or [] if isinstance(g, dict)]
+    return [phrases.credit(i) for i in dict.fromkeys(ids) if i in phrases.rows()]
+
+
 def _guide(p, b, tm, enabled) -> str:
     bars_pad = tm["pad"] / tm["bar_len"]
     chords_line = "  ".join(f"{c['label']}" for c in b["chords"] if c["label"] != "N")[:600]
@@ -1190,6 +1206,10 @@ def _guide(p, b, tm, enabled) -> str:
                            for i, t in enumerate(enabled))
     secs = "\n".join(f"   Такт {int(round(s['start'] / tm['bpb'])) + 1:>3}: {s['name_ua']}" for s in b["sections"])
     name = slugify(p["title"])
+    from . import phrases
+
+    who = phrases.credits_text(used_phrases(p.get("id") or ""))
+    who = f"\nЖИВІ ФРАЗИ (авторів із ліцензією CC BY треба вказати під час публікації)\n{who}\n" if who else ""
     return f"""INKBEAT — ПРОЄКТ «{p['title']}»
 ========================================
 Темп:         {tm['bpm']:.2f} BPM
@@ -1205,7 +1225,7 @@ def _guide(p, b, tm, enabled) -> str:
 
 АКОРДИ
    {chords_line}
-
+{who}
 ----------------------------------------
 ЩО В ЦІЙ ПАПЦІ
 • «{name} - mix.mp3» і «{name} - mix.wav» — готова пісня з усіма ефектами (якщо вмикали «Готовий мікс»).

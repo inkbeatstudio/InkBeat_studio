@@ -1,7 +1,7 @@
 "use strict";
-const MAKER = { ways: [["notes", "Проєкт із нот", "Програма одразу прописує всю пісню нотами й інструментами: без звукових доріжок і важких модулів. Баланс, тембр і паузи взято зі справжніх записів жанру"], ["live", "Живий запис", "Програма записує пісню живим звуком і розкладає запис на доріжки. Потрібні модулі ≈ 10 ГБ і кілька хвилин; звук окремих доріжок гірший, ніж усієї пісні"]] };
+const MAKER = { ways: [["phrases", "Живі фрази", "Гітари, піаніно та ритми, зіграні людьми: програма підганяє їх під темп і тональність і пише під них бас, ударні та будову. У проєкті все лежить нотами: будь-яку фразу можна порізати, змінити або замінити"], ["notes", "Проєкт із нот", "Програма одразу прописує всю пісню нотами й інструментами: без звукових доріжок і важких модулів. Баланс, тембр і паузи взято зі справжніх записів жанру"], ["live", "Живий запис", "Програма записує пісню живим звуком і розкладає запис на доріжки. Потрібні модулі ≈ 10 ГБ і кілька хвилин; звук окремих доріжок гірший, ніж усієї пісні"]] };
 function makerWay() {
-  return UIP.makeMode === "live" ? "live" : "notes";
+  return ["live", "notes"].includes(UIP.makeMode) && UIP.makeRev === 3 ? UIP.makeMode : "phrases";
 }
 function makerFits(req, url) {
   return makerWay() === "live" && url === "/api/arrange/generate" && !req.like && !req.pid && !req.composer && !req.idea && !HMJ.pick && !req.my_style;
@@ -51,8 +51,8 @@ function makerDraw() {
     go.before(box);
   }
   box.innerHTML = `<div class="seg">${MAKER.ways.map(([k, n, h]) => `<button data-mw="${k}" class="${makerWay() === k ? "active" : ""}" data-hint="${escapeHtml(tr(h))}">${escapeHtml(tr(n))}</button>`).join("")}</div><p class="muted small">${escapeHtml(tr(MAKER.ways.find((x) => x[0] === makerWay())[2]))}</p>`;
-  $$("[data-mw]", box).forEach((b) => b.onclick = (e) => { e.stopPropagation(); UIP.makeMode = b.dataset.mw; saveUI(); makerDraw(); });
-  const live = makerWay() === "live";
+  $$("[data-mw]", box).forEach((b) => b.onclick = (e) => { e.stopPropagation(); UIP.makeMode = b.dataset.mw; UIP.makeRev = 3; saveUI(); makerDraw(); });
+  const live = makerWay() !== "notes";
   for (const x of [$("#hm-modes"), ($("#hm-living") || {}).parentElement, ($("#hm-ideas") || {}).parentElement]) if (x) x.hidden = live;
 }
 (function makerInit() {

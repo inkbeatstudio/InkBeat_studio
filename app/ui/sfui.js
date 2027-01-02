@@ -9,9 +9,10 @@ function multiNote(ctx, out, inst, pitch, vel, t0, dur, buffers) {
   const hv = Math.sin(t0 * 12.9898 + pitch * 78.233) * 43758.5453, hr = hv - Math.floor(hv);
   const hv2 = Math.sin(t0 * 39.3468 + pitch * 11.135) * 24634.6345, hr2 = hv2 - Math.floor(hv2);
   const varAmt = inst.drums ? 1 : 0.5;
-  const velG = ((1 - sens) + sens * vel * vel) * Math.pow(10, (hr - 0.5) * 1.6 * varAmt / 20);
-  const cents = (hr2 - 0.5) * 14 * varAmt;
+  const velB = (1 - sens) + sens * vel * vel;
   for (const z of zs) {
+    const strict = !!z.fixed && !inst.drums, seam = strict && z.r > 0 && z.r < 0.01;
+    const velG = strict ? velB : velB * Math.pow(10, (hr - 0.5) * 1.6 * varAmt / 20), cents = strict ? 0 : (hr2 - 0.5) * 14 * varAmt;
     const buf = buffers.get("multi:" + z.file);
     if (!buf) continue;
     const s = ctx.createBufferSource();
@@ -49,7 +50,10 @@ function multiNote(ctx, out, inst, pitch, vel, t0, dur, buffers) {
       g.gain.cancelScheduledValues(t0 + 1e-6);
       g.gain.linearRampToValueAtTime(peak * (tOff - t0) / a, tOff);
     } else g.gain.cancelScheduledValues(tOff);
-    g.gain.setTargetAtTime(0, tOff, r / 4);
+    if (seam && tOff >= t0 + a) {
+      g.gain.setValueAtTime(peak, tOff);
+      g.gain.linearRampToValueAtTime(0, tOff + a);
+    } else g.gain.setTargetAtTime(0, tOff, r / 4);
     s.stop(tOff + r * 1.6 + 0.05);
   }
 }

@@ -178,7 +178,7 @@ def plan(req: dict) -> dict:
         spec["fusion_way"] = r["fusion_way"]
         if r["fusion_roles"]:
             spec["fusion_roles"] = r["fusion_roles"]
-    for k in ("manner", "fit", "ctrls", "cycles", "liking", "midi"):
+    for k in ("manner", "fit", "ctrls", "cycles", "liking", "midi", "phrase"):
         if req.get(k) and isinstance(req[k], (dict, list)):
             spec[k] = req[k]
     spec = _to_real(spec, num) if den == 8 else spec

@@ -2597,7 +2597,7 @@ def arrange_generate():
         from .engine.arranger import novelty as NV
 
         _arr_turn(progress)
-        out, sigs, marks = [], [], []
+        out, sigs, marks, heard, plain = [], [], [], [], []
         try:
             pool = NV.load() if use_hist else []
             for i in range(n):
@@ -2615,8 +2615,25 @@ def arrange_generate():
                 cand = 1 if exact and i == 0 else None
                 k = cand or AR.engine.CANDIDATES.get(str(req.get("quality") or "studio"), 4)
                 progress(base + 0.02 / n, pre + (f"Складаю й порівнюю {k} варіанти композиції…" if k > 1 else "Складаю форму, гармонію й партії…"))
-                spec = AR.generate_best(r, pool + sigs, cand, progress=lambda f, m, b=base, p=pre: progress(b + (0.02 + 0.12 * f) / n, p + m))
-                if module is not None and spec.get("fusion_way") != "turns":
+                lively = None
+                if data.get("way") == "phrases":
+                    from .engine.arranger import phrase as PX
+
+                    try:
+                        progress(base + 0.03 / n, pre + "Шукаю живу фразу…")
+                        lively = PX.prepare(dict(r, authors=data.get("authors")), heard)
+                        spec = AR.generate(lively)
+                        PX.dress(spec, lambda f, m=None, b=base, p=pre: progress(b + (0.04 + 0.1 * f) / n, p + (m or "")))
+                        spec["signature"] = NV.signature(spec)
+                        heard.append(lively["phrase"]["id"])
+                    except RuntimeError as e:
+                        lively = None
+                        plain.append(str(e))
+                if lively is None:
+                    spec = AR.generate_best(r, pool + sigs, cand, progress=lambda f, m, b=base, p=pre: progress(b + (0.02 + 0.12 * f) / n, p + m))
+                    if plain:
+                        spec["provenance"]["fallbacks"] = list(spec["provenance"].get("fallbacks") or []) + [f"Живі фрази не вдалося взяти: {plain[-1]}"]
+                if module is not None and lively is None and spec.get("fusion_way") != "turns":
                     from .engine.arranger import cowrite as CW
 
                     say = lambda f, b=base, p=pre: progress(b + (0.02 + 0.13 * f) / n, p + "Модуль пише мелодію й бас, програма розставляє партії…")
@@ -4542,6 +4559,85 @@ def vst_folders():
         c["folders"].append(f)
     VST.save_config(c)
     return jsonify(VST.plugins())
+
+
+@app.get("/api/phrases")
+def phrases_status():
+    from .engine import phrases as PH
+
+    return jsonify(PH.status())
+
+
+@app.post("/api/phrases/line")
+def phrases_line():
+    from .engine.arranger import phrase as PX
+
+    data = request.get_json(force=True, silent=True) or {}
+    try:
+        float(data["bpm"]), int(data["key"]), str(data["id"])
+    except (KeyError, TypeError, ValueError):
+        return jsonify({"error": "Немає даних про фразу."}), 400
+    return _job_thread(lambda prog: PX.line(data))
+
+
+@app.post("/api/phrases/match")
+def phrases_match():
+    from .engine import phrases as PH
+
+    data = request.get_json(force=True, silent=True) or {}
+    rows = PH.rows()
+    try:
+        hero, bpm, seed = rows[str(data["hero"])], float(data["bpm"]), int(data.get("seed") or 1)
+        ids = [str(g) for g in data.get("genres") or []][:3]
+        got = PH.beats_for(ids, bpm, seed, bool(data.get("authors"))) if data.get("drums") else PH.match(hero, bpm, int(data["key"]) % 12, str(data.get("mode")), seed, ids, bool(data.get("authors")), True)
+    except (KeyError, TypeError, ValueError):
+        return jsonify({"error": "Немає даних про фразу."}), 400
+    return jsonify({"rows": [{"id": i, "name": rows[i]["name"], "user": rows[i]["user"], "inst": PH.INST[rows[i]["inst"]][0], "need": rows[i]["lic"] == "by"} for i in got if i not in set(map(str, data.get("skip") or []))]})
+
+
+@app.post("/api/phrases/credits")
+def phrases_credits():
+    from .engine import phrases as PH
+
+    rows = PH.rows()
+    got = [PH.credit(str(i)) for i in dict.fromkeys((request.get_json(force=True, silent=True) or {}).get("ids") or []) if str(i) in rows]
+    return jsonify({"rows": got, "text": PH.credits_text(got)})
+
+
+@app.post("/api/phrases/mine")
+def phrases_mine():
+    from .engine import phrases as PH
+
+    data = request.get_json(force=True, silent=True) or {}
+    have = list(PH.mine()["folders"])
+    f = str(data.get("folder") or "").strip()
+    if data.get("remove"):
+        have = [x for x in have if x != f]
+    elif f:
+        if not Path(f).is_dir():
+            return jsonify({"error": "Папку не знайдено."}), 400
+        have = list(dict.fromkeys(have + [f]))
+    return _job_thread(lambda prog: PH.learn(have, prog))
+
+
+@app.post("/api/phrases/all")
+def phrases_all():
+    from .engine import phrases as PH
+
+    def work(prog):
+        rows = list(PH.catalog()["rows"])
+        bad = 0
+        for k, i in enumerate(rows):
+            prog(k / max(1, len(rows)))
+            try:
+                PH.raw(i)
+            except RuntimeError:
+                bad += 1
+                if bad > 8:
+                    raise
+        return PH.status()
+
+    return _job_thread(work)
 
 
 @app.get("/api/plugins/free")
